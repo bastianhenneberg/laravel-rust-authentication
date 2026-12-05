@@ -5,6 +5,9 @@
 //! and the answer to a sign-up is the same whether the address is new, waiting, or has an account (OWASP ASVS 6.3.8).
 //! Sign-ups nobody confirmed go after 7 days.
 //!
+//! Each sign-up that gets a mail waits with its own link and password, at most three per address: a stranger who signs
+//! up with someone else's address can't spoil their link. The confirmation of one drops the others.
+//!
 //! The link carries its token in the fragment, `/register/confirmation#token=…`, like a reset link: no log sees it,
 //! and it is built from `APP_URL`. The table keeps only the token's SHA-256.
 
@@ -35,8 +38,11 @@ const KEPT_DAYS: i64 = 7;
 /// How long the link in the mail works.
 const LINK_MINUTES: i64 = 60;
 
-/// At most one mail a minute to an address, so nobody floods someone else's mailbox.
-const MAILS_PER_ADDRESS: Limit = Limit::per_minute(1);
+/// At most one mail a minute and five an hour to an address, so nobody floods someone else's mailbox.
+const MAILS_PER_ADDRESS: [(&str, Limit); 2] = [("minute", Limit::per_minute(1)), ("hour", Limit::per_hour(5))];
+
+/// Sign-ups that wait for the same address at most; a newer one drops the oldest.
+const MOST_WAITING: usize = 3;
 
 /// A sign-up.
 #[derive(Debug)]
@@ -88,26 +94,25 @@ pub async fn store<U: AuthenticationUser>(
     // Hashed in every case, so an address with an account doesn't answer faster...
     let password = hash::make(normalized(&registration.password)).await?;
     let locale = Locale::of_browser(request.header("accept-language"));
-    let may_mail = rate_limit::attempt(&format!("authentication:register-mail:{email}"), MAILS_PER_ADDRESS)
-        .await?
-        .is_ok();
+    let existing = U::find_by_email(email).await?;
 
-    if let Some(user) = U::find_by_email(email).await? {
-        if may_mail {
+    // Without a mail nothing is kept: a sign-up without a link can't be confirmed...
+    if may_mail(email).await? {
+        if let Some(user) = existing {
             let login = on_app_url(&laravel::url::route(crate::sessions::store::<U>, ())?);
             mail::to(user.email())
                 .queue(AlreadyRegistered::new(user.mail_locale(), login, (*contact).clone()))
                 .await?;
-        }
-    } else {
-        // A new link only with a new mail, so a sign-up again within the minute keeps the link that went out...
-        let token = may_mail.then(|| laravel::str::random(40));
-        keep(&registration.name, email, &password, locale, token.as_deref()).await?;
-        if let Some(token) = token {
+        } else {
+            let token = laravel::str::random(40);
+            keep(&registration.name, email, &password, locale, &token).await?;
             let page = on_app_url(&laravel::url::route(update::<U>, ())?);
-            let url = format!("{page}#token={token}");
             mail::to(email.as_str())
-                .queue(ConfirmSignUp::new(locale, url, (*contact).clone()))
+                .queue(ConfirmSignUp::new(
+                    locale,
+                    format!("{page}#token={token}"),
+                    (*contact).clone(),
+                ))
                 .await?;
         }
     }
@@ -135,7 +140,7 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
         return throttle::refuse(request, "password", throttled);
     }
 
-    let Some((sign_up, name, email, password, locale)) = db::table(TABLE)
+    let Some((sign_up, name, address, password, locale)) = db::table(TABLE)
         .filter(col("token_hash").eq(digest(&confirmation.token)))
         .filter(col("link_expires_at").gt(Timestamp::from(laravel::now())))
         .select(["id", "name", "email", "password", "locale"])
@@ -147,7 +152,7 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
     if !password_rules::matches(&confirmation.password, &password).await {
         invalid!(password => NOT_CONFIRMED);
     }
-    let Ok(email) = EmailAddress::parse(&email) else {
+    let Ok(email) = EmailAddress::parse(&address) else {
         invalid!(password => NOT_CONFIRMED);
     };
 
@@ -158,6 +163,7 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
         if taken == 0 || U::find_by_email(&email).await?.is_some() {
             invalid!(password => NOT_CONFIRMED);
         }
+        db::table(TABLE).filter(col("email").eq(&address)).delete().await?;
         let user = U::register(SignUp {
             name,
             email,
@@ -190,45 +196,53 @@ pub(crate) async fn prune() -> laravel::Result<u64> {
     db::table(TABLE).filter(col("updated_at").lt(before)).delete().await
 }
 
-/// Keeps the sign-up; a later one for the same address takes its place, and with `token` its link.
+/// Whether a mail may go to `email` now: one a minute, five an hour.
+async fn may_mail(email: &EmailAddress) -> laravel::Result<bool> {
+    for (per, limit) in MAILS_PER_ADDRESS {
+        if rate_limit::attempt(&format!("authentication:register-mail:{per}:{email}"), limit)
+            .await?
+            .is_err()
+        {
+            return Ok(false);
+        }
+    }
+
+    Ok(true)
+}
+
+/// Keeps the sign-up with the link that holds `token`, and drops the oldest of the address's beyond three.
 async fn keep(
     name: &str,
     email: &EmailAddress,
     password: &PasswordHash,
     locale: Locale,
-    token: Option<&str>,
+    token: &str,
 ) -> laravel::Result<()> {
     let now = Timestamp::from(laravel::now());
-    let expires = Timestamp::from(laravel::now() + LINK_MINUTES.minutes());
-    // Without a new link, a sign-up never kept before gets one nobody holds...
-    let token_hash = digest(token.unwrap_or(&laravel::str::random(40)));
-    let mut replaced = values! { name: name, password: password.as_str(), locale: locale.code(), updated_at: now };
-    if token.is_some() {
-        replaced = values! {
+    db::table(TABLE)
+        .insert(values! {
+            email: email.as_str(),
             name: name,
             password: password.as_str(),
             locale: locale.code(),
-            token_hash: &token_hash,
-            link_expires_at: expires,
+            token_hash: digest(token),
+            link_expires_at: Timestamp::from(laravel::now() + LINK_MINUTES.minutes()),
+            created_at: now,
             updated_at: now,
-        };
-    }
-    db::table(TABLE)
-        .upsert(
-            values! {
-                email: email.as_str(),
-                name: name,
-                password: password.as_str(),
-                locale: locale.code(),
-                token_hash: &token_hash,
-                link_expires_at: expires,
-                created_at: now,
-                updated_at: now,
-            },
-            ["email"],
-            replaced,
-        )
+        })
         .await?;
+
+    let waiting = db::table(TABLE)
+        .filter(col("email").eq(email.as_str()))
+        .order_by(col("id").desc())
+        .pluck::<i64>("id")
+        .await?;
+    if let Some(oldest) = waiting.get(MOST_WAITING..) {
+        db::table(TABLE)
+            .filter(col("id").is_in(oldest.to_vec()))
+            .delete()
+            .await?;
+    }
 
     Ok(())
 }

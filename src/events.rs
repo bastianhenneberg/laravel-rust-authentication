@@ -30,6 +30,23 @@ pub struct LockedOut {
     pub user_id: i64,
 }
 
+/// The right password for an account was refused: new devices are locked out, or it may not sign in. Someone knows the
+/// password.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct SignInRefused {
+    /// The account.
+    pub user_id: i64,
+}
+
+/// A known device of an account typed a wrong password ten times in a row, and counts as new now.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct DeviceForgotten {
+    /// The account.
+    pub user_id: i64,
+}
+
 /// An account signed out through the package.
 #[derive(Debug, Clone, Event)]
 #[non_exhaustive]

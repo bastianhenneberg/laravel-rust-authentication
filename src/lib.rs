@@ -47,8 +47,8 @@ pub use account::{AuthenticationUser, Locale, SignUp};
 use breaches::BreachCheck;
 pub use email::{EmailAddress, InvalidEmail};
 pub use mail::{
-    AlreadyRegistered, ConfirmSignUp, KnownPasswordLink, NewDeviceSignIn, NewDevicesLockedOut, PasswordChangedNotice,
-    ResetPasswordLink, SecurityContact,
+    AlreadyRegistered, ConfirmSignUp, ForgottenDevice, KnownPasswordLink, NewDeviceSignIn, NewDevicesLockedOut,
+    PasswordChangedNotice, ResetPasswordLink, SecurityContact,
 };
 pub use methods::{LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
 pub use revoke::revoke_everything;
@@ -218,19 +218,20 @@ pub fn account_routes<U: AuthenticationUser>(route: &mut Router) {
 
 /// The administration's routes: `GET /security-log`, everyone's entries in the security log.
 ///
-/// Mount them among the application's web routes, under the prefix and behind the permission it gives whoever looks
-/// after accounts.
+/// Only an account whose [`manages_accounts`](AuthenticationUser::manages_accounts) says so gets them; any other
+/// account gets `403`, a guest `401`. Mount them among the application's web routes, under the prefix of its
+/// administration.
 ///
 /// ```ignore
 /// routing.web(|route| {
 ///     route
 ///         .prefix("/administration")
-///         .middleware(RequirePermission::<User>::new(MANAGE_USERS))
-///         .group(laravel_rust_authentication::admin_routes);
+///         .middleware(Authenticate)
+///         .group(laravel_rust_authentication::admin_routes::<User>);
 /// });
 /// ```
-pub fn admin_routes(route: &mut Router) {
-    route.get("/security-log", security_log::index);
+pub fn admin_routes<U: AuthenticationUser>(route: &mut Router) {
+    route.get("/security-log", security_log::index::<U>);
 }
 
 /// The routes for signing in and out and for a forgotten password, for users of type `U`.

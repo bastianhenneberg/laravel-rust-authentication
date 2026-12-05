@@ -1,6 +1,7 @@
 //! A forgotten password: the link in the mail, choosing the new password with it, and what that ends.
 
 mod common;
+mod mailed;
 
 use common::{PASSWORD, User};
 use laravel::model::update;
@@ -51,6 +52,7 @@ async fn reset_link_carries_token_and_email_only_in_the_fragment(app: Applicatio
     let mail = mail::fake();
 
     forgot(&app, "ada@example.com").await.assert_status(202);
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
 
     mail.assert_queued_where::<ResetPasswordLink>(|queued| {
         queued.has_to("ada@example.com")
@@ -77,6 +79,7 @@ async fn reset_link_ignores_the_host_header(app: Application) -> laravel::Result
         .header("host", "evil.example")
         .json(json!({ "email": "ada@example.com" }))
         .await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
 
     mail.assert_queued_where::<ResetPasswordLink>(|queued| {
         queued
@@ -91,12 +94,18 @@ async fn reset_link_ignores_the_host_header(app: Application) -> laravel::Result
 async fn every_address_gets_the_same_answer(app: Application) -> laravel::Result<()> {
     let mut eve = User::named("Eve").await?;
     update!(eve { is_active: false }).await?;
+    User::named("Ada").await?;
     let mail = mail::fake();
 
     forgot(&app, "nobody@example.com").await.assert_status(202);
     forgot(&app, "eve@example.com").await.assert_status(202);
+    // Ada's link goes out after theirs were dealt with...
+    forgot(&app, "ada@example.com").await.assert_status(202);
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
+    laravel::task::sleep(50.milliseconds()).await;
 
-    mail.assert_not_sent::<ResetPasswordLink>();
+    mail.assert_queued_times::<ResetPasswordLink>(1);
+    mail.assert_queued_where::<ResetPasswordLink>(|queued| queued.has_to("ada@example.com"));
 
     Ok(())
 }
@@ -107,6 +116,7 @@ async fn reset_with_other_letter_case(app: Application) -> laravel::Result<()> {
     let mail = mail::fake();
 
     forgot(&app, " ADA@Example.com ").await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
     let (token, _) = fragment(&mail);
 
     reset(&app, &token, "Ada@EXAMPLE.com", NEW_PASSWORD)
@@ -128,6 +138,7 @@ async fn a_reset_ends_every_session_signs_nobody_in_and_tells_the_owner(app: App
     let mail = mail::fake();
     let events = event::fake();
     forgot(&app, "ada@example.com").await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
     let (token, email) = fragment(&mail);
 
     let done = reset(&app, &token, &email, NEW_PASSWORD).await;
@@ -161,6 +172,7 @@ async fn a_link_works_once_and_only_for_its_address(app: Application) -> laravel
     User::named("Bob").await?;
     let mail = mail::fake();
     forgot(&app, "ada@example.com").await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
     let (token, email) = fragment(&mail);
 
     reset(&app, &token, "bob@example.com", NEW_PASSWORD)
@@ -182,6 +194,7 @@ async fn a_link_expires_after_an_hour(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
     let mail = mail::fake();
     forgot(&app, "ada@example.com").await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
     let (token, email) = fragment(&mail);
 
     app.travel(61.minutes());
@@ -198,6 +211,7 @@ async fn a_deactivated_account_gets_no_new_password(app: Application) -> laravel
     let mut ada = User::named("Ada").await?;
     let mail = mail::fake();
     forgot(&app, "ada@example.com").await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
     let (token, email) = fragment(&mail);
     update!(ada { is_active: false }).await?;
 
@@ -219,6 +233,7 @@ async fn a_reset_lifts_the_password_lock(app: Application) -> laravel::Result<()
     .await?;
     let mail = mail::fake();
     forgot(&app, "ada@example.com").await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
     let (token, email) = fragment(&mail);
 
     reset(&app, &token, &email, NEW_PASSWORD).await.assert_no_content();
@@ -237,6 +252,7 @@ async fn the_new_password_has_fifteen_characters_and_is_typed_twice(app: Applica
     User::named("Ada").await?;
     let mail = mail::fake();
     forgot(&app, "ada@example.com").await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
     let (token, email) = fragment(&mail);
 
     reset(&app, &token, &email, "fourteen chars")
@@ -315,6 +331,7 @@ async fn rehash_keeps_tokens(app: Application) -> laravel::Result<()> {
     .await?;
     let mail = mail::fake();
     forgot(&app, "ada@example.com").await.assert_status(202);
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
     let (token, email) = fragment(&mail);
     let events = event::fake();
 

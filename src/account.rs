@@ -100,6 +100,16 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
     /// its next request, on every device.
     fn may_sign_in(&self) -> bool;
 
+    /// Whether the account looks after other accounts, and may read everyone's security log through
+    /// [`admin_routes`](crate::admin_routes); no account does unless given.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the account's permissions can't be looked up.
+    fn manages_accounts(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        async { Ok(false) }
+    }
+
     /// The language of the package's mails to this account.
     fn mail_locale(&self) -> Locale;
 

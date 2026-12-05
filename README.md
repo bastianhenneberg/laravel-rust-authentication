@@ -17,10 +17,14 @@ magic links besides. [Deutsch](README.de.md)
 - **Three budgets for guessing**, counted before the password is hashed: 5 a minute per address and IP, 20 an hour per
   address over every IP, and 20 an hour per known device. A browser that signed in to the account keeps an encrypted
   device cookie, bound to the account and its current password, and has budgets of its own, so a stranger can't hold
-  up the owner's browser (OWASP device cookies).
+  up the owner's browser (OWASP device cookies). A known device that types a wrong password ten times in a row is
+  forgotten and counts as new from then on, toward the 100 below: a stolen cookie can't guess without end. The owner
+  gets a mail, and the log an entry.
 - **At most 100 wrong passwords in a row** for an account from new devices (NIST SP 800-63B §3.2.2). Then the password
   signs in only on devices the account knows, until a new password is set from its mail; the owner gets a mail. The
-  count is atomic, so parallel guesses each count.
+  count is atomic, so parallel guesses each count. A right password that is refused, because new devices are locked
+  out or the account may not sign in, gets the same answer as a wrong one; but the log records it and the event
+  `SignInRefused` fires, because someone knows the password.
 - **Sessions that end.** 12 hours after signing in, however busy (`sessions_last`), and on the next request once
   `may_sign_in` says no, such as for a deactivated account. A session idle longer than `SESSION_LIFETIME` ends before.
 - **A session check.** `Auth::login` is public framework API: application code, another package or the framework's
@@ -31,14 +35,17 @@ magic links besides. [Deutsch](README.de.md)
   default), magic links (off, only for accounts with a second factor, everyone) and how long they work (5–15 minutes,
   10 by default), passkeys, and a mail on sign-in from a new device. A setting that can't be read is taken in its safe
   direction. `Methods::loosens` names each change that opens something.
-- **A forgotten password.** `POST /forgot-password` mails a link, the same answer for every address; `PUT
+- **A forgotten password.** `POST /forgot-password` mails a link, the same answer for every address and as fast: the
+  account is looked up and the mail queued after the answer went out; `PUT
   /reset-password` sets the new password with it. The link carries its token and the address in the fragment
   (`/reset-password#token=…&email=…`), which no browser sends to a server, so no log sees them; it is built from
   `APP_URL`, never from the request's host. It works once, for 60 minutes. A reset ends every session, makes every
   other device new, lifts the lock on new devices and mails the owner; it signs nobody in, so it never skips a second
   factor. The event `PasswordChanged` lets the application end what the old password let in, such as API tokens.
 - **Passwords as NIST asks.** At least 15 characters whatever the second factor's setting, no composition rules,
-  at most 72 bytes (bcrypt's limit, refused rather than cut). Every password the package sets is stored in Unicode
+  at most 72 bytes (bcrypt's limit, refused rather than cut). That is 72 letters of plain ASCII, but fewer with
+  umlauts or other scripts, which take two to four bytes each: a long passphrase full of them can hit it before NIST's
+  64 characters. The framework hashes with bcrypt only; a hash without that limit, such as Argon2id, would lift it. Every password the package sets is stored in Unicode
   NFC and compared as typed, then in NFC, so an umlaut signs in from any keyboard; a hash set without normalisation
   before still matches as typed.
 - **No password attackers try first.** A new password, on every path that sets one, is refused when it is one of
@@ -46,12 +53,16 @@ magic links besides. [Deutsch](README.de.md)
   person or their address (`AuthenticationUser::name`, `context_words`), or when it appeared in a data breach. The
   message says which, and suggests a sentence of several words. A right password at sign-in that attackers know
   (common, or from a breach) signs nobody in: the owner gets a link by mail to choose a new one, so whoever else
-  knows it can neither sign in nor take the account over.
+  knows it can neither sign in nor take the account over. Signing in and asking for a new password right away would
+  let in whoever typed it, the owner or not, and let them choose the new one; the mailbox tells the owner apart. With
+  password reset switched off there is no such way, so the password signs in, and the log records it.
 - **Registration that proves the address first.** While registration is open, `POST /register` keeps a sign-up in a
   table of its own and mails a link (token in the fragment, from `APP_URL`, for 60 minutes); only with that link and
   the chosen password does `PUT /register/confirmation` call `AuthenticationUser::register`. An address someone else
   typed never holds an account, every address gets the same answer, one with an account gets a reminder instead,
-  and an address gets at most one mail a minute. Unconfirmed sign-ups go after 7 days.
+  and an address gets at most one mail a minute and five an hour. Each sign-up that got a mail waits with its own link
+  and password, at most three per address, so a stranger signing up with someone's address can't spoil their link;
+  confirming one drops the others. Unconfirmed sign-ups go after 7 days.
 - **Shutting an account.** Call `revoke_everything(&user)` when you deactivate or delete an account, in the same
   transaction: it ends every session, makes every device new (a lock stays) and drops a waiting reset link. A new
   password drops that link too; a password only hashed anew at sign-in changes nothing.
@@ -59,9 +70,12 @@ magic links besides. [Deutsch](README.de.md)
   change to what protects the account; it lasts 15 minutes, gives the session a new ID, and counts a wrong password
   toward the lock. `Sudo` is bound to the account it was confirmed for. `PUT /password` sets a new password after it,
   signs out every other session and keeps this browser signed in and known (`423` without sudo, as in Laravel).
+  The 15 minutes are the price of not asking for the current password in every form: whoever takes over the session
+  within them can change the password without knowing it. They count from the confirmation and don't grow with use.
 - **A security log** of sign-ins, failures, locks and sign-outs with IP and browser, kept 90 days and pruned every
-  day (`authentication:prune`). `account_routes` lists the owner's own entries, `admin_routes` everyone's; the events
-  `SignedIn`, `SignInFailed`, `LockedOut` and `SignedOut` are there for the application's listeners.
+  day (`authentication:prune`). `account_routes` lists the owner's own entries, `admin_routes` everyone's, only to an
+  account whose `manages_accounts` says so (`403` for any other); the events `SignedIn`, `SignInFailed`, `LockedOut`,
+  `SignInRefused`, `DeviceForgotten` and `SignedOut` are there for the application's listeners.
 - **A mail on a sign-in from a new device**, in the account's language, with time, browser, IP and what to do if it
   wasn't them; at most one in ten minutes, switched off with the setting `new_device_mail`. Security mails name the
   contact the application gives with `security_contact`.
@@ -81,7 +95,8 @@ magic links besides. [Deutsch](README.de.md)
 ## Install
 
 Implement `AuthenticationUser` for your user type (its address, its name, whether it may sign in, the language of its mails,
-how to find it by address, and how to make an account of a confirmed sign-up), then register the provider and mount the routes:
+how to find it by address, how to make an account of a confirmed sign-up, and whether it looks after other accounts),
+then register the provider and mount the routes:
 
 ```rust
 use laravel_rust_authentication::AuthenticationServiceProvider;
@@ -101,6 +116,10 @@ Application::configure()
                 .prefix("/profile")
                 .middleware(Authenticate)
                 .group(laravel_rust_authentication::account_routes::<User>);
+            route
+                .prefix("/administration")
+                .middleware(Authenticate)
+                .group(laravel_rust_authentication::admin_routes::<User>);
         });
     })
 ```
@@ -111,7 +130,10 @@ Translate the package's messages by the names in `MESSAGES`, such as `validation
 
 - Never call `Auth::login` itself: the session check ends such a session, but only on its next request.
 - Answer `may_sign_in` honestly, for deactivated accounts and accounts no person signs in to.
-- Store addresses in lower case, as `EmailAddress` gives them.
+- Store addresses in lower case, as `EmailAddress` gives them, with an international domain in ASCII: an account
+  stored as `ada@exämple.com` isn't found under `ada@xn--exmple-cua.com`. Convert such addresses when moving to the
+  package.
+- Answer `manages_accounts` from the application's own permissions; without it, no account reads everyone's log.
 
 ## Limitations
 

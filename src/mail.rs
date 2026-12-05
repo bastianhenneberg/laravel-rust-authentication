@@ -78,6 +78,64 @@ impl Mailable for NewDeviceSignIn {
     }
 }
 
+/// A browser the account signed in from typed a wrong password ten times in a row, and counts as new now.
+#[derive(Debug)]
+pub struct ForgottenDevice {
+    locale: Locale,
+    at: Timestamp,
+    browser: String,
+    ip: String,
+    contact: SecurityContact,
+}
+
+impl ForgottenDevice {
+    pub(crate) fn new(locale: Locale, origin: &Origin, contact: SecurityContact) -> Self {
+        Self {
+            locale,
+            at: laravel::now().into(),
+            browser: describe(origin.user_agent()),
+            ip: origin.ip().unwrap_or("?").to_owned(),
+            contact,
+        }
+    }
+}
+
+impl Mailable for ForgottenDevice {
+    fn build(&self) -> laravel::Result<Message> {
+        let at = self.at.strftime("%Y-%m-%d %H:%M UTC");
+        let (subject, text) = match self.locale {
+            Locale::German => (
+                "Ein bekanntes Gerät hat zehnmal falsch getippt",
+                format!(
+                    "Ein Gerät, das bei deinem Konto schon angemeldet war, hat zehnmal hintereinander ein falsches \
+                     Passwort eingegeben. Es gilt jetzt als neues Gerät.\n\n\
+                     Wann: {at}\nGerät: {}\nIP-Adresse: {}\n\n\
+                     Warst du das, melde dich einfach mit dem richtigen Passwort an.\n\n\
+                     Warst du es nicht, hat jemand dieses Gerät oder sein Cookie: Wähle ein neues Passwort.\n\n{}",
+                    self.browser,
+                    self.ip,
+                    self.contact.line(self.locale)
+                ),
+            ),
+            Locale::English => (
+                "A known device typed ten wrong passwords",
+                format!(
+                    "A device that signed in to your account before typed a wrong password ten times in a row. It \
+                     counts as a new device now.\n\n\
+                     When: {at}\nDevice: {}\nIP address: {}\n\n\
+                     If it was you, just sign in with the right password.\n\n\
+                     If it wasn't you, someone has this device or its cookie: choose a new password.\n\n{}",
+                    self.browser,
+                    self.ip,
+                    self.contact.line(self.locale)
+                ),
+            ),
+        };
+
+        Ok(Message::new().subject(subject).text(text))
+    }
+}
+
 /// New devices are locked out of the account after 100 wrong passwords in a row.
 #[derive(Debug)]
 pub struct NewDevicesLockedOut {

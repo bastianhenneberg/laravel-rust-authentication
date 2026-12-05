@@ -1,6 +1,7 @@
 //! Sudo and a new password chosen by the signed-in owner.
 
 mod common;
+mod mailed;
 
 use common::{PASSWORD, User};
 use laravel::testing::TestResponse;
@@ -231,6 +232,7 @@ async fn a_new_password_ends_a_waiting_reset_link(app: Application) -> laravel::
         .json(json!({ "email": "ada@example.com" }))
         .await
         .assert_status(202);
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
     let token = reset_token(&mail);
     let session = signed_in(&app, "ada@example.com", 1).await;
     let confirmed = confirm(&app, &session, PASSWORD).await;

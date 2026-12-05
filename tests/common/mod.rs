@@ -17,6 +17,7 @@ pub struct User {
     #[serde(skip)]
     pub password: PasswordHash,
     pub is_active: bool,
+    pub is_admin: bool,
     pub locale: String,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
@@ -42,6 +43,10 @@ impl AuthenticationUser for User {
         self.is_active
     }
 
+    fn manages_accounts(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(self.is_admin))
+    }
+
     fn mail_locale(&self) -> Locale {
         if self.locale == "de" {
             Locale::German
@@ -60,6 +65,7 @@ impl AuthenticationUser for User {
             email: sign_up.email.as_str(),
             password: sign_up.password,
             is_active: true,
+            is_admin: false,
             locale: if sign_up.locale == Locale::German { "de" } else { "en" }
         })
         .await
@@ -74,6 +80,7 @@ impl User {
             email: email,
             password: PASSWORD,
             is_active: true,
+            is_admin: false,
             locale: "en"
         })
         .await
@@ -181,7 +188,7 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
                 route
                     .prefix("/admin")
                     .middleware(Authenticate)
-                    .group(laravel_rust_authentication::admin_routes);
+                    .group(laravel_rust_authentication::admin_routes::<User>);
             });
         })
         .with_envs([

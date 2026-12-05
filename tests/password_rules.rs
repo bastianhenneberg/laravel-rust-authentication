@@ -1,6 +1,7 @@
 //! What a password has to be, on every path that sets one, and how it is compared.
 
 mod common;
+mod mailed;
 
 use common::{PASSWORD, User};
 use laravel::http::client;
@@ -41,6 +42,7 @@ async fn reset_to(app: &Application, password: &str) -> TestResponse {
     app.post("/forgot-password")
         .json(json!({ "email": "ada@example.com" }))
         .await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
     let queued = mail.queued::<ResetPasswordLink>();
     let text = queued.last().and_then(|queued| queued.text()).unwrap_or_default();
     let token = text

@@ -34,6 +34,10 @@ All notable changes to this crate are documented here. The format follows
 - `revoke_everything` for an account that is deactivated or deleted; a new password also drops a waiting reset link.
   Every security mail names the contact, the sign-up confirmation too.
 - Sudo (`POST /confirm-password`, `Sudo`) and a new password chosen by the owner (`PUT /password`).
-- The security log (`account_routes`, `admin_routes`, `authentication:prune` every day), the events `SignedIn`,
-  `SignInFailed`, `LockedOut` and `SignedOut`, mails on a sign-in from a new device and on the lock
+- The security log (`account_routes`, `admin_routes` for accounts whose `manages_accounts` says so,
+  `authentication:prune` every day), the events `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`,
+  `DeviceForgotten` and `SignedOut`, mails on a sign-in from a new device, on the lock and on a forgotten device
   (`security_contact`), and `authentication:end-sessions`.
+- A known device that types ten wrong passwords in a row is forgotten and counts as new.
+- Each sign-up waits with its own link, at most three per address, and an address gets at most five mails an hour.
+- `POST /forgot-password` looks up the account and queues the mail after the answer.

@@ -18,10 +18,14 @@ Anmelde-Links per Mail. [English](README.md)
 - **Drei Budgets fürs Raten**, gezählt vor dem Hashen: 5 pro Minute je Adresse und IP, 20 pro Stunde je Adresse über
   alle IPs und 20 pro Stunde je bekanntem Gerät. Ein Browser, der sich beim Konto angemeldet hat, behält ein
   verschlüsseltes Geräte-Cookie, gebunden an Konto und aktuelles Passwort, mit eigenen Budgets; so kann ein Fremder
-  den Browser des Besitzers nicht aufhalten (OWASP Device Cookies).
+  den Browser des Besitzers nicht aufhalten (OWASP Device Cookies). Ein bekanntes Gerät, das zehnmal in Folge ein
+  falsches Passwort tippt, wird vergessen und zählt ab dann als neu, auf die 100 unten: Ein gestohlenes Cookie kann
+  nicht ohne Ende raten. Der Besitzer bekommt eine Mail, das Protokoll einen Eintrag.
 - **Höchstens 100 falsche Passwörter in Folge** je Konto von neuen Geräten (NIST SP 800-63B §3.2.2). Danach meldet
   das Passwort nur noch auf bekannten Geräten an, bis über die Mail ein neues gesetzt ist; der Besitzer bekommt eine
-  Mail. Der Zähler ist atomar, parallele Versuche zählen jeder.
+  Mail. Der Zähler ist atomar, parallele Versuche zählen jeder. Ein richtiges Passwort, das abgewiesen wird, weil neue
+  Geräte gesperrt sind oder das Konto sich nicht anmelden darf, bekommt dieselbe Antwort wie ein falsches; das
+  Protokoll hält es aber fest und das Ereignis `SignInRefused` kommt, denn jemand kennt das Passwort.
 - **Sitzungen, die enden.** 12 Stunden nach der Anmeldung, egal wie aktiv (`sessions_last`), und bei der nächsten
   Anfrage, sobald `may_sign_in` nein sagt, etwa bei einem deaktivierten Konto. Länger als `SESSION_LIFETIME` untätig
   endet sie schon vorher.
@@ -35,7 +39,8 @@ Anmelde-Links per Mail. [English](README.md)
   sie gelten (5–15 Minuten, standardmäßig 10), Passkeys und eine Mail bei Anmeldung von einem neuen Gerät. Eine
   Einstellung, die sich nicht lesen lässt, gilt in ihrer sicheren Richtung. `Methods::loosens` nennt jede Änderung,
   die etwas öffnet.
-- **Ein vergessenes Passwort.** `POST /forgot-password` schickt einen Link, mit derselben Antwort für jede Adresse;
+- **Ein vergessenes Passwort.** `POST /forgot-password` schickt einen Link, mit derselben Antwort für jede Adresse und
+  ebenso schnell: Das Konto wird erst nach der Antwort gesucht und die Mail dann eingereiht;
   `PUT /reset-password` setzt damit das neue Passwort. Der Link trägt Token und Adresse im Fragment
   (`/reset-password#token=…&email=…`), das kein Browser an einen Server schickt, also sieht sie kein Log; gebaut wird
   er aus `APP_URL`, nie aus dem Host der Anfrage. Er gilt einmal, 60 Minuten lang. Ein Zurücksetzen beendet jede
@@ -43,7 +48,10 @@ Anmelde-Links per Mail. [English](README.md)
   niemanden an, umgeht also nie einen zweiten Faktor. Mit dem Ereignis `PasswordChanged` beendet die Anwendung, was
   das alte Passwort öffnete, etwa API-Tokens.
 - **Passwörter, wie NIST es verlangt.** Mindestens 15 Zeichen, gleich wie der zweite Faktor eingestellt ist, keine
-  Zusammensetzungsregeln, höchstens 72 Byte (Grenze von bcrypt, abgelehnt statt gekürzt). Jedes Passwort, das das
+  Zusammensetzungsregeln, höchstens 72 Byte (Grenze von bcrypt, abgelehnt statt gekürzt). Das sind 72 Zeichen in
+  einfachem ASCII, aber weniger mit Umlauten oder anderen Schriften, die zwei bis vier Byte je Zeichen brauchen: Eine
+  lange Passphrase voller Umlaute stößt früher an als an die 64 Zeichen von NIST. Das Framework hasht nur mit bcrypt;
+  ein Hash ohne diese Grenze, etwa Argon2id, höbe sie auf. Jedes Passwort, das das
   Paket setzt, wird in Unicode-NFC gespeichert und erst wie getippt, dann in NFC verglichen, so meldet ein Umlaut von
   jeder Tastatur an; ein früher ohne Normalisierung gesetzter Hash passt wie getippt weiter.
 - **Kein Passwort, das Angreifer zuerst probieren.** Ein neues Passwort wird auf jedem Weg abgelehnt, wenn es zu den
@@ -51,13 +59,18 @@ Anmelde-Links per Mail. [English](README.md)
   der Person oder ihrer Adresse besteht (`AuthenticationUser::name`, `context_words`) oder wenn es in einem Datenleck
   vorkam. Die Meldung nennt den Grund und schlägt einen Satz aus mehreren Wörtern vor. Ein richtiges Passwort, das
   Angreifer kennen (häufig oder aus einem Leck), meldet beim Anmelden niemanden an: Der Besitzer bekommt per Mail einen
-  Link für ein neues, so kann sich wer es sonst kennt weder anmelden noch das Konto übernehmen.
+  Link für ein neues, so kann sich wer es sonst kennt weder anmelden noch das Konto übernehmen. Anmelden und sofort
+  ein neues Passwort verlangen ließe jeden herein, der es getippt hat, ob Besitzer oder nicht, und ihn das neue
+  wählen; erst das Postfach unterscheidet den Besitzer. Ist das Zurücksetzen abgeschaltet, gibt es diesen Weg nicht,
+  dann meldet das Passwort an, und das Protokoll hält es fest.
 - **Registrierung, die erst die Adresse beweist.** Ist die Registrierung offen, legt `POST /register` die Anmeldung in
   eine eigene Tabelle und schickt einen Link (Token im Fragment, aus `APP_URL`, 60 Minuten); erst mit diesem Link und
   dem gewählten Passwort ruft `PUT /register/confirmation` `AuthenticationUser::register` auf. Eine Adresse, die
   jemand anderes eingetippt hat, bekommt nie ein Konto, jede Adresse bekommt dieselbe Antwort, eine mit Konto statt
-  des Links eine Erinnerung, und an eine Adresse geht höchstens eine Mail je Minute. Unbestätigte Anmeldungen gehen
-  nach 7 Tagen.
+  des Links eine Erinnerung, und an eine Adresse geht höchstens eine Mail je Minute und fünf je Stunde. Jede
+  Anmeldung, die eine Mail bekam, wartet mit eigenem Link und Passwort, höchstens drei je Adresse; so verdirbt ein
+  Fremder, der sich mit einer fremden Adresse anmeldet, deren Link nicht. Die Bestätigung einer Anmeldung verwirft
+  die anderen. Unbestätigte Anmeldungen gehen nach 7 Tagen.
 - **Ein Konto schließen.** `revoke_everything(&user)` beim Deaktivieren oder Löschen eines Kontos aufrufen, in
   derselben Transaktion: beendet jede Sitzung, macht jedes Gerät neu (eine Sperre bleibt) und verwirft einen
   wartenden Link zum Zurücksetzen. Ein neues Passwort verwirft diesen Link auch; ein beim Anmelden nur neu gehashtes
@@ -66,10 +79,13 @@ Anmelde-Links per Mail. [English](README.md)
   was das Konto schützt, das Passwort noch einmal ab; das gilt 15 Minuten, gibt der Sitzung eine neue ID und zählt
   ein falsches Passwort zur Sperre. `Sudo` gilt nur für das Konto, für das es bestätigt wurde. `PUT /password` setzt
   danach ein neues Passwort, meldet jede andere Sitzung ab und lässt diesen Browser angemeldet und bekannt (`423`
-  ohne Sudo, wie in Laravel).
+  ohne Sudo, wie in Laravel). Die 15 Minuten sind der Preis dafür, nicht in jedem Formular das aktuelle Passwort zu
+  verlangen: Wer die Sitzung in dieser Spanne übernimmt, ändert das Passwort, ohne es zu kennen. Sie zählen ab der
+  Bestätigung und wachsen nicht mit der Nutzung.
 - **Ein Sicherheitsprotokoll** mit Anmeldungen, Fehlversuchen, Sperren und Abmeldungen samt IP und Browser, 90 Tage
   aufbewahrt und täglich bereinigt (`authentication:prune`). `account_routes` zeigt dem Besitzer seine Einträge,
-  `admin_routes` alle; die Ereignisse `SignedIn`, `SignInFailed`, `LockedOut` und `SignedOut` sind für Listener der
+  `admin_routes` alle, nur einem Konto, dessen `manages_accounts` es sagt (`403` für jedes andere); die Ereignisse
+  `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`, `DeviceForgotten` und `SignedOut` sind für Listener der
   Anwendung da.
 - **Eine Mail bei Anmeldung von einem neuen Gerät**, in der Sprache des Kontos, mit Zeit, Browser, IP und was zu tun
   ist, wenn man es nicht war; höchstens eine in zehn Minuten, abschaltbar mit der Einstellung `new_device_mail`.
@@ -92,7 +108,8 @@ Anmelde-Links per Mail. [English](README.md)
 ## Installieren
 
 `AuthenticationUser` für den Benutzertyp umsetzen (Adresse, Name, ob er sich anmelden darf, Sprache seiner Mails, wie
-man ihn per Adresse findet und wie aus einer bestätigten Anmeldung ein Konto wird), dann den Provider registrieren und die Routen einhängen:
+man ihn per Adresse findet, wie aus einer bestätigten Anmeldung ein Konto wird und ob er andere Konten betreut), dann
+den Provider registrieren und die Routen einhängen:
 
 ```rust
 use laravel_rust_authentication::AuthenticationServiceProvider;
@@ -112,6 +129,10 @@ Application::configure()
                 .prefix("/profile")
                 .middleware(Authenticate)
                 .group(laravel_rust_authentication::account_routes::<User>);
+            route
+                .prefix("/administration")
+                .middleware(Authenticate)
+                .group(laravel_rust_authentication::admin_routes::<User>);
         });
     })
 ```
@@ -123,7 +144,10 @@ Die Meldungen des Pakets unter den Namen in `MESSAGES` übersetzen, etwa `valida
 - Nie selbst `Auth::login` aufrufen: Die Sitzungsprüfung beendet eine solche Sitzung, aber erst bei der nächsten
   Anfrage.
 - `may_sign_in` ehrlich beantworten, für deaktivierte Konten und Konten, bei denen sich kein Mensch anmeldet.
-- Adressen klein geschrieben speichern, wie `EmailAddress` sie liefert.
+- Adressen klein geschrieben speichern, wie `EmailAddress` sie liefert, mit einer internationalen Domain in ASCII:
+  Ein als `ada@exämple.com` gespeichertes Konto findet sich unter `ada@xn--exmple-cua.com` nicht. Solche Adressen beim
+  Umstieg auf das Paket umschreiben.
+- `manages_accounts` aus den eigenen Rechten der Anwendung beantworten; ohne das liest kein Konto das Protokoll aller.
 
 ## Grenzen
 

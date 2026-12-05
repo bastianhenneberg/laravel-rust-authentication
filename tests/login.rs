@@ -4,12 +4,14 @@
 mod common;
 
 use common::{PASSWORD, User};
-use laravel::event;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel_rust_authentication::events::SignedIn;
+use laravel::{event, mail};
+use laravel_rust_authentication::events::{DeviceForgotten, SignInRefused, SignedIn};
+use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::sessions::{FAILED, THROTTLED};
+use laravel_rust_authentication::{ForgottenDevice, NewDevicesLockedOut};
 use serde_json::json;
 
 const DEVICE: &str = "authentication_device";
@@ -315,22 +317,117 @@ async fn the_owners_browser_signs_in_while_strangers_are_held_up(app: Applicatio
 
 #[laravel::test(app = common::create)]
 async fn a_known_device_has_a_budget_of_its_own(app: Application) -> laravel::Result<()> {
-    User::named("Ada").await?;
+    let ada = User::named("Ada").await?;
     let device = known_device(&app, "ada@example.com").await;
+    let events = event::fake();
 
-    // Five a minute, as the client's budget allows, until the device's own runs out; it fills up again over the hour,
-    // a little in the minutes this takes...
-    let mut tries = 0;
-    while tries < 30 && !held_up(&log_in_on(&app, &device, 1, "a wrong password").await) {
-        tries += 1;
+    // Nine, five a minute as the client's budget allows; none of them counts toward the address or the lock...
+    for tries in 1..=9 {
+        log_in_on(&app, &device, 1, "a wrong password")
+            .await
+            .assert_unprocessable();
         if tries % 5 == 0 {
             app.travel(1.minutes());
         }
     }
-    assert!((20..=22).contains(&tries), "{tries}");
-
-    // ...and none of it came out of the address's budget, which every other browser shares...
+    assert_eq!(failures(&ada).await?, Some(0));
     log_in(&app, 1, "ada@example.com", PASSWORD).await.assert_no_content();
+
+    // ...and the device is still known...
+    app.travel(1.minutes());
+    log_in_on(&app, &device, 1, PASSWORD).await.assert_no_content();
+    events.assert_dispatched_where::<SignedIn>(|event| !event.new_device);
+
+    Ok(())
+}
+
+/// Ten wrong passwords from the browser that holds `device`, five a minute.
+async fn ten_wrong_passwords_on(app: &Application, device: &str) {
+    for tries in 1..=10 {
+        log_in_on(app, device, 1, "a wrong password")
+            .await
+            .assert_unprocessable();
+        if tries % 5 == 0 {
+            app.travel(1.minutes());
+        }
+    }
+}
+
+#[laravel::test(app = common::create)]
+async fn a_device_cookie_that_fails_ten_times_is_new_again(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let device = known_device(&app, "ada@example.com").await;
+    let mail = mail::fake();
+    let events = event::fake();
+
+    ten_wrong_passwords_on(&app, &device).await;
+
+    mail.assert_queued_times::<ForgottenDevice>(1);
+    mail.assert_queued_where::<ForgottenDevice>(|queued| {
+        queued.has_to("ada@example.com") && queued.text().is_some_and(|text| text.contains("security@example.com"))
+    });
+    events.assert_dispatched_times::<DeviceForgotten>(1);
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::DeviceForgotten))
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(logged, 1);
+
+    log_in_on(&app, &device, 1, PASSWORD).await.assert_no_content();
+    events.assert_dispatched_where::<SignedIn>(|event| event.new_device);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_stolen_device_cookie_counts_toward_the_hundred(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let device = known_device(&app, "ada@example.com").await;
+
+    ten_wrong_passwords_on(&app, &device).await;
+    assert_eq!(failures(&ada).await?, Some(0));
+
+    log_in_on(&app, &device, 1, "a wrong password")
+        .await
+        .assert_unprocessable();
+    assert_eq!(failures(&ada).await?, Some(1), "a new device's guess");
+
+    // Locked out at the hundredth, the stolen cookie with the right password gets no further than any new device...
+    laravel::db::query!("UPDATE authentication_accounts SET password_failures = 100, password_locked_at = now() WHERE user_id = {ada.id}")
+        .update()
+        .await?;
+    app.travel(1.hours());
+    log_in_on(&app, &device, 2, PASSWORD)
+        .await
+        .assert_unprocessable()
+        .assert_guest();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_right_password_starts_the_device_count_anew(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let device = known_device(&app, "ada@example.com").await;
+    let events = event::fake();
+
+    for _ in 0..2 {
+        for tries in 1..=9 {
+            log_in_on(&app, &device, 1, "a wrong password")
+                .await
+                .assert_unprocessable();
+            if tries % 5 == 0 {
+                app.travel(1.minutes());
+            }
+        }
+        app.travel(1.minutes());
+        log_in_on(&app, &device, 1, PASSWORD).await.assert_no_content();
+        app.travel(1.hours());
+    }
+
+    events.assert_not_dispatched::<DeviceForgotten>();
+    events.assert_not_dispatched_where::<SignedIn>(|event| event.new_device);
 
     Ok(())
 }
@@ -580,6 +677,163 @@ async fn a_made_up_device_cookie_lifts_no_lock(app: Application) -> laravel::Res
 
     assert!(failed(&response), "{}", response.text());
     response.assert_guest();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_right_password_refused_is_logged(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    log_in(&app, 1, "ada@example.com", "a wrong password").await;
+    laravel::db::query!("UPDATE authentication_accounts SET password_failures = 100, password_locked_at = now() WHERE user_id = {ada.id}")
+        .update()
+        .await?;
+    let events = event::fake();
+
+    log_in(&app, 2, "ada@example.com", PASSWORD)
+        .await
+        .assert_unprocessable();
+    update!(ada { is_active: false }).await?;
+    log_in(&app, 3, "ada@example.com", PASSWORD)
+        .await
+        .assert_unprocessable()
+        .assert_guest();
+
+    events.assert_dispatched_times::<SignInRefused>(2);
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::SignInRefused))
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(logged, 2);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn colleagues_behind_one_address_slow_down_nobody_else(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    User::named("Eve").await?;
+
+    for _ in 0..5 {
+        log_in(&app, 1, "eve@example.com", "a wrong password").await;
+    }
+    assert!(held_up(&log_in(&app, 1, "eve@example.com", PASSWORD).await));
+
+    log_in(&app, 1, "ada@example.com", PASSWORD).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_login_from_a_sibling_subdomain_is_refused(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    for site in ["same-site", "none"] {
+        app.post("/login")
+            .header("sec-fetch-site", site)
+            .form([("email", "ada@example.com"), ("password", PASSWORD)])
+            .await
+            .assert_status(419)
+            .assert_guest();
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn an_unencrypted_device_cookie_from_a_database_dump_is_ignored(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    log_in(&app, 1, "ada@example.com", "a wrong password").await;
+    laravel::db::query!("UPDATE authentication_accounts SET password_failures = 100, password_locked_at = now() WHERE user_id = {ada.id}")
+        .update()
+        .await?;
+    // A dump without APP_KEY holds the hash, so its digest can be worked out...
+    let digest = laravel::db::query!(
+        "SELECT encode(sha256(convert_to(password, 'UTF8')), 'hex') FROM users WHERE id = {ada.id}"
+    )
+    .scalar::<String>()
+    .await?
+    .unwrap_or_default();
+
+    app.post("/login")
+        .with_ip([198, 51, 100, 9])
+        .header("cookie", format!("{DEVICE}=forged:{}:{digest}", ada.id))
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await
+        .assert_unprocessable()
+        .assert_guest();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn spelling_the_address_differently_buys_no_tries(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    for spelling in [
+        "ada@example.com",
+        "ADA@example.com",
+        "Ada@Example.COM",
+        " ada@example.com",
+        "ada@EXAMPLE.com",
+    ] {
+        log_in(&app, 1, spelling, "a wrong password").await;
+    }
+
+    log_in(&app, 1, "aDa@example.com", "a wrong password")
+        .await
+        .assert_status(429);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn parallel_failures_at_the_edge_lock_once(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    log_in(&app, 1, "ada@example.com", "a wrong password").await;
+    laravel::db::query!("UPDATE authentication_accounts SET password_failures = 95 WHERE user_id = {ada.id}")
+        .update()
+        .await?;
+    let mail = mail::fake();
+
+    laravel::task::map(2..=12, 11, async |address| {
+        log_in(&app, address, "ada@example.com", "a wrong password").await;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+
+    mail.assert_queued_times::<NewDevicesLockedOut>(1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn remember_of_another_account_is_dropped(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    let adas = known_device(&app, "ada@example.com").await;
+    let remembered = app
+        .post("/around")
+        .json(json!({ "name": "Ada", "remember": true }))
+        .await
+        .cookie("remember_web")
+        .unwrap_or_default();
+    let events = event::fake();
+
+    let bobs = app
+        .post("/login")
+        .with_ip([203, 0, 113, 1])
+        .cookie(DEVICE, &adas)
+        .cookie("remember_web", &remembered)
+        .json(json!({ "email": "bob@example.com", "password": PASSWORD }))
+        .await;
+
+    bobs.assert_no_content().assert_authenticated_as(&bob);
+    bobs.assert_cookie_expired("remember_web");
+    let device = bobs.cookie(DEVICE).unwrap_or_default();
+    assert!(!device.is_empty() && device != adas);
+    events.assert_dispatched_where::<SignedIn>(|event| event.user_id == bob.id && event.new_device);
 
     Ok(())
 }

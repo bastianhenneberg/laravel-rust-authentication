@@ -69,9 +69,9 @@ pub async fn store<U: AuthenticationUser>(
     let wants_json = request.wants_json();
     let origin = request.origin();
 
-    let signed_in = verified.login(&auth, &session).await?;
+    let logged_in = verified.login(&auth, &session).await?;
     if wants_json {
-        return Ok(StatusCode::NO_CONTENT.into_response().with_cookie(signed_in.device));
+        return Ok(StatusCode::NO_CONTENT.into_response().with_cookie(logged_in.device));
     }
 
     let to = session
@@ -79,7 +79,7 @@ pub async fn store<U: AuthenticationUser>(
         .and_then(|url| own_page(&origin, &url))
         .map_or_else(|| home.url(), Ok)?;
 
-    Ok(Redirect::to(to).with_cookie(signed_in.device).into_response())
+    Ok(Redirect::to(to).with_cookie(logged_in.device).into_response())
 }
 
 /// `POST /logout`: signs out this browser. A browser goes to `/`, a JSON client gets `204`.

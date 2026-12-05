@@ -12,9 +12,9 @@ use laravel::rate_limit::{self, Limit};
 
 use crate::assurance::Assurance;
 use crate::device::{self, KnownDevice};
-use crate::events::{LockedOut, SignInFailed, SignedIn as SignedInEvent};
+use crate::events::{DeviceForgotten, LockedOut, SignInFailed, SignInRefused, SignedIn};
 use crate::lockout::{self, Failure};
-use crate::mail::{NewDeviceSignIn, NewDevicesLockedOut, SecurityContact};
+use crate::mail::{ForgottenDevice, NewDeviceSignIn, NewDevicesLockedOut, SecurityContact};
 use crate::password_rules;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::Attempt;
@@ -88,7 +88,7 @@ impl<U> std::fmt::Debug for Verified<U> {
 #[derive(Debug)]
 #[must_use = "the cookie makes the browser a known device; send it with the response"]
 #[non_exhaustive]
-pub struct SignedIn<U> {
+pub struct LoggedIn<U> {
     /// The account.
     pub user: U,
     /// Send it with the response.
@@ -121,9 +121,12 @@ pub async fn attempt<U: AuthenticationUser>(
         hash::make(password).await?;
         return Ok(Attempted::Failed);
     };
-    let matches = match user.auth_password() {
-        Some(stored) => password_rules::matches(password, stored).await,
-        None => false,
+    let matches = if let Some(stored) = user.auth_password() {
+        password_rules::matches(password, stored).await
+    } else {
+        // An account without a password takes as long as one with...
+        hash::make(password).await?;
+        false
     };
 
     // A known device passes the lock on new devices; the owner's own browser is never locked out...
@@ -131,10 +134,25 @@ pub async fn attempt<U: AuthenticationUser>(
     let origin = Origin::of(request);
     if !matches {
         failed(&user, new_device, &origin).await?;
+        if let Some(device) = &device
+            && device::failed(user.auth_id(), device).await?
+        {
+            forgot_device(&user, &origin).await?;
+        }
         return Ok(Attempted::Failed);
     }
     if !user.may_sign_in() || (new_device && lockout::is_locked(user.auth_id()).await?) {
+        // The same answer as a wrong password, but whoever looks after the account learns that someone knows it...
+        security_log::record(user.auth_id(), Kind::SignInRefused, &origin).await?;
+        SignInRefused {
+            user_id: user.auth_id(),
+        }
+        .dispatch()
+        .await?;
         return Ok(Attempted::Failed);
+    }
+    if let Some(device) = &device {
+        device::succeeded(device).await?;
     }
 
     attempt.succeeded().await?;
@@ -178,6 +196,22 @@ pub(crate) async fn failed<U: AuthenticationUser>(user: &U, new_device: bool, or
     Ok(())
 }
 
+/// Tells the owner that a known device of `user` typed ten wrong passwords and counts as new now.
+async fn forgot_device<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<()> {
+    let user_id = user.auth_id();
+    tracing::warn!(
+        user = user_id,
+        "A known device typed ten wrong passwords and counts as new now."
+    );
+    security_log::record(user_id, Kind::DeviceForgotten, origin).await?;
+    DeviceForgotten { user_id }.dispatch().await?;
+    let contact = laravel::resolve::<SecurityContact>().await?;
+
+    mail::to(user.email())
+        .queue(ForgottenDevice::new(user.mail_locale(), origin, (*contact).clone()))
+        .await
+}
+
 /// The account with its password hashed anew, when hashing got stronger since it was set, as the framework's
 /// `Auth::validate` does it.
 async fn rehashed<U: AuthenticationUser>(
@@ -215,19 +249,19 @@ impl<U: AuthenticationUser> Verified<U> {
     /// # Errors
     ///
     /// Fails when the session can't be regenerated.
-    pub async fn login(self, auth: &Auth<U>, session: &Session) -> laravel::Result<SignedIn<U>> {
+    pub async fn login(self, auth: &Auth<U>, session: &Session) -> laravel::Result<LoggedIn<U>> {
         let user_id = self.user.auth_id();
         auth.login(&self.user).await?;
         session.put(Assurance::KEY, Assurance::new(user_id, self.factors));
 
         let new_device = self.device.is_none();
         security_log::record(user_id, Kind::SignedIn, &self.origin).await?;
-        SignedInEvent { user_id, new_device }.dispatch().await?;
+        SignedIn { user_id, new_device }.dispatch().await?;
         if new_device {
             tell_of_new_device(&self.user, &self.origin).await?;
         }
 
-        Ok(SignedIn {
+        Ok(LoggedIn {
             device: device::remember(&self.user).await?,
             user: self.user,
         })

@@ -4,8 +4,9 @@
 //!
 //! The cookie holds a key of the account that changes with each new password, not with the same password hashed
 //! anew: a stronger hash at sign-in keeps every device known.
-
-use std::fmt::Write;
+//!
+//! A known device that types a wrong password ten times in a row is forgotten and counts as new from then on, so a
+//! stolen cookie can't guess without end (NIST SP 800-63B §3.2.2: at most 100 failures for the account).
 
 use laravel::cookie::Cookie;
 use laravel::db::{self, col, values};
@@ -13,12 +14,18 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use sha2::{Digest, Sha256};
 
+use crate::password_rules::hex;
 use crate::{AuthenticationUser, lockout};
 
 /// Encrypted and signed like every cookie of the `web` group, so nobody makes one up for an account of their choice.
 const COOKIE: &str = "authentication_device";
 
 const TABLE: &str = "authentication_accounts";
+
+const DEVICES: &str = "authentication_devices";
+
+/// Wrong passwords in a row after which a known device is forgotten.
+const MOST_FAILURES: i64 = 10;
 
 /// A device the account signed in from before, under its random name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,11 +49,51 @@ pub(crate) async fn known<U: AuthenticationUser>(
     let (Some(device), Some(id), Some(key)) = (parts.next(), parts.next(), parts.next()) else {
         return Ok(None);
     };
-    if id != user.auth_id().to_string() {
+    if id != user.auth_id().to_string() || key != key_of(user).await? {
         return Ok(None);
     }
+    let forgotten = db::table(DEVICES)
+        .filter(col("device").eq(hex_of(device)))
+        .filter(col("forgotten_at").is_not_null())
+        .exists()
+        .await?;
 
-    Ok((key == key_of(user).await?).then(|| KnownDevice(device.to_owned())))
+    Ok((!forgotten).then(|| KnownDevice(device.to_owned())))
+}
+
+/// Counts a wrong password from the known `device` of `user_id`; the tenth in a row forgets it. Returns whether this
+/// one did. Parallel guesses each count: the database adds one at a time.
+pub(crate) async fn failed(user_id: i64, device: &KnownDevice) -> laravel::Result<bool> {
+    let now = Timestamp::from(laravel::now());
+    let name = hex_of(device.name());
+    db::table(DEVICES)
+        .upsert(
+            values! { user_id: user_id, device: &name, failures: 1, created_at: now, updated_at: now },
+            ["device"],
+            values! { failures: col("authentication_devices.failures") + 1, updated_at: now },
+        )
+        .await?;
+
+    // Only one request forgets it, so the owner hears of it once...
+    let forgotten = db::table(DEVICES)
+        .filter(col("device").eq(&name))
+        .filter(col("failures").ge(MOST_FAILURES))
+        .filter(col("forgotten_at").is_null())
+        .update(values! { forgotten_at: now })
+        .await?;
+
+    Ok(forgotten > 0)
+}
+
+/// Starts the count of the known `device` anew after the right password.
+pub(crate) async fn succeeded(device: &KnownDevice) -> laravel::Result<()> {
+    db::table(DEVICES)
+        .filter(col("device").eq(hex_of(device.name())))
+        .filter(col("forgotten_at").is_null())
+        .delete()
+        .await?;
+
+    Ok(())
 }
 
 /// The cookie that makes this browser a known device for `user`, once it signed in. Each one starts fresh budgets.
@@ -102,6 +149,11 @@ async fn key_of<U: AuthenticationUser>(user: &U) -> laravel::Result<String> {
 }
 
 async fn new_key<U: AuthenticationUser>(user: &U) -> laravel::Result<String> {
+    // Every cookie of the old key is void now, the forgotten ones too...
+    db::table(DEVICES)
+        .filter(col("user_id").eq(user.auth_id()))
+        .delete()
+        .await?;
     let now = Timestamp::from(laravel::now());
     let key = laravel::str::random(40);
     let digest = digest(user);
@@ -118,12 +170,10 @@ async fn new_key<U: AuthenticationUser>(user: &U) -> laravel::Result<String> {
 
 /// A digest of the password's hash: it tells whether the password changed since the key was made.
 pub(crate) fn digest<U: AuthenticationUser>(user: &U) -> String {
-    let hash = user.auth_password().map_or("", |hash| hash.as_str());
+    hex_of(user.auth_password().map_or("", |hash| hash.as_str()))
+}
 
-    Sha256::digest(hash.as_bytes())
-        .iter()
-        .fold(String::new(), |mut hex, byte| {
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        })
+/// The SHA-256 of `text` in hex.
+fn hex_of(text: &str) -> String {
+    hex(&Sha256::digest(text.as_bytes()))
 }

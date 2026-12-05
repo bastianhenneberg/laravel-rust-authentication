@@ -36,6 +36,10 @@ pub enum Kind {
     BreachCheckFailed,
     /// It signed in with a password attackers know: among the most common ones, or from a data breach.
     KnownPassword,
+    /// Its right password was refused: new devices were locked out, or it might not sign in.
+    SignInRefused,
+    /// A known device of it typed a wrong password ten times in a row, and counts as new now.
+    DeviceForgotten,
     /// Its password was reset with a link from its mail.
     PasswordReset,
     /// Its owner changed its password.
@@ -142,12 +146,18 @@ pub struct Filter {
 
 /// `GET /security-log` among the administration's routes: everyone's entries, newest first, 25 a page.
 ///
-/// `?user=` lists one account's. Mount it behind the application's own permission for looking after accounts.
+/// `?user=` lists one account's. Only for an account that [manages accounts](AuthenticationUser::manages_accounts).
 ///
 /// # Errors
 ///
-/// Fails when the log can't be read.
-pub async fn index(filter: Query<Filter>) -> laravel::Result<Json<Paginator<SecurityEvent>>> {
+/// Fails with `403` for any other account, and when the log can't be read.
+pub async fn index<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    filter: Query<Filter>,
+) -> laravel::Result<Json<Paginator<SecurityEvent>>> {
+    if !user.manages_accounts().await? {
+        return Err(laravel::abort(StatusCode::FORBIDDEN));
+    }
     let mut entries = SecurityEvent::query();
     if let Some(user) = filter.user {
         entries = entries.filter(col("user_id").eq(user));

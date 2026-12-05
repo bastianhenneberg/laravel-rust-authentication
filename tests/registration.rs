@@ -1,6 +1,7 @@
 //! Signing up: a sign-up becomes an account only with its confirmation, and answers the same for every address.
 
 mod common;
+mod mailed;
 
 use common::{PASSWORD, User};
 use laravel::testing::TestResponse;
@@ -138,18 +139,66 @@ async fn the_confirmation_needs_the_chosen_password_and_works_once(app: Applicat
 }
 
 #[laravel::test(app = open_registration)]
-async fn the_latest_sign_up_for_an_address_counts(app: Application) -> laravel::Result<()> {
+async fn a_second_sign_up_within_the_minute_spoils_nothing(app: Application) -> laravel::Result<()> {
     open(&app).await?;
     let mail = mail::fake();
-    register(&app, "grace@example.com", "a password someone else chose").await;
+    register(&app, "grace@example.com", CHOSEN).await.assert_status(202);
     let link = link(&mail);
-    register(&app, "grace@example.com", CHOSEN).await;
+
+    register(&app, "grace@example.com", "a password only Eve knows")
+        .await
+        .assert_status(202);
     mail.assert_queued_times::<ConfirmSignUp>(1);
 
-    confirm(&app, &link, "a password someone else chose")
+    confirm(&app, &link, "a password only Eve knows")
         .await
         .assert_invalid_messages(&[("password", NOT_CONFIRMED)]);
     confirm(&app, &link, CHOSEN).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = open_registration)]
+async fn each_sign_up_keeps_its_own_link_until_one_is_confirmed(app: Application) -> laravel::Result<()> {
+    open(&app).await?;
+    let mail = mail::fake();
+    register(&app, "grace@example.com", "a password only Eve knows").await;
+    let eves = link(&mail);
+    app.travel(1.minutes());
+    register(&app, "grace@example.com", CHOSEN).await;
+    let graces = link(&mail);
+    assert_ne!(eves, graces);
+
+    confirm(&app, &eves, CHOSEN)
+        .await
+        .assert_invalid_messages(&[("password", NOT_CONFIRMED)]);
+    confirm(&app, &graces, CHOSEN).await.assert_no_content();
+    assert_eq!(laravel::db::table("authentication_sign_ups").count().await?, 0);
+    confirm(&app, &eves, "a password only Eve knows")
+        .await
+        .assert_invalid_messages(&[("password", NOT_CONFIRMED)]);
+    assert_eq!(users().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = open_registration)]
+async fn three_sign_ups_wait_for_an_address_and_five_mails_an_hour(app: Application) -> laravel::Result<()> {
+    open(&app).await?;
+    let mail = mail::fake();
+    let mut links = Vec::new();
+    for _ in 0..6 {
+        register(&app, "grace@example.com", CHOSEN).await.assert_status(202);
+        links.push(link(&mail));
+        app.travel(1.minutes());
+    }
+
+    mail.assert_queued_times::<ConfirmSignUp>(5);
+    assert_eq!(laravel::db::table("authentication_sign_ups").count().await?, 3);
+    confirm(&app, &links[1], CHOSEN)
+        .await
+        .assert_invalid_messages(&[("password", NOT_CONFIRMED)]);
+    confirm(&app, &links[2], CHOSEN).await.assert_no_content();
 
     Ok(())
 }
@@ -302,6 +351,7 @@ async fn security_mails_name_the_contact(app: Application) -> laravel::Result<()
     app.post("/forgot-password")
         .json(json!({ "email": "ada@example.com" }))
         .await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
     let reset = mail.queued::<ResetPasswordLink>();
     let text = reset.last().and_then(|queued| queued.text()).unwrap_or_default();
     let token = text

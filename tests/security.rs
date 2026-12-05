@@ -1,6 +1,7 @@
 //! What the package tells: the security log, its events, the mails to an account's owner, and the console commands.
 
 mod common;
+mod mailed;
 
 use common::{PASSWORD, User};
 use laravel::model::update;
@@ -94,7 +95,7 @@ async fn signing_in_and_out_is_logged_and_dispatched(app: Application) -> larave
 #[laravel::test(app = common::create)]
 async fn owner_sees_only_own_log(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
-    let bob = User::named("Bob").await?;
+    User::named("Bob").await?;
     log_in(&app, "ada@example.com", PASSWORD).await;
     log_in(&app, "bob@example.com", "a wrong password").await;
 
@@ -102,7 +103,27 @@ async fn owner_sees_only_own_log(app: Application) -> laravel::Result<()> {
     mine.assert_ok();
     assert_eq!(listed(&mine), [(ada.id, "signed_in".to_owned())]);
 
+    app.get("/profile/security-log").await.assert_redirect_to("/login");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn admin_sees_all_logs(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    log_in(&app, "ada@example.com", PASSWORD).await;
+    log_in(&app, "bob@example.com", "a wrong password").await;
+
+    app.get("/admin/security-log").acting_as(&ada).await.assert_forbidden();
+    app.get("/admin/security-log")
+        .header("accept", "application/json")
+        .await
+        .assert_unauthorized();
+
+    update!(ada { is_admin: true }).await?;
     let everyone = app.get("/admin/security-log").acting_as(&ada).await;
+    everyone.assert_ok();
     assert_eq!(
         listed(&everyone),
         [(bob.id, "sign_in_failed".to_owned()), (ada.id, "signed_in".to_owned())]
@@ -112,8 +133,6 @@ async fn owner_sees_only_own_log(app: Application) -> laravel::Result<()> {
         .acting_as(&ada)
         .await;
     assert_eq!(listed(&bobs), [(bob.id, "sign_in_failed".to_owned())]);
-
-    app.get("/profile/security-log").await.assert_redirect_to("/login");
 
     Ok(())
 }
@@ -372,6 +391,7 @@ async fn revoking_ends_every_session_and_the_reset_link(app: Application) -> lar
     app.post("/forgot-password")
         .json(json!({ "email": "ada@example.com" }))
         .await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
     let token = reset_token(&mail);
 
     app.scope(|| revoke_everything(&ada)).await?;

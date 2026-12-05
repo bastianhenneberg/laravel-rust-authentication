@@ -117,8 +117,9 @@ pub async fn change<U: AuthenticationUser>(
 
 /// `POST /forgot-password`: mails a link to choose a new password, if an account that may sign in has the address.
 ///
-/// Answers the same for every address (a JSON client gets `202`), so it tells nobody who has an account. One link a
-/// minute per account, six requests a minute per client.
+/// Answers the same for every address (a JSON client gets `202`), and as fast: the account is looked up and the mail
+/// queued after the answer went out, so its time tells nobody who has an account. One link a minute per account, six
+/// requests a minute per client.
 ///
 /// # Errors
 ///
@@ -134,11 +135,15 @@ pub async fn store<U: AuthenticationUser>(
         return throttle::refuse(request, "email", throttled);
     }
 
-    let email = forgotten.email.as_str();
-    send_link(&passwords, email, |user, url| {
-        ResetPasswordLink::new(user.mail_locale(), url, (*contact).clone())
-    })
-    .await?;
+    // Not a queued job: the framework makes the token only in a request, and keeps it out of plain job payloads...
+    let email = forgotten.email.as_str().to_owned();
+    let contact = (*contact).clone();
+    laravel::task::background(async move {
+        send_link(&passwords, &email, |user: &U, url| {
+            ResetPasswordLink::new(user.mail_locale(), url, contact.clone())
+        })
+        .await
+    })?;
 
     if request.wants_json() {
         return Ok(StatusCode::ACCEPTED.into_response());
