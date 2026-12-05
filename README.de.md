@@ -42,6 +42,10 @@ Anmelde-Links per Mail. [English](README.md)
   Sitzung, macht jedes andere Gerät neu, hebt die Sperre für neue Geräte auf und schreibt dem Besitzer; es meldet
   niemanden an, umgeht also nie einen zweiten Faktor. Mit dem Ereignis `PasswordChanged` beendet die Anwendung, was
   das alte Passwort öffnete, etwa API-Tokens.
+- **Passwörter, wie NIST es verlangt.** Mindestens 15 Zeichen, gleich wie der zweite Faktor eingestellt ist, keine
+  Zusammensetzungsregeln, höchstens 72 Byte (Grenze von bcrypt, abgelehnt statt gekürzt). Jedes Passwort, das das
+  Paket setzt, wird in Unicode-NFC gespeichert und erst wie getippt, dann in NFC verglichen, so meldet ein Umlaut von
+  jeder Tastatur an; ein früher ohne Normalisierung gesetzter Hash passt wie getippt weiter.
 - **Registrierung, die erst die Adresse beweist.** Ist die Registrierung offen, legt `POST /register` die Anmeldung in
   eine eigene Tabelle und schickt einen Link (Token im Fragment, aus `APP_URL`, 60 Minuten); erst mit diesem Link und
   dem gewählten Passwort ruft `PUT /register/confirmation` `AuthenticationUser::register` auf. Eine Adresse, die

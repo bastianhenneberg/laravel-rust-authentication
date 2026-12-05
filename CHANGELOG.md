@@ -23,6 +23,7 @@ All notable changes to this crate are documented here. The format follows
 - A forgotten password: `POST /forgot-password` and `PUT /reset-password`, with the link's token and address in its
   fragment and the link built from `APP_URL`, the mails `ResetPasswordLink` and `PasswordChangedNotice`, and the event
   `PasswordChanged`.
+- Passwords set in Unicode NFC and compared as typed, then in NFC; 15 characters in every mode, 72 bytes at most.
 - Registration (`POST /register`, `PUT /register/confirmation`, `AuthenticationUser::register`, `SignUp`, the event
   `Registered`), confirmed with the mailed link and the chosen password; `authentication:prune` also deletes sign-ups
   nobody confirmed for 7 days.

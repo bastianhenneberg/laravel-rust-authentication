@@ -15,6 +15,7 @@ use laravel::validation::{InvalidInput, ValidRequest, invalid};
 
 use crate::events::PasswordChanged;
 use crate::mail::{PasswordChangedNotice, ResetPasswordLink};
+use crate::password_rules::normalized;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
 use crate::{AuthenticationUser, EmailAddress, Methods, SecurityContact, device, throttle};
@@ -78,7 +79,7 @@ pub async fn change<U: AuthenticationUser>(
 
     let origin = Origin::of(request);
     let changed = db::transaction(async |_| {
-        auth.update_password(&chosen.password).await?;
+        auth.update_password(&normalized(&chosen.password)).await?;
         let Some(changed) = auth.user().await? else {
             return Err(laravel::abort(401));
         };
@@ -182,7 +183,9 @@ pub async fn update<U: AuthenticationUser>(
 
     let origin = Origin::of(request);
     let user = db::transaction(async |_| {
-        let user = passwords.reset(email, &chosen.token, &chosen.password).await?;
+        let user = passwords
+            .reset(email, &chosen.token, &normalized(&chosen.password))
+            .await?;
         device::forget_all(&user).await?;
         security_log::record(user.auth_id(), Kind::PasswordReset, &origin).await?;
         PasswordChanged {

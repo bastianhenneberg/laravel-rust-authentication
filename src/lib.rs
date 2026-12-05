@@ -22,6 +22,7 @@ mod lockout;
 pub mod login;
 mod mail;
 mod methods;
+mod password_rules;
 pub mod passwords;
 pub mod registration;
 mod revoke;

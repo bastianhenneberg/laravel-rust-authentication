@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 
 use crate::events::Registered;
 use crate::mail::{AlreadyRegistered, ConfirmSignUp};
+use crate::password_rules::{self, normalized};
 use crate::passwords::on_app_url;
 use crate::security_log::{self, Kind, Origin};
 use crate::{AuthenticationUser, EmailAddress, Locale, Methods, SecurityContact, SignUp, throttle};
@@ -81,7 +82,7 @@ pub async fn store<U: AuthenticationUser>(
     }
 
     // Hashed in every case, so an address with an account doesn't answer faster...
-    let password = hash::make(&registration.password).await?;
+    let password = hash::make(normalized(&registration.password)).await?;
     let email = &registration.email;
     let locale = Locale::of_browser(request.header("accept-language"));
     let may_mail = rate_limit::attempt(&format!("authentication:register-mail:{email}"), MAILS_PER_ADDRESS)
@@ -140,7 +141,7 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
     else {
         invalid!(password => NOT_CONFIRMED);
     };
-    if !hash::check(&confirmation.password, &password).await {
+    if !password_rules::matches(&confirmation.password, &password).await {
         invalid!(password => NOT_CONFIRMED);
     }
     let Ok(email) = EmailAddress::parse(&email) else {

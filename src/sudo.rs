@@ -4,14 +4,14 @@
 //! sign-in from a new device, and gives the session a new ID (ASVS 7.2.4). It then lasts 15 minutes. A [`Sudo`] is
 //! bound to the account it was confirmed for: one for another account never comes out of this session.
 
-use laravel::hash::{self, Password};
+use laravel::hash::Password;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
 use serde::{Deserialize, Serialize};
 
 use crate::security_log::Origin;
-use crate::{AuthenticationUser, login, throttle};
+use crate::{AuthenticationUser, login, password_rules, throttle};
 
 /// The message for a wrong password when confirming.
 pub const WRONG_PASSWORD: &str = "The password is incorrect.";
@@ -80,7 +80,7 @@ pub async fn store<U: AuthenticationUser>(
         return throttle::refuse(request, "password", throttled);
     }
     let matches = match user.auth_password() {
-        Some(stored) => hash::check(&confirm.password, stored).await,
+        Some(stored) => password_rules::matches(&confirm.password, stored).await,
         None => false,
     };
     if !matches {

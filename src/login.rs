@@ -15,6 +15,7 @@ use crate::device::{self, KnownDevice};
 use crate::events::{LockedOut, SignInFailed, SignedIn as SignedInEvent};
 use crate::lockout::{self, Failure};
 use crate::mail::{NewDeviceSignIn, NewDevicesLockedOut, SecurityContact};
+use crate::password_rules;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::Attempt;
 use crate::{AuthenticationUser, EmailAddress, Methods};
@@ -104,7 +105,7 @@ pub async fn attempt<U: AuthenticationUser>(
         return Ok(Attempted::Failed);
     };
     let matches = match user.auth_password() {
-        Some(stored) => hash::check(password, stored).await,
+        Some(stored) => password_rules::matches(password, stored).await,
         None => false,
     };
 

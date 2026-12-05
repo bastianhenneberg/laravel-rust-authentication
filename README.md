@@ -37,6 +37,10 @@ magic links besides. [Deutsch](README.de.md)
   `APP_URL`, never from the request's host. It works once, for 60 minutes. A reset ends every session, makes every
   other device new, lifts the lock on new devices and mails the owner; it signs nobody in, so it never skips a second
   factor. The event `PasswordChanged` lets the application end what the old password let in, such as API tokens.
+- **Passwords as NIST asks.** At least 15 characters whatever the second factor's setting, no composition rules,
+  at most 72 bytes (bcrypt's limit, refused rather than cut). Every password the package sets is stored in Unicode
+  NFC and compared as typed, then in NFC, so an umlaut signs in from any keyboard; a hash set without normalisation
+  before still matches as typed.
 - **Registration that proves the address first.** While registration is open, `POST /register` keeps a sign-up in a
   table of its own and mails a link (token in the fragment, from `APP_URL`, for 60 minutes); only with that link and
   the chosen password does `PUT /register/confirmation` call `AuthenticationUser::register`. An address someone else

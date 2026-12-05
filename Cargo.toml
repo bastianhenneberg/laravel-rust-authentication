@@ -35,6 +35,9 @@ form_urlencoded = "1"
 # Unicode's general category (MIT/Apache-2.0, in the framework's tree already), to refuse invisible characters in an
 # address; std has none.
 unicode-properties = "0.1"
+# Unicode normalisation (MIT/Apache-2.0, in the framework's tree already through sqlx): every password is set in NFC, so
+# it signs in from any keyboard (NIST SP 800-63B §3.1.1.2); std has none.
+unicode-normalization = "0.1"
 # SHA-256 (MIT/Apache-2.0, RustCrypto) for the digest of a password hash a device cookie holds; the framework uses it
 # already, but doesn't export a digest function.
 sha2 = "0.11"
