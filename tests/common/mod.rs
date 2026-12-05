@@ -58,6 +58,30 @@ async fn around(auth: Auth<User>, input: Valid<Around>) -> laravel::Result<&'sta
     Ok("signed in around the package")
 }
 
+#[laravel::input]
+#[validate(anyone)]
+struct Marked {
+    name: String,
+    marker: serde_json::Value,
+}
+
+/// Signs a user in with `marker` where the package keeps its sign-in in the session, as a forged or stale one would be.
+async fn marked(auth: Auth<User>, session: Session, input: Valid<Marked>) -> laravel::Result<&'static str> {
+    let Some(user) = User::query().filter(User::name.eq(&input.name)).first().await? else {
+        return Err(laravel::abort(404));
+    };
+    auth.login(&user).await?;
+    session.put("authentication.assurance", serde_json::json!({ "user": input.marker }));
+
+    Ok("signed in with a marker")
+}
+
+/// Puts the application's own data under the session key `authentication`.
+async fn overwrite(session: Session) -> &'static str {
+    session.put("authentication", serde_json::json!({ "note": "app data" }));
+    "overwritten"
+}
+
 /// The test application without its database, to start it as another environment would.
 pub fn application() -> ApplicationBuilder {
     Application::configure()
@@ -75,6 +99,8 @@ pub fn application() -> ApplicationBuilder {
             routing.web(|route| {
                 route.get("/login", login);
                 route.post("/around", around);
+                route.post("/marked", marked);
+                route.post("/overwrite", overwrite);
                 route.get("/home", home).middleware(Authenticate);
             });
         })
