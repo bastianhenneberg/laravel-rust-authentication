@@ -1710,6 +1710,7 @@ name = "laravel-rust-authentication"
 version = "0.0.0"
 dependencies = [
  "email_address",
+ "form_urlencoded",
  "idna",
  "laravel-rust",
  "serde",

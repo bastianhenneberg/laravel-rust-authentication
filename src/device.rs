@@ -68,6 +68,12 @@ pub(crate) async fn rehashed<U: AuthenticationUser>(user: &U, before: &str) -> l
     Ok(())
 }
 
+/// Makes every device of the account new and lifts the lock on new devices: for a new password.
+pub(crate) async fn forget_all<U: AuthenticationUser>(user: &U) -> laravel::Result<()> {
+    new_key(user).await?;
+    lockout::lift(user.auth_id()).await
+}
+
 /// The account's current device key. A password set around the package, such as by an administrator, shows as another
 /// digest and counts as new: every device turns new and the lock lifts. An account without a key yet gets one, and a
 /// lock it has stays.

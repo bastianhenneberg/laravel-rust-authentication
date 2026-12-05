@@ -37,3 +37,12 @@ pub struct SignedOut {
     /// The account.
     pub user_id: i64,
 }
+
+/// An account has a new password, by a link from its mail or changed by its owner; not when the same password is
+/// hashed anew. Listen to it to end what the old password let in, such as API tokens.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct PasswordChanged {
+    /// The account.
+    pub user_id: i64,
+}

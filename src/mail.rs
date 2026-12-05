@@ -123,6 +123,107 @@ impl Mailable for NewDevicesLockedOut {
     }
 }
 
+/// A link to choose a new password, for 60 minutes.
+#[derive(Debug)]
+pub struct ResetPasswordLink {
+    locale: Locale,
+    url: String,
+    contact: SecurityContact,
+}
+
+impl ResetPasswordLink {
+    pub(crate) fn new(locale: Locale, url: String, contact: SecurityContact) -> Self {
+        Self { locale, url, contact }
+    }
+}
+
+impl Mailable for ResetPasswordLink {
+    fn build(&self) -> laravel::Result<Message> {
+        let (subject, text) = match self.locale {
+            Locale::German => (
+                "Neues Passwort wählen",
+                format!(
+                    "Für dein Konto wurde ein neues Passwort angefragt. Mit diesem Link wählst du es, 60 Minuten lang \
+                     und einmal:\n\n{}\n\n\
+                     Hast du nichts angefragt, ist nichts zu tun: Dein Passwort bleibt, wie es ist.\n\n{}",
+                    self.url,
+                    self.contact.line(self.locale)
+                ),
+            ),
+            Locale::English => (
+                "Choose a new password",
+                format!(
+                    "A new password was asked for your account. Choose it with this link, within 60 minutes and \
+                     once:\n\n{}\n\n\
+                     If you didn't ask, there is nothing to do: your password stays as it is.\n\n{}",
+                    self.url,
+                    self.contact.line(self.locale)
+                ),
+            ),
+        };
+
+        Ok(Message::new().subject(subject).text(text))
+    }
+}
+
+/// The account's password was changed: by its owner, or by whoever had its mail.
+#[derive(Debug)]
+pub struct PasswordChangedNotice {
+    locale: Locale,
+    at: Timestamp,
+    browser: String,
+    ip: String,
+    contact: SecurityContact,
+}
+
+impl PasswordChangedNotice {
+    pub(crate) fn new(locale: Locale, origin: &Origin, contact: SecurityContact) -> Self {
+        Self {
+            locale,
+            at: laravel::now().into(),
+            browser: describe(origin.user_agent()),
+            ip: origin.ip().unwrap_or("?").to_owned(),
+            contact,
+        }
+    }
+}
+
+impl Mailable for PasswordChangedNotice {
+    fn build(&self) -> laravel::Result<Message> {
+        let at = self.at.strftime("%Y-%m-%d %H:%M UTC");
+        let (subject, text) = match self.locale {
+            Locale::German => (
+                "Dein Passwort wurde geändert",
+                format!(
+                    "Das Passwort deines Kontos wurde gerade geändert. Jedes andere Gerät ist damit abgemeldet.\n\n\
+                     Wann: {at}\nGerät: {}\nIP-Adresse: {}\n\n\
+                     Warst du das, ist nichts zu tun.\n\n\
+                     Warst du es nicht, wähle sofort über „Passwort vergessen“ ein neues: Dann ist auch dieses Gerät \
+                     abgemeldet. Melde dich außerdem:\n\n{}",
+                    self.browser,
+                    self.ip,
+                    self.contact.line(self.locale)
+                ),
+            ),
+            Locale::English => (
+                "Your password was changed",
+                format!(
+                    "The password of your account was just changed. That signed out every other device.\n\n\
+                     When: {at}\nDevice: {}\nIP address: {}\n\n\
+                     If it was you, there is nothing to do.\n\n\
+                     If it wasn't you, choose a new one with \"Forgot password\" now: that signs out this device, \
+                     too. And let someone know:\n\n{}",
+                    self.browser,
+                    self.ip,
+                    self.contact.line(self.locale)
+                ),
+            ),
+        };
+
+        Ok(Message::new().subject(subject).text(text))
+    }
+}
+
 /// The browser and system a user agent names, such as "Firefox on Linux", for a person to recognise.
 fn describe(user_agent: Option<&str>) -> String {
     let Some(agent) = user_agent else {

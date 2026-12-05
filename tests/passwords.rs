@@ -1,0 +1,299 @@
+//! A forgotten password: the link in the mail, choosing the new password with it, and what that ends.
+
+mod common;
+
+use common::{PASSWORD, User};
+use laravel::model::update;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use laravel::{event, mail};
+use laravel_rust_authentication::events::PasswordChanged;
+use laravel_rust_authentication::passwords::INVALID_LINK;
+use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::{PasswordChangedNotice, ResetPasswordLink};
+use serde_json::json;
+
+const NEW_PASSWORD: &str = "a new and long enough password";
+
+async fn forgot(app: &Application, email: &str) -> TestResponse {
+    app.post("/forgot-password").json(json!({ "email": email })).await
+}
+
+/// The token and the address in the fragment of the link the last mail holds.
+fn fragment(mail: &mail::MailFake) -> (String, String) {
+    let queued = mail.queued::<ResetPasswordLink>();
+    let text = queued.last().and_then(|queued| queued.text()).unwrap_or_default();
+    let link = text
+        .split_whitespace()
+        .find(|word| word.starts_with("http"))
+        .unwrap_or_default();
+    let (_, fragment) = link.split_once('#').unwrap_or_default();
+    let pairs: Vec<(String, String)> = form_urlencoded::parse(fragment.as_bytes()).into_owned().collect();
+    let value = |name: &str| {
+        pairs
+            .iter()
+            .find(|(key, _)| key == name)
+            .map_or_default(|(_, value)| value.clone())
+    };
+
+    (value("token"), value("email"))
+}
+
+async fn reset(app: &Application, token: &str, email: &str, password: &str) -> TestResponse {
+    app.put("/reset-password")
+        .json(json!({ "token": token, "email": email, "password": password, "password_confirmation": password }))
+        .await
+}
+
+#[laravel::test(app = common::create)]
+async fn reset_link_carries_token_and_email_only_in_the_fragment(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    forgot(&app, "ada@example.com").await.assert_status(202);
+
+    mail.assert_queued_where::<ResetPasswordLink>(|queued| {
+        queued.has_to("ada@example.com")
+            && queued.text().is_some_and(|text| {
+                text.contains("http://localhost/reset-password#token=")
+                    && text.contains("&email=ada%40example.com")
+                    && !text.contains('?')
+                    && text.contains("security@example.com")
+            })
+    });
+    let (token, email) = fragment(&mail);
+    assert_eq!(token.len(), 43, "256 bits as URL-safe Base64");
+    assert_eq!(email, "ada@example.com");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn reset_link_ignores_the_host_header(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    app.post("/forgot-password")
+        .header("host", "evil.example")
+        .json(json!({ "email": "ada@example.com" }))
+        .await;
+
+    mail.assert_queued_where::<ResetPasswordLink>(|queued| {
+        queued
+            .text()
+            .is_some_and(|text| text.contains("http://localhost/reset-password#") && !text.contains("evil"))
+    });
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn every_address_gets_the_same_answer(app: Application) -> laravel::Result<()> {
+    let mut eve = User::named("Eve").await?;
+    update!(eve { is_active: false }).await?;
+    let mail = mail::fake();
+
+    forgot(&app, "nobody@example.com").await.assert_status(202);
+    forgot(&app, "eve@example.com").await.assert_status(202);
+
+    mail.assert_not_sent::<ResetPasswordLink>();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn reset_with_other_letter_case(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let mail = mail::fake();
+
+    forgot(&app, " ADA@Example.com ").await;
+    let (token, _) = fragment(&mail);
+
+    reset(&app, &token, "Ada@EXAMPLE.com", NEW_PASSWORD)
+        .await
+        .assert_no_content();
+    let stored = User::find(ada.id).await?.map(|user| user.password);
+    assert!(laravel::hash::check(NEW_PASSWORD, stored.as_ref().map_or("", |hash| hash.as_str())).await);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_reset_ends_every_session_signs_nobody_in_and_tells_the_owner(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let elsewhere = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await;
+    let mail = mail::fake();
+    let events = event::fake();
+    forgot(&app, "ada@example.com").await;
+    let (token, email) = fragment(&mail);
+
+    let done = reset(&app, &token, &email, NEW_PASSWORD).await;
+
+    done.assert_no_content().assert_guest();
+    assert!(
+        done.cookie("authentication_device").is_some(),
+        "this browser is a known device"
+    );
+    app.get("/home")
+        .with_cookies_from(&elsewhere)
+        .await
+        .assert_redirect_to("/login");
+    events.assert_dispatched_where::<PasswordChanged>(|event| event.user_id == ada.id);
+    mail.assert_queued_where::<PasswordChangedNotice>(|queued| {
+        queued.has_to("ada@example.com") && queued.text().is_some_and(|text| text.contains("security@example.com"))
+    });
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::PasswordReset))
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(logged, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_link_works_once_and_only_for_its_address(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    User::named("Bob").await?;
+    let mail = mail::fake();
+    forgot(&app, "ada@example.com").await;
+    let (token, email) = fragment(&mail);
+
+    reset(&app, &token, "bob@example.com", NEW_PASSWORD)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+    reset(&app, "a-guessed-token", &email, NEW_PASSWORD)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+    reset(&app, &token, &email, NEW_PASSWORD).await.assert_no_content();
+    reset(&app, &token, &email, "yet another long enough password")
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_link_expires_after_an_hour(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let mail = mail::fake();
+    forgot(&app, "ada@example.com").await;
+    let (token, email) = fragment(&mail);
+
+    app.travel(61.minutes());
+
+    reset(&app, &token, &email, NEW_PASSWORD)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_deactivated_account_gets_no_new_password(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    let mail = mail::fake();
+    forgot(&app, "ada@example.com").await;
+    let (token, email) = fragment(&mail);
+    update!(ada { is_active: false }).await?;
+
+    reset(&app, &token, &email, NEW_PASSWORD)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_reset_lifts_the_password_lock(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    laravel::db::query!(
+        "INSERT INTO authentication_accounts (user_id, password_failures, password_locked_at, created_at, updated_at)
+            VALUES ({ada.id}, 100, now(), now(), now())"
+    )
+    .insert()
+    .await?;
+    let mail = mail::fake();
+    forgot(&app, "ada@example.com").await;
+    let (token, email) = fragment(&mail);
+
+    reset(&app, &token, &email, NEW_PASSWORD).await.assert_no_content();
+
+    app.post("/login")
+        .with_ip([203, 0, 113, 50])
+        .json(json!({ "email": "ada@example.com", "password": NEW_PASSWORD }))
+        .await
+        .assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_new_password_has_fifteen_characters_and_is_typed_twice(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let mail = mail::fake();
+    forgot(&app, "ada@example.com").await;
+    let (token, email) = fragment(&mail);
+
+    reset(&app, &token, &email, "fourteen chars")
+        .await
+        .assert_invalid(&["password"]);
+    app.put("/reset-password")
+        .json(json!({ "token": token, "email": email, "password": NEW_PASSWORD, "password_confirmation": "another" }))
+        .await
+        .assert_invalid(&["password"]);
+    app.put("/reset-password")
+        .json(json!({}))
+        .await
+        .assert_invalid(&["token", "email", "password"]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn six_requests_a_minute_from_one_client(app: Application) -> laravel::Result<()> {
+    for _ in 0..6 {
+        forgot(&app, "nobody@example.com").await.assert_status(202);
+    }
+    forgot(&app, "nobody@example.com").await.assert_status(429);
+
+    for _ in 0..6 {
+        reset(&app, "a-guessed-token", "nobody@example.com", NEW_PASSWORD)
+            .await
+            .assert_status(422);
+    }
+    reset(&app, "a-guessed-token", "nobody@example.com", NEW_PASSWORD)
+        .await
+        .assert_status(429);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn switched_off_resets_are_not_there(app: Application) -> laravel::Result<()> {
+    app.scope(laravel_rust_authentication::Methods::current).await?;
+    laravel::db::table("features")
+        .filter(laravel::db::col("name").eq("authentication_methods"))
+        .update(laravel::db::values! { value: json!({ "password_reset": false }).to_string() })
+        .await?;
+
+    forgot(&app, "ada@example.com").await.assert_not_found();
+    reset(&app, "token", "ada@example.com", NEW_PASSWORD)
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[test]
+fn no_route_takes_a_token_in_its_path() {
+    let app = common::application().create();
+
+    for route in app.routes().iter() {
+        assert!(!route.uri.contains("token"), "{} takes a token in its path", route.uri);
+    }
+}

@@ -35,6 +35,13 @@ Anmelde-Links per Mail. [English](README.md)
   sie gelten (5–15 Minuten, standardmäßig 10), Passkeys und eine Mail bei Anmeldung von einem neuen Gerät. Eine
   Einstellung, die sich nicht lesen lässt, gilt in ihrer sicheren Richtung. `Methods::loosens` nennt jede Änderung,
   die etwas öffnet.
+- **Ein vergessenes Passwort.** `POST /forgot-password` schickt einen Link, mit derselben Antwort für jede Adresse;
+  `PUT /reset-password` setzt damit das neue Passwort. Der Link trägt Token und Adresse im Fragment
+  (`/reset-password#token=…&email=…`), das kein Browser an einen Server schickt, also sieht sie kein Log; gebaut wird
+  er aus `APP_URL`, nie aus dem Host der Anfrage. Er gilt einmal, 60 Minuten lang. Ein Zurücksetzen beendet jede
+  Sitzung, macht jedes andere Gerät neu, hebt die Sperre für neue Geräte auf und schreibt dem Besitzer; es meldet
+  niemanden an, umgeht also nie einen zweiten Faktor. Mit dem Ereignis `PasswordChanged` beendet die Anwendung, was
+  das alte Passwort öffnete, etwa API-Tokens.
 - **Ein Sicherheitsprotokoll** mit Anmeldungen, Fehlversuchen, Sperren und Abmeldungen samt IP und Browser, 90 Tage
   aufbewahrt und täglich bereinigt (`authentication:prune`). `account_routes` zeigt dem Besitzer seine Einträge,
   `admin_routes` alle; die Ereignisse `SignedIn`, `SignInFailed`, `LockedOut` und `SignedOut` sind für Listener der

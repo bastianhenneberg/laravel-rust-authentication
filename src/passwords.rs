@@ -1,0 +1,171 @@
+//! A forgotten password: `POST /forgot-password` mails a link, `PUT /reset-password` sets the new password with it.
+//!
+//! The link carries its token and the address in the fragment, `/reset-password#token=…&email=…`, which no browser
+//! sends to a server: neither request logs nor proxies see it, and the page sends both in the body. It is built from
+//! `APP_URL`, never from the request's host. A reset signs nobody in, so it can't skip a second factor; it makes the
+//! browser it happened in a known device, because whoever reads the mail is the owner.
+
+use laravel::auth::Passwords;
+use laravel::db;
+use laravel::hash::Password;
+use laravel::mail;
+use laravel::prelude::*;
+use laravel::validation::{InvalidInput, ValidRequest, invalid};
+
+use crate::events::PasswordChanged;
+use crate::mail::{PasswordChangedNotice, ResetPasswordLink};
+use crate::security_log::{self, Kind, Origin};
+use crate::{AuthenticationUser, EmailAddress, Methods, SecurityContact, device, throttle};
+
+/// The message for a link that doesn't work: wrong, used, replaced, older than 60 minutes, or for another address.
+pub const INVALID_LINK: &str = "This link to choose a new password doesn't work any more. Ask for a new one.";
+
+/// The address to send a link to.
+#[derive(Debug)]
+#[laravel::input]
+#[validate(anyone)]
+pub struct Forgotten {
+    #[validate(required, email)]
+    email: EmailAddress,
+}
+
+/// The new password, with the token and the address from the link's fragment.
+#[derive(Debug)]
+#[laravel::input]
+#[validate(anyone)]
+pub struct NewPassword {
+    #[validate(required)]
+    token: String,
+    #[validate(required, email)]
+    email: EmailAddress,
+    #[validate(required, password(min = 15), confirmed)]
+    password: Password,
+}
+
+/// `POST /forgot-password`: mails a link to choose a new password, if an account that may sign in has the address.
+///
+/// Answers the same for every address (a JSON client gets `202`), so it tells nobody who has an account. One link a
+/// minute per account, six requests a minute per client.
+///
+/// # Errors
+///
+/// `404` while resetting is switched off; fails when the mail can't be queued.
+pub async fn store<U: AuthenticationUser>(
+    passwords: Passwords<U>,
+    contact: Inject<SecurityContact>,
+    forgotten: ValidRequest<Forgotten>,
+) -> laravel::Result<Response> {
+    switched_on().await?;
+    let request = forgotten.request();
+    if let Some(throttled) = throttle::client(request, "forgot-password").await? {
+        return throttle::refuse(request, "email", throttled);
+    }
+
+    let page = laravel::url::route(update::<U>, ())?;
+    let email = forgotten.email.as_str();
+    passwords
+        .send_reset_link_with(email, async |user, token| {
+            // A deactivated account must not get back in this way...
+            if !user.may_sign_in() {
+                return Ok(());
+            }
+            let url = link(&page, &token, email);
+
+            mail::to(user.email())
+                .queue(ResetPasswordLink::new(user.mail_locale(), url, (*contact).clone()))
+                .await
+        })
+        .await?;
+
+    if request.wants_json() {
+        return Ok(StatusCode::ACCEPTED.into_response());
+    }
+
+    Ok(Redirect::back().into_response())
+}
+
+/// `PUT /reset-password`: sets the new password, if the link works and the account may sign in.
+///
+/// Ends every session of the account, makes every other device new and lifts the lock on new devices, mails the owner, and makes this browser
+/// a known device; it signs nobody in. A browser goes to the login, a JSON client gets `204`.
+///
+/// # Errors
+///
+/// [`INVALID_LINK`] on `email` for a link that doesn't work; `404` while resetting is switched off.
+pub async fn update<U: AuthenticationUser>(
+    passwords: Passwords<U>,
+    contact: Inject<SecurityContact>,
+    chosen: ValidRequest<NewPassword>,
+) -> laravel::Result<Response> {
+    switched_on().await?;
+    let request = chosen.request();
+    if let Some(throttled) = throttle::client(request, "reset-password").await? {
+        return throttle::refuse(request, "email", throttled);
+    }
+    let email = chosen.email.as_str();
+    if !passwords
+        .validate(email, &chosen.token)
+        .await?
+        .is_some_and(|user| user.may_sign_in())
+    {
+        invalid!(email => INVALID_LINK);
+    }
+
+    let origin = Origin::of(request);
+    let user = db::transaction(async |_| {
+        let user = passwords.reset(email, &chosen.token, &chosen.password).await?;
+        device::forget_all(&user).await?;
+        security_log::record(user.auth_id(), Kind::PasswordReset, &origin).await?;
+        PasswordChanged {
+            user_id: user.auth_id(),
+        }
+        .dispatch()
+        .await?;
+
+        Ok(user)
+    })
+    .await
+    .map_err(|error| {
+        // Spent by a parallel reset in the meantime; the framework's message would be another...
+        if error.is::<InvalidInput>() {
+            InvalidInput::new().with("email", INVALID_LINK).into()
+        } else {
+            error
+        }
+    })?;
+
+    mail::to(user.email())
+        .queue(PasswordChangedNotice::new(
+            user.mail_locale(),
+            &origin,
+            (*contact).clone(),
+        ))
+        .await?;
+    let known = device::remember(&user).await?;
+
+    if request.wants_json() {
+        return Ok(StatusCode::NO_CONTENT.into_response().with_cookie(known));
+    }
+
+    Ok(Redirect::to(laravel::url::route(crate::sessions::store::<U>, ())?)
+        .with_cookie(known)
+        .into_response())
+}
+
+/// The link in the mail: the page's path on `APP_URL`, with the token and the address in the fragment.
+fn link(page: &str, token: &str, email: &str) -> String {
+    let path = page
+        .split_once("://")
+        .and_then(|(_, rest)| rest.find('/').map(|slash| &rest[slash..]))
+        .unwrap_or("/");
+    let fragment = form_urlencoded::Serializer::new(String::new())
+        .append_pair("token", token)
+        .append_pair("email", email)
+        .finish();
+
+    format!("{}{path}#{fragment}", laravel::config().app.url.trim_end_matches('/'))
+}
+
+async fn switched_on() -> laravel::Result<()> {
+    laravel::abort_unless(Methods::current().await?.password_reset(), 404)
+}

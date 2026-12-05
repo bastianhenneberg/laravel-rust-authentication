@@ -22,6 +22,7 @@ mod lockout;
 pub mod login;
 mod mail;
 mod methods;
+pub mod passwords;
 pub mod security_log;
 pub mod sessions;
 mod startup;
@@ -39,7 +40,7 @@ use laravel::time::Span;
 
 pub use account::{AuthenticationUser, Locale};
 pub use email::{EmailAddress, InvalidEmail};
-pub use mail::{NewDeviceSignIn, NewDevicesLockedOut, SecurityContact};
+pub use mail::{NewDeviceSignIn, NewDevicesLockedOut, PasswordChangedNotice, ResetPasswordLink, SecurityContact};
 pub use methods::{LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
 pub use switch::pages;
 
@@ -53,6 +54,7 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_failed", sessions::FAILED),
     ("authentication_throttled", sessions::THROTTLED),
+    ("authentication_invalid_link", passwords::INVALID_LINK),
 ];
 
 /// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.
@@ -198,15 +200,21 @@ pub fn admin_routes(route: &mut Router) {
     route.get("/security-log", security_log::index);
 }
 
-/// The routes for signing in and out, for users of type `U`: `POST /login` and `POST /logout`. Mount them among the
-/// application's web routes; with the [switch](pages) off, `POST /login` answers `404`.
+/// The routes for signing in and out and for a forgotten password, for users of type `U`.
+///
+/// They are `POST /login`, `POST /logout`, `POST /forgot-password` and `PUT /reset-password`. Mount them among the application's web routes;
+/// with the [switch](pages) off, all but `POST /logout` answer `404`.
 ///
 /// ```ignore
 /// routing.web(|route| laravel_rust_authentication::routes::<User>(route));
 /// ```
 pub fn routes<U: AuthenticationUser>(route: &mut Router) {
     route
-        .post("/login", sessions::store::<U>)
-        .middleware(RequireFeature::new(pages).otherwise(async || StatusCode::NOT_FOUND));
+        .middleware(RequireFeature::new(pages).otherwise(async || StatusCode::NOT_FOUND))
+        .group(|route| {
+            route.post("/login", sessions::store::<U>);
+            route.post("/forgot-password", passwords::store::<U>);
+            route.put("/reset-password", passwords::update::<U>);
+        });
     route.post("/logout", sessions::destroy::<U>);
 }

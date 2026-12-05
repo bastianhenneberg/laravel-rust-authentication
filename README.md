@@ -31,6 +31,12 @@ magic links besides. [Deutsch](README.de.md)
   default), magic links (off, only for accounts with a second factor, everyone) and how long they work (5–15 minutes,
   10 by default), passkeys, and a mail on sign-in from a new device. A setting that can't be read is taken in its safe
   direction. `Methods::loosens` names each change that opens something.
+- **A forgotten password.** `POST /forgot-password` mails a link, the same answer for every address; `PUT
+  /reset-password` sets the new password with it. The link carries its token and the address in the fragment
+  (`/reset-password#token=…&email=…`), which no browser sends to a server, so no log sees them; it is built from
+  `APP_URL`, never from the request's host. It works once, for 60 minutes. A reset ends every session, makes every
+  other device new, lifts the lock on new devices and mails the owner; it signs nobody in, so it never skips a second
+  factor. The event `PasswordChanged` lets the application end what the old password let in, such as API tokens.
 - **A security log** of sign-ins, failures, locks and sign-outs with IP and browser, kept 90 days and pruned every
   day (`authentication:prune`). `account_routes` lists the owner's own entries, `admin_routes` everyone's; the events
   `SignedIn`, `SignInFailed`, `LockedOut` and `SignedOut` are there for the application's listeners.

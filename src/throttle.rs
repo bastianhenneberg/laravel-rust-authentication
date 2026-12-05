@@ -10,8 +10,11 @@ use std::time::Duration;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 
+use laravel::validation::InvalidInput;
+
 use crate::EmailAddress;
 use crate::device::KnownDevice;
+use crate::sessions::THROTTLED;
 
 const PER_CLIENT: Limit = Limit::per_minute(5);
 
@@ -78,6 +81,30 @@ impl Attempt {
 
         Ok(())
     }
+}
+
+/// How often one client may ask for a mail or try a link: enough for typing errors, too few for guessing.
+const CLIENT_PER_MINUTE: Limit = Limit::per_minute(6);
+
+/// Counts a request of `what`, such as a reset link, from the client of `request`.
+pub(crate) async fn client(request: &Request, what: &str) -> laravel::Result<Option<Throttled>> {
+    take(&format!("authentication:{what}:{}", request.ip()), CLIENT_PER_MINUTE).await
+}
+
+/// The answer to a request that has to wait: a JSON client gets `429` with `Retry-After`, a browser [`THROTTLED`] on
+/// `field`.
+pub(crate) fn refuse(request: &Request, field: &'static str, throttled: Throttled) -> laravel::Result<Response> {
+    let message = THROTTLED.replace(":seconds", &throttled.seconds.to_string());
+    if request.wants_json() {
+        return Ok((
+            StatusCode::TOO_MANY_REQUESTS,
+            [("retry-after", throttled.seconds.to_string())],
+            Json(serde_json::json!({ "message": message })),
+        )
+            .into_response());
+    }
+
+    Err(InvalidInput::new().with(field, message).into())
 }
 
 async fn take(key: &str, limit: Limit) -> laravel::Result<Option<Throttled>> {

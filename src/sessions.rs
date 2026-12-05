@@ -8,6 +8,7 @@ use laravel::validation::{ValidRequest, invalid};
 use crate::events::SignedOut;
 use crate::login::{self, Attempted};
 use crate::security_log::{self, Kind, Origin};
+use crate::throttle::{self, Throttled};
 use crate::{AuthenticationUser, EmailAddress, Home};
 
 /// The message for every failed sign-in, whatever the reason.
@@ -49,15 +50,7 @@ pub async fn store<U: AuthenticationUser>(
     let verified = match login::attempt(&auth, request, &login.email, &login.password).await? {
         Attempted::Verified(verified) => verified,
         Attempted::Failed => invalid!(email => FAILED),
-        Attempted::Throttled { seconds } if request.wants_json() => {
-            return Ok((
-                StatusCode::TOO_MANY_REQUESTS,
-                [("retry-after", seconds.to_string())],
-                Json(serde_json::json!({ "message": THROTTLED.replace(":seconds", &seconds.to_string()) })),
-            )
-                .into_response());
-        }
-        Attempted::Throttled { seconds } => invalid!(email => THROTTLED.replace(":seconds", &seconds.to_string())),
+        Attempted::Throttled { seconds } => return throttle::refuse(request, "email", Throttled { seconds }),
     };
     let wants_json = request.wants_json();
     let origin = request.origin();

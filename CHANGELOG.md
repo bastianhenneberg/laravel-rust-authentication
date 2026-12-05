@@ -20,6 +20,9 @@ All notable changes to this crate are documented here. The format follows
 - Signing in with a password: `routes` (`POST /login`, `POST /logout`), `login::attempt` and `Verified::login`, the
   `AuthenticationUser` trait, three budgets for guessing with known-device cookies, a lock on new devices after 100
   wrong passwords in a row, and sessions that end after 12 hours (`sessions_last`) or once `may_sign_in` says no.
+- A forgotten password: `POST /forgot-password` and `PUT /reset-password`, with the link's token and address in its
+  fragment and the link built from `APP_URL`, the mails `ResetPasswordLink` and `PasswordChangedNotice`, and the event
+  `PasswordChanged`.
 - The security log (`account_routes`, `admin_routes`, `authentication:prune` every day), the events `SignedIn`,
   `SignInFailed`, `LockedOut` and `SignedOut`, mails on a sign-in from a new device and on the lock
   (`security_contact`), and `authentication:end-sessions`.
