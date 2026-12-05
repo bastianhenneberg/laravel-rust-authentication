@@ -23,6 +23,8 @@ All notable changes to this crate are documented here. The format follows
 - A forgotten password: `POST /forgot-password` and `PUT /reset-password`, with the link's token and address in its
   fragment and the link built from `APP_URL`, the mails `ResetPasswordLink` and `PasswordChangedNotice`, and the event
   `PasswordChanged`.
+- A right password at sign-in that attackers know signs nobody in and mails the owner a link to choose a new one
+  (`Attempted::KnownToAttackers`, `KnownPasswordLink`); with resetting switched off it signs in and is logged.
 - New passwords refused when common, mostly context words (`AuthenticationUser::name`, `context_words`) or breached
   (Have I Been Pwned's range API, `check_breached_passwords`, fail-open within 1.5 seconds and logged).
 - Passwords set in Unicode NFC and compared as typed, then in NFC; 15 characters in every mode, 72 bytes at most.

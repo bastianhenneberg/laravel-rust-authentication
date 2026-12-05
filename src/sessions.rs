@@ -1,18 +1,22 @@
 //! `POST /login` and `POST /logout`: signing in with a password and signing out.
 
-use laravel::auth::Auth;
+use laravel::auth::{Auth, Passwords};
 use laravel::hash::Password;
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
 
 use crate::events::SignedOut;
 use crate::login::{self, Attempted};
+use crate::mail::KnownPasswordLink;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::{self, Throttled};
-use crate::{AuthenticationUser, EmailAddress, Home};
+use crate::{AuthenticationUser, EmailAddress, Home, SecurityContact, passwords};
 
 /// The message for every failed sign-in, whatever the reason.
 pub const FAILED: &str = "These credentials do not match our records.";
+
+/// The message for a right password that attackers know; nobody is signed in, the owner gets a link by mail.
+pub const KNOWN_PASSWORD: &str = "This password is known to attackers from a data breach or a list of common ones. To sign in, choose a new one with the link we just sent to your address.";
 
 /// The message after too many tries, with the seconds to wait for `:seconds`.
 pub const THROTTLED: &str = "Too many login attempts. Please try again in :seconds seconds.";
@@ -35,7 +39,8 @@ pub struct Login {
 ///
 /// A browser goes on to the page it was sent to the login from, if it is one of the application's, or else home; a
 /// JSON client gets `204`. A failed try puts [`FAILED`] on `email`, too many tries [`THROTTLED`] (a JSON client gets
-/// `429` with `Retry-After`).
+/// `429` with `Retry-After`). A right password that attackers know signs nobody in: it puts [`KNOWN_PASSWORD`] on
+/// `password` and mails the owner a link to choose a new one.
 ///
 /// # Errors
 ///
@@ -44,12 +49,21 @@ pub async fn store<U: AuthenticationUser>(
     auth: Auth<U>,
     session: Session,
     home: Inject<Home>,
+    passwords: Passwords<U>,
+    contact: Inject<SecurityContact>,
     login: ValidRequest<Login>,
 ) -> laravel::Result<Response> {
     let request = login.request();
     let verified = match login::attempt(&auth, request, &login.email, &login.password).await? {
         Attempted::Verified(verified) => verified,
         Attempted::Failed => invalid!(email => FAILED),
+        Attempted::KnownToAttackers(known) => {
+            passwords::send_link(&passwords, known.user().email(), |user: &U, url| {
+                KnownPasswordLink::new(user.mail_locale(), url, (*contact).clone())
+            })
+            .await?;
+            invalid!(password => KNOWN_PASSWORD);
+        }
         Attempted::Throttled { seconds } => return throttle::refuse(request, "email", Throttled { seconds }),
     };
     let wants_json = request.wants_json();

@@ -9,7 +9,7 @@
 use laravel::auth::{Auth, Passwords};
 use laravel::db;
 use laravel::hash::Password;
-use laravel::mail;
+use laravel::mail::{self, Mailable};
 use laravel::prelude::*;
 use laravel::validation::{InvalidInput, ValidRequest, invalid};
 
@@ -134,21 +134,11 @@ pub async fn store<U: AuthenticationUser>(
         return throttle::refuse(request, "email", throttled);
     }
 
-    let page = laravel::url::route(update::<U>, ())?;
     let email = forgotten.email.as_str();
-    passwords
-        .send_reset_link_with(email, async |user, token| {
-            // A deactivated account must not get back in this way...
-            if !user.may_sign_in() {
-                return Ok(());
-            }
-            let url = link(&page, &token, email);
-
-            mail::to(user.email())
-                .queue(ResetPasswordLink::new(user.mail_locale(), url, (*contact).clone()))
-                .await
-        })
-        .await?;
+    send_link(&passwords, email, |user, url| {
+        ResetPasswordLink::new(user.mail_locale(), url, (*contact).clone())
+    })
+    .await?;
 
     if request.wants_json() {
         return Ok(StatusCode::ACCEPTED.into_response());
@@ -258,4 +248,30 @@ async fn switched_on() -> laravel::Result<()> {
 /// The words a new password of `user` may not lean on.
 fn context_of<U: AuthenticationUser>(user: &U) -> Context {
     Context::of(Some(user.name()), user.email(), user.context_words())
+}
+
+/// Mails the account of `email`, if it may sign in, the link to choose a new password in the mail `mail` makes; at most
+/// one link a minute per account.
+pub(crate) async fn send_link<U, M>(
+    passwords: &Passwords<U>,
+    email: &str,
+    mail: impl Fn(&U, String) -> M + Send + Sync,
+) -> laravel::Result<()>
+where
+    U: AuthenticationUser,
+    M: Mailable + 'static,
+{
+    let page = laravel::url::route(update::<U>, ())?;
+
+    passwords
+        .send_reset_link_with(email, async |user, token| {
+            // A deactivated account must not get back in this way...
+            if !user.may_sign_in() {
+                return Ok(());
+            }
+            let url = link(&page, &token, email);
+
+            mail::to(user.email()).queue(mail(&user, url)).await
+        })
+        .await
 }

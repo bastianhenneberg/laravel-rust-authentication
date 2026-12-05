@@ -68,19 +68,39 @@ pub(crate) async fn refusal(
     if context.left_of(&lower) < MIN_LENGTH {
         return Ok(Some(CONTEXT));
     }
+    if breached(&password, user, origin).await? {
+        return Ok(Some(BREACHED));
+    }
+
+    Ok(None)
+}
+
+/// Whether attackers know the password `user` just signed in with: it is among the most common ones, or appeared in a
+/// data breach. A breach service that doesn't answer counts as no, and is logged.
+pub(crate) async fn known_to_attackers(password: &Password, user: i64, origin: &Origin) -> laravel::Result<bool> {
+    let password = normalized(password);
+    if COMMON_PASSWORDS.contains(password.as_str().to_lowercase().as_str()) {
+        return Ok(true);
+    }
+
+    breached(&password, Some(user), origin).await
+}
+
+/// Whether Have I Been Pwned knows `password` from a data breach, if the application asks it.
+async fn breached(password: &Password, user: Option<i64>, origin: &Origin) -> laravel::Result<bool> {
     if !laravel::resolve::<BreachCheck>().await?.0 {
-        return Ok(None);
+        return Ok(false);
     }
 
     match breaches::check(password.as_str()).await {
-        Breached::Yes => Ok(Some(BREACHED)),
-        Breached::No => Ok(None),
+        Breached::Yes => Ok(true),
+        Breached::No => Ok(false),
         Breached::Unknown => {
             tracing::warn!(user, "Have I Been Pwned didn't answer; the password was let through.");
             if let Some(user) = user {
                 security_log::record(user, Kind::BreachCheckFailed, origin).await?;
             }
-            Ok(None)
+            Ok(false)
         }
     }
 }

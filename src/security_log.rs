@@ -34,6 +34,8 @@ pub enum Kind {
     Revoked,
     /// A new password was let through unchecked against data breaches, because the service didn't answer.
     BreachCheckFailed,
+    /// It signed in with a password attackers know: among the most common ones, or from a data breach.
+    KnownPassword,
     /// Its password was reset with a link from its mail.
     PasswordReset,
     /// Its owner changed its password.

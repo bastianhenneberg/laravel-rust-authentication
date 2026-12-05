@@ -10,7 +10,8 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel_rust_authentication::password_rules::{BREACHED, COMMON, CONTEXT};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
-use laravel_rust_authentication::{ConfirmSignUp, Methods, ResetPasswordLink};
+use laravel_rust_authentication::sessions::KNOWN_PASSWORD;
+use laravel_rust_authentication::{ConfirmSignUp, KnownPasswordLink, Methods, ResetPasswordLink};
 use serde_json::{Value, json};
 
 /// „Grüße aus dem Süden, Ada“ with each umlaut as one character, as most keyboards type it.
@@ -287,7 +288,8 @@ async fn breached_password_refused(app: Application) -> laravel::Result<()> {
     reset_to(&app, BREACHED_ONE)
         .await
         .assert_invalid_messages(&[("password", BREACHED)]);
-    http.assert_sent_count(2);
+    // Once for each new password, and once for the sign-in before the change...
+    http.assert_sent_count(3);
 
     Ok(())
 }
@@ -335,7 +337,7 @@ async fn hibp_down_lets_it_through_and_logs(app: Application) -> laravel::Result
         .filter(SecurityEvent::user_id.eq(ada.id))
         .count()
         .await?;
-    assert_eq!(logged, 1);
+    assert_eq!(logged, 2, "at the sign-in and at the new password");
 
     Ok(())
 }
@@ -358,6 +360,113 @@ async fn hibp_switched_off_sends_nothing(app: Application) -> laravel::Result<()
     change_to(&app, BREACHED_ONE).await.assert_no_content();
 
     http.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test(app = checking_breaches)]
+async fn a_breached_password_must_be_changed_after_sign_in(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let _http = client::fake().with("api.pwnedpasswords.com/range/*", listing(PASSWORD, 52));
+    let mail = mail::fake();
+
+    log_in(&app, PASSWORD)
+        .await
+        .assert_invalid_messages(&[("password", KNOWN_PASSWORD)])
+        .assert_guest();
+
+    mail.assert_queued_where::<KnownPasswordLink>(|queued| {
+        queued.has_to("ada@example.com")
+            && queued.text().is_some_and(|text| {
+                text.contains("http://localhost/reset-password#token=") && text.contains("security@example.com")
+            })
+    });
+    let queued = mail.queued::<KnownPasswordLink>();
+    let text = queued.last().and_then(|queued| queued.text()).unwrap_or_default();
+    let token = text
+        .split("#token=")
+        .nth(1)
+        .unwrap_or_default()
+        .split('&')
+        .next()
+        .unwrap_or_default();
+    let chosen = "a sentence nobody has leaked yet";
+    app.put("/reset-password")
+        .json(
+            json!({ "token": token, "email": "ada@example.com", "password": chosen, "password_confirmation": chosen }),
+        )
+        .await
+        .assert_no_content();
+    log_in(&app, chosen).await.assert_no_content();
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::KnownPassword))
+        .count()
+        .await?;
+    assert_eq!(logged, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_common_password_signs_nobody_in_without_the_service(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada {
+        password: laravel::hash::make("1qaz2wsx3edc4rfv").await?,
+        locale: "de"
+    })
+    .await?;
+    let mail = mail::fake();
+
+    log_in(&app, "1qaz2wsx3edc4rfv")
+        .await
+        .assert_invalid_messages(&[("password", KNOWN_PASSWORD)])
+        .assert_guest();
+    mail.assert_queued_times::<KnownPasswordLink>(1);
+    mail.assert_queued_where::<KnownPasswordLink>(|queued| {
+        queued.subject() == "Dein Passwort ist bekannt geworden"
+            && queued
+                .text()
+                .is_some_and(|text| text.contains("Bei Fragen erreichst du security@example.com."))
+    });
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_known_password_signs_in_while_resetting_is_off(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada {
+        password: laravel::hash::make("1qaz2wsx3edc4rfv").await?
+    })
+    .await?;
+    settings(&app, json!({ "password_reset": false })).await?;
+    let mail = mail::fake();
+
+    log_in(&app, "1qaz2wsx3edc4rfv").await.assert_no_content();
+
+    mail.assert_not_sent::<KnownPasswordLink>();
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::KnownPassword))
+        .count()
+        .await?;
+    assert_eq!(logged, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = checking_breaches)]
+async fn the_service_down_at_sign_in_signs_in_and_logs(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let _http = client::fake().with("api.pwnedpasswords.com/*", client::failed_connection());
+
+    log_in(&app, PASSWORD).await.assert_no_content();
+
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::BreachCheckFailed))
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(logged, 1);
 
     Ok(())
 }

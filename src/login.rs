@@ -40,11 +40,28 @@ pub enum Attempted<U> {
     /// a guesser nothing about the account: an unknown address, a wrong password, an account that may not sign in,
     /// and new devices locked out after 100 wrong passwords alike.
     Failed,
+    /// The password is right, but attackers know it: it is among the most common ones or appeared in a data breach.
+    /// Nobody is signed in; mail the owner a link to choose a new one, as `POST /login` does. Only while resetting is
+    /// switched on: without it, such a password signs in and the security log says so.
+    KnownToAttackers(KnownPassword<U>),
     /// Too many tries: the next one is allowed after this many seconds.
     Throttled {
         /// How long to wait.
         seconds: u64,
     },
+}
+
+/// An account whose right password attackers know: it signs in only once it has a new one.
+#[derive(Debug)]
+pub struct KnownPassword<U> {
+    user: U,
+}
+
+impl<U> KnownPassword<U> {
+    /// The account, to mail it a link to choose a new password.
+    pub fn user(&self) -> &U {
+        &self.user
+    }
 }
 
 /// An account that proved who it is with every factor it has, ready to be signed in.
@@ -122,6 +139,13 @@ pub async fn attempt<U: AuthenticationUser>(
 
     attempt.succeeded().await?;
     lockout::succeeded(user.auth_id()).await?;
+    let known = password_rules::known_to_attackers(password, user.auth_id(), &origin).await?;
+    if known {
+        security_log::record(user.auth_id(), Kind::KnownPassword, &origin).await?;
+        if Methods::current().await?.password_reset() {
+            return Ok(Attempted::KnownToAttackers(KnownPassword { user }));
+        }
+    }
     let user = rehashed(auth, email, password, user).await?;
 
     Ok(Attempted::Verified(Verified {

@@ -166,6 +166,52 @@ impl Mailable for ResetPasswordLink {
     }
 }
 
+/// The account's password signed in, but attackers know it: it is among the most common ones or appeared in a data
+/// breach. A link to choose a new one, as [`ResetPasswordLink`] has it.
+#[derive(Debug)]
+pub struct KnownPasswordLink {
+    locale: Locale,
+    url: String,
+    contact: SecurityContact,
+}
+
+impl KnownPasswordLink {
+    pub(crate) fn new(locale: Locale, url: String, contact: SecurityContact) -> Self {
+        Self { locale, url, contact }
+    }
+}
+
+impl Mailable for KnownPasswordLink {
+    fn build(&self) -> laravel::Result<Message> {
+        let (subject, text) = match self.locale {
+            Locale::German => (
+                "Dein Passwort ist bekannt geworden",
+                format!(
+                    "Gerade hat sich jemand mit deinem Passwort angemeldet. Es gehört zu den häufigsten oder kam in \
+                     einem Datenleck vor, darum probieren Angreifer es zuerst. Es meldet dich erst wieder an, wenn du \
+                     mit diesem Link ein neues gewählt hast, 60 Minuten lang und einmal:\n\n{}\n\n\
+                     Warst du es nicht, wähle trotzdem ein neues: Dann kennt jemand anderes dein Passwort.\n\n{}",
+                    self.url,
+                    self.contact.line(self.locale)
+                ),
+            ),
+            Locale::English => (
+                "Your password became known",
+                format!(
+                    "Someone just signed in with your password. It is among the most common ones or appeared in a data \
+                     breach, so attackers try it first. It signs you in again only once you chose a new one with this \
+                     link, within 60 minutes and once:\n\n{}\n\n\
+                     If it wasn't you, choose a new one all the same: then someone else knows your password.\n\n{}",
+                    self.url,
+                    self.contact.line(self.locale)
+                ),
+            ),
+        };
+
+        Ok(Message::new().subject(subject).text(text))
+    }
+}
+
 /// The account's password was changed: by its owner, or by whoever had its mail.
 #[derive(Debug)]
 pub struct PasswordChangedNotice {

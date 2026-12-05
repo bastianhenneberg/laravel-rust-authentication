@@ -49,7 +49,9 @@ Anmelde-Links per Mail. [English](README.md)
 - **Kein Passwort, das Angreifer zuerst probieren.** Ein neues Passwort wird auf jedem Weg abgelehnt, wenn es zu den
   häufigsten gehört (10 898 mit 15 Zeichen oder mehr, eingebettet), wenn es vor allem aus dem Namen der Anwendung,
   der Person oder ihrer Adresse besteht (`AuthenticationUser::name`, `context_words`) oder wenn es in einem Datenleck
-  vorkam. Die Meldung nennt den Grund und schlägt einen Satz aus mehreren Wörtern vor.
+  vorkam. Die Meldung nennt den Grund und schlägt einen Satz aus mehreren Wörtern vor. Ein richtiges Passwort, das
+  Angreifer kennen (häufig oder aus einem Leck), meldet beim Anmelden niemanden an: Der Besitzer bekommt per Mail einen
+  Link für ein neues, so kann sich wer es sonst kennt weder anmelden noch das Konto übernehmen.
 - **Registrierung, die erst die Adresse beweist.** Ist die Registrierung offen, legt `POST /register` die Anmeldung in
   eine eigene Tabelle und schickt einen Link (Token im Fragment, aus `APP_URL`, 60 Minuten); erst mit diesem Link und
   dem gewählten Passwort ruft `PUT /register/confirmation` `AuthenticationUser::register` auf. Eine Adresse, die

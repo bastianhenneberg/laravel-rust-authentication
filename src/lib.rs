@@ -47,8 +47,8 @@ pub use account::{AuthenticationUser, Locale, SignUp};
 use breaches::BreachCheck;
 pub use email::{EmailAddress, InvalidEmail};
 pub use mail::{
-    AlreadyRegistered, ConfirmSignUp, NewDeviceSignIn, NewDevicesLockedOut, PasswordChangedNotice, ResetPasswordLink,
-    SecurityContact,
+    AlreadyRegistered, ConfirmSignUp, KnownPasswordLink, NewDeviceSignIn, NewDevicesLockedOut, PasswordChangedNotice,
+    ResetPasswordLink, SecurityContact,
 };
 pub use methods::{LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
 pub use revoke::revoke_everything;
@@ -72,6 +72,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_common_password", password_rules::COMMON),
     ("authentication_context_password", password_rules::CONTEXT),
     ("authentication_breached_password", password_rules::BREACHED),
+    ("authentication_known_password", sessions::KNOWN_PASSWORD),
 ];
 
 /// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.

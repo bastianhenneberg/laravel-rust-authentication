@@ -44,7 +44,9 @@ magic links besides. [Deutsch](README.de.md)
 - **No password attackers try first.** A new password, on every path that sets one, is refused when it is one of
   the most common (10,898 of 15 characters or more, embedded), when it is mostly the name of the application, the
   person or their address (`AuthenticationUser::name`, `context_words`), or when it appeared in a data breach. The
-  message says which, and suggests a sentence of several words.
+  message says which, and suggests a sentence of several words. A right password at sign-in that attackers know
+  (common, or from a breach) signs nobody in: the owner gets a link by mail to choose a new one, so whoever else
+  knows it can neither sign in nor take the account over.
 - **Registration that proves the address first.** While registration is open, `POST /register` keeps a sign-up in a
   table of its own and mails a link (token in the fragment, from `APP_URL`, for 60 minutes); only with that link and
   the chosen password does `PUT /register/confirmation` call `AuthenticationUser::register`. An address someone else
