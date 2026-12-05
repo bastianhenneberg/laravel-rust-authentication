@@ -109,9 +109,14 @@ impl Origin {
 
 /// Writes an entry for `user_id`.
 pub(crate) async fn record(user_id: i64, kind: Kind, origin: &Origin) -> laravel::Result<()> {
+    record_by(user_id, None, kind, origin).await
+}
+
+/// Logs what `by`, someone else such as an administrator, did to the account.
+pub(crate) async fn record_by(user_id: i64, by: Option<i64>, kind: Kind, origin: &Origin) -> laravel::Result<()> {
     create!(SecurityEvent {
         user_id: user_id,
-        by_user_id: None::<i64>,
+        by_user_id: by,
         kind: kind,
         ip: origin.ip.clone(),
         user_agent: origin.user_agent.clone(),

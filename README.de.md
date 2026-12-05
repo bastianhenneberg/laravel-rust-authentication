@@ -107,6 +107,17 @@ Anmelde-Links per Mail. [English](README.md)
   einen zweiten Faktor haben muss (die Einstellung `Required`, oder `manages_accounts`, solange
   `managers_need_second_factor` an ist), kann ihn nicht abschalten. Jede Änderung schickt dem Besitzer eine Mail
   (`TwoFactorNotice`) und löst ein Ereignis aus.
+- **Ein zweiter Faktor, der da sein muss.** Steht die Einstellung auf `Required`, muss jedes Konto einen einrichten; ist
+  `managers_need_second_factor` an (die Vorgabe), jedes Konto, dessen `manages_accounts` es sagt, auch wenn ein zweiter
+  Faktor für die übrigen nur möglich ist (NIST SP 800-63B §3.1.7). Bis es einen hat, erreicht ein angemeldetes Konto nur
+  die Routen des Pakets zum Einrichten, zum Bestätigen des Passworts und zum Abmelden: Ein JSON-Client bekommt `403`,
+  ein Browser geht zur Seite, die `two_factor_setup` nennt. Ein Konto, das Verwalter wird, muss ab seiner nächsten
+  Anfrage einrichten. Eine Route der Anwendung bleibt mit `without_middleware::<RequireSecondFactor<User>>()` offen.
+- **Den zweiten Faktor eines anderen zurücksetzen**, für einen Besitzer, der Telefon und Ersatzcodes verloren hat. Unter
+  `admin_routes` braucht `DELETE /users/{user}/two-factor` das eigene Sudo des Verwalters und einen `ManageProof`: nie
+  das eigene Konto, nur solange `manages_accounts` es sagt und `may_manage` der Anwendung diesem Verwalter erlaubt,
+  dieses Konto zu schwächen, nach Recht und Rang. Das Protokoll nennt, wer es tat, der Besitzer bekommt eine Mail.
+  `authentication:reset-two-factor {email}` tut dasselbe in der Konsole, auch für den letzten Verwalter.
 - **Ein Sicherheitsprotokoll** mit Anmeldungen, Fehlversuchen, Sperren und Abmeldungen samt IP und Browser, 90 Tage
   aufbewahrt und täglich bereinigt (`authentication:prune`). `account_routes` zeigt dem Besitzer seine Einträge,
   `admin_routes` alle, nur einem Konto, dessen `manages_accounts` es sagt (`403` für jedes andere); die Ereignisse
@@ -133,8 +144,8 @@ Anmelde-Links per Mail. [English](README.md)
 ## Installieren
 
 `AuthenticationUser` für den Benutzertyp umsetzen (Adresse, Name, ob er sich anmelden darf, Sprache seiner Mails, wie
-man ihn per Adresse findet, wie aus einer bestätigten Anmeldung ein Konto wird und ob er andere Konten betreut), dann
-den Provider registrieren und die Routen einhängen:
+man ihn per Adresse und per Schlüssel findet, wie aus einer bestätigten Anmeldung ein Konto wird, ob er andere Konten
+betreut und welche er schwächen darf), dann den Provider registrieren und die Routen einhängen:
 
 ```rust
 use laravel_rust_authentication::AuthenticationServiceProvider;
@@ -173,6 +184,12 @@ Die Meldungen des Pakets unter den Namen in `MESSAGES` übersetzen, etwa `valida
   Ein als `ada@exämple.com` gespeichertes Konto findet sich unter `ada@xn--exmple-cua.com` nicht. Solche Adressen beim
   Umstieg auf das Paket umschreiben.
 - `manages_accounts` aus den eigenen Rechten der Anwendung beantworten; ohne das liest kein Konto das Protokoll aller.
+- `may_manage` nach Recht und Rang beantworten, damit ein Benutzerverwalter keinen Super-Admin zurücksetzt; ohne das
+  setzt kein Verwalter den zweiten Faktor eines anderen zurück. Vor dem Zurücksetzen sicherstellen, wer fragt: über
+  eine bekannte Nummer zurückrufen oder persönlich. Wer für einen Fremden zurücksetzt, gibt das Konto jedem, der sein
+  Passwort kennt.
+- Die Seite zum Einrichten eines zweiten Faktors mit `two_factor_setup` nennen, sonst bekommt ein Browser, der einen
+  einrichten muss, `403`.
 - `GET /two-factor-challenge` bereitstellen, eine Seite, die nach dem Code fragt und ihn an `POST /two-factor-challenge`
   schickt, und den Ersatzcode aus `two_factor::challenge::new_recovery_code` auf der Seite nach dem Anmelden zeigen.
 

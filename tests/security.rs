@@ -122,6 +122,10 @@ async fn admin_sees_all_logs(app: Application) -> laravel::Result<()> {
         .assert_unauthorized();
 
     update!(ada { is_admin: true }).await?;
+    // A manager has to have a second factor...
+    laravel::db::table("authentication_two_factor")
+        .insert(laravel::db::values! { user_id: ada.id, confirmed_at: laravel::time::Timestamp::from(laravel::now()) })
+        .await?;
     let everyone = app.get("/admin/security-log").acting_as(&ada).await;
     everyone.assert_ok();
     assert_eq!(

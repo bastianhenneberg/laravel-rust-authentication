@@ -1,0 +1,126 @@
+//! Switching off someone else's second factor, for an owner who lost their phone and their recovery codes: by a
+//! manager who may, or from the console.
+//!
+//! Before resetting, make sure who asks: call them back on a number you know, or see them in person. Whoever resets
+//! for a stranger hands the account to anyone who knows its password.
+
+use std::pin::Pin;
+use std::sync::Arc;
+
+use laravel::prelude::*;
+use laravel::validation::invalid;
+
+use super::{NOT_ON, forget, is_on};
+use crate::events::TwoFactorDisabled;
+use crate::mail::TwoFactorNews;
+use crate::security_log::{self, Kind, Origin};
+use crate::sudo::{self, Sudo};
+use crate::{AuthenticationUser, EmailAddress, ManageProof};
+
+/// `DELETE /users/{user}/two-factor`, among the administration's routes: switches off the second factor of another
+/// account, after the manager's own sudo.
+///
+/// The secret and the recovery codes go; the owner sets it up again after signing in with the password, and gets a
+/// mail. The log names who did it. A JSON client gets `204`, a browser goes back.
+///
+/// # Errors
+///
+/// `404` for no such account; `403` when [`ManageProof::of`] gives none, also for the manager's own account; `423`
+/// without sudo; [`NOT_ON`] while the account has none.
+pub async fn destroy<U: AuthenticationUser>(
+    manager: Authenticated<U>,
+    session: Session,
+    Params(user): Params<i64>,
+    request: Request,
+) -> laravel::Result<Response> {
+    let Some(_sudo) = Sudo::current(&session, &*manager) else {
+        return sudo::required(&request);
+    };
+    let Some(target) = U::find_by_id(user).await? else {
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
+    };
+    let Some(proof) = ManageProof::of(&*manager, &target).await? else {
+        return Err(laravel::abort(StatusCode::FORBIDDEN));
+    };
+
+    if !reset(&proof, &Origin::of(&request)).await? {
+        invalid!(code => NOT_ON);
+    }
+
+    if request.wants_json() {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+
+    Ok(Redirect::back().into_response())
+}
+
+/// Switches off the second factor of the proof's target, if it has one; `false` if it had none.
+async fn reset<U: AuthenticationUser>(proof: &ManageProof<'_, U>, origin: &Origin) -> laravel::Result<bool> {
+    let target = proof.target();
+    let by = proof.actor().auth_id();
+    if !is_on(target.auth_id()).await? {
+        return Ok(false);
+    }
+    tracing::warn!(user = target.auth_id(), by, "A manager switched off a second factor.");
+
+    reset_unchecked(target, Some(by), origin).await?;
+
+    Ok(true)
+}
+
+/// Switches off the second factor of `user` for `by`, or from the console without anyone.
+pub(crate) async fn reset_unchecked<U: AuthenticationUser>(
+    user: &U,
+    by: Option<i64>,
+    origin: &Origin,
+) -> laravel::Result<()> {
+    let user_id = user.auth_id();
+    forget(user_id).await?;
+    security_log::record_by(user_id, by, Kind::TwoFactorReset, origin).await?;
+    TwoFactorDisabled { user_id }.dispatch().await?;
+
+    super::notify(user, TwoFactorNews::Reset).await
+}
+
+/// What resetting from the console found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Console {
+    Reset,
+    NoAccount,
+    NoSecondFactor,
+}
+
+type Resetting = Pin<Box<dyn Future<Output = laravel::Result<Console>> + Send>>;
+
+/// Resets the second factor of the account with an address, for the console command, which can't know the
+/// application's user type: the service provider registers it for that type.
+#[derive(Clone)]
+pub(crate) struct ConsoleReset(Arc<dyn Fn(EmailAddress) -> Resetting + Send + Sync>);
+
+impl ConsoleReset {
+    pub(crate) fn of<U: AuthenticationUser>() -> Self {
+        Self(Arc::new(|email| {
+            Box::pin(async move {
+                let Some(user) = U::find_by_email(&email).await? else {
+                    return Ok(Console::NoAccount);
+                };
+                if !is_on(user.auth_id()).await? {
+                    return Ok(Console::NoSecondFactor);
+                }
+                reset_unchecked(&user, None, &Origin::default()).await?;
+
+                Ok(Console::Reset)
+            })
+        }))
+    }
+
+    pub(crate) async fn run(&self, email: EmailAddress) -> laravel::Result<Console> {
+        (self.0)(email).await
+    }
+}
+
+impl std::fmt::Debug for ConsoleReset {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ConsoleReset")
+    }
+}

@@ -76,6 +76,10 @@ pub struct SignUp {
 ///         User::query().filter(User::email.eq(email.as_str())).first().await
 ///     }
 ///
+///     async fn find_by_id(id: i64) -> laravel::Result<Option<Self>> {
+///         User::find(id).await
+///     }
+///
 ///     async fn register(sign_up: SignUp) -> laravel::Result<Self> {
 ///         create!(User { name: sign_up.name, email: sign_up.email.as_str(), password: sign_up.password, is_active: true })
 ///             .await
@@ -110,6 +114,18 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
         async { Ok(false) }
     }
 
+    /// Whether this account, which manages accounts, may weaken `other`, such as by switching off its second factor:
+    /// by its permissions and by rank, so a manager of users can't reset a super admin. The package asks it only for
+    /// another account than this one; no account may unless given.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the permissions can't be looked up.
+    fn may_manage(&self, other: &Self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        let _ = other;
+        async { Ok(false) }
+    }
+
     /// The language of the package's mails to this account.
     fn mail_locale(&self) -> Locale;
 
@@ -119,6 +135,13 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
     ///
     /// Fails when the account can't be looked up.
     fn find_by_email(email: &EmailAddress) -> impl Future<Output = laravel::Result<Option<Self>>> + Send;
+
+    /// The account with the key `id`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the account can't be looked up.
+    fn find_by_id(id: i64) -> impl Future<Output = laravel::Result<Option<Self>>> + Send;
 
     /// Makes an account of a sign-up its person confirmed: its address is proven, and it may sign in. Only called while
     /// registration is open.

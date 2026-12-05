@@ -51,3 +51,9 @@ All notable changes to this crate are documented here. The format follows
   replaced by a new one shown once when used. Sudo asks an account with a second factor for a code. The mail
   `TwoFactorNotice`, the events `TwoFactorEnabled`, `TwoFactorDisabled`, `RecoveryCodesRegenerated`,
   `RecoveryCodeUsed`, `SecondFactorFailed` and `SecondFactorSpent`.
+- `RequireSecondFactor` in the `web` group: an account that has to have a second factor (the setting `Required`, or
+  `manages_accounts` while `managers_need_second_factor` is on) reaches only the setup until it has one;
+  `two_factor_setup` names the page a browser goes to.
+- Resetting another account's second factor: `DELETE /users/{user}/two-factor` among `admin_routes`, after the
+  manager's sudo and with a `ManageProof` (`AuthenticationUser::may_manage`), and `authentication:reset-two-factor`.
+  `AuthenticationUser::find_by_id` is new and required.

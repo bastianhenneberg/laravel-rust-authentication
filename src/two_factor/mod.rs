@@ -10,6 +10,8 @@ pub mod challenge;
 mod codes;
 mod failures;
 mod qr;
+mod required;
+pub mod reset;
 
 use laravel::crypt;
 use laravel::db::{self, col, values};
@@ -22,6 +24,7 @@ use serde::Serialize;
 use totp_rs::{Builder, Secret, Totp};
 
 pub use codes::RecoveryCodes;
+pub use required::{RequireSecondFactor, SET_UP_FIRST};
 
 use crate::events::{RecoveryCodesRegenerated, TwoFactorDisabled, TwoFactorEnabled};
 use crate::mail::{SecurityContact, TwoFactorNews, TwoFactorNotice};

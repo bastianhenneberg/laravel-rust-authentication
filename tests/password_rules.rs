@@ -179,7 +179,13 @@ async fn fourteen_characters_are_refused_in_every_mode(app: Application) -> lara
 
         register(&app, fourteen).await.assert_invalid(&["password"]);
         reset_to(&app, fourteen).await.assert_invalid(&["password"]);
-        change_to(&app, fourteen).await.assert_invalid(&["password"]);
+        let changed = change_to(&app, fourteen).await;
+        if mode == "required" {
+            // Held back until the account set up a second factor...
+            changed.assert_forbidden();
+        } else {
+            changed.assert_invalid(&["password"]);
+        }
         app.travel(1.minutes());
     }
     assert_eq!(User::query().count().await?, 1);

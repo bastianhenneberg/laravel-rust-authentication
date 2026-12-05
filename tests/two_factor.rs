@@ -14,7 +14,7 @@ use laravel_rust_authentication::events::{
 };
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::two_factor::challenge::EXPIRED;
-use laravel_rust_authentication::two_factor::{CODE_REQUIRED, NOT_PENDING, REQUIRED_HERE, WRONG_CODE};
+use laravel_rust_authentication::two_factor::{CODE_REQUIRED, NOT_PENDING, REQUIRED_HERE, SET_UP_FIRST, WRONG_CODE};
 use serde_json::{Value, json};
 use totp_rs::Totp;
 
@@ -747,6 +747,222 @@ async fn sudo_asks_an_account_with_a_second_factor_for_a_code(app: Application) 
         with_recovery_code.json()["recovery_code"].as_str().unwrap_or_default()
     ));
     assert_eq!(recovery_codes_left(&ada).await?, 8);
+
+    Ok(())
+}
+
+async fn set_methods(app: &Application, methods: Value) -> laravel::Result<()> {
+    app.scope(laravel_rust_authentication::Methods::current).await?;
+    db::table("features")
+        .filter(col("name").eq("authentication_methods"))
+        .update(values! { value: methods.to_string() })
+        .await?;
+
+    Ok(())
+}
+
+async fn manager(name: &str) -> laravel::Result<User> {
+    let mut user = User::named(name).await?;
+    update!(user { is_admin: true }).await?;
+
+    Ok(user)
+}
+
+fn assert_held_back(response: &TestResponse) {
+    response.assert_forbidden();
+    assert_eq!(response.json()["message"], SET_UP_FIRST);
+    assert_eq!(response.json()["two_factor_setup"], true);
+}
+
+#[laravel::test(app = common::create)]
+async fn a_manager_reaches_only_the_setup_until_a_second_factor_is_on(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    manager("Ada").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+
+    assert_held_back(&app.get("/home").with_cookies_from(&session).json(json!({})).await);
+    app.get("/home")
+        .with_cookies_from(&session)
+        .await
+        .assert_redirect_to(route!(common::two_factor_setup)?);
+    app.get("/why-two-factor").with_cookies_from(&session).await.assert_ok();
+    assert_eq!(status(&app, &session).await["state"], "off");
+
+    let enabled = enabled(&app, "ada@example.com").await?;
+
+    app.get("/home").with_cookies_from(&enabled.session).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn an_account_that_becomes_a_manager_sets_up_on_its_next_request(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+    app.get("/home").with_cookies_from(&session).await.assert_ok();
+
+    update!(ada { is_admin: true }).await?;
+
+    assert_held_back(&app.get("/home").with_cookies_from(&session).json(json!({})).await);
+    app.post("/logout")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_managers_rule_switched_off_leaves_their_choice(app: Application) -> laravel::Result<()> {
+    manager("Ada").await?;
+    set_methods(&app, json!({ "managers_need_second_factor": false })).await?;
+
+    let session = signed_in(&app, "ada@example.com").await;
+
+    app.get("/home").with_cookies_from(&session).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn while_required_everyone_sets_one_up(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    set_methods(&app, json!({ "two_factor": "required" })).await?;
+
+    let session = signed_in(&app, "ada@example.com").await;
+
+    assert_held_back(&app.get("/home").with_cookies_from(&session).json(json!({})).await);
+    with_sudo(&app, &session).await;
+
+    Ok(())
+}
+
+/// A manager with a second factor, signed in and with sudo.
+async fn manager_with_sudo(app: &Application, name: &str) -> laravel::Result<(User, TestResponse)> {
+    let user = manager(name).await?;
+    let enabled = enabled(app, &user.email).await?;
+    let session = challenge(
+        app,
+        &password_step(app, &user.email).await,
+        &code_now(&enabled.otpauth_url),
+    )
+    .await;
+    app.travel(30.seconds());
+    let confirmed = app
+        .post("/profile/confirm-password")
+        .with_cookies_from(&session)
+        .json(json!({ "password": PASSWORD, "code": code_now(&enabled.otpauth_url) }))
+        .await;
+    confirmed.assert_no_content();
+
+    Ok((user, confirmed))
+}
+
+async fn reset(app: &Application, session: &TestResponse, user: &User) -> TestResponse {
+    app.delete(format!("/admin/users/{}/two-factor", user.id))
+        .with_cookies_from(session)
+        .json(json!({}))
+        .await
+}
+
+#[laravel::test(app = common::create)]
+async fn a_manager_resets_the_second_factor_of_an_account_below_it(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let bob = User::named("Bob").await?;
+    enabled(&app, "bob@example.com").await?;
+    let (ada, session) = manager_with_sudo(&app, "Ada").await?;
+    let mail = mail::fake();
+    let events = event::fake();
+
+    reset(&app, &session, &bob).await.assert_no_content();
+
+    assert_eq!(column(&bob, "id").await?, None);
+    assert_eq!(recovery_codes_left(&bob).await?, 0);
+    events.assert_dispatched_where::<TwoFactorDisabled>(|event| event.user_id == bob.id);
+    mail.assert_queued_where::<TwoFactorNotice>(|queued| queued.has_to("bob@example.com"));
+    let by = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::TwoFactorReset))
+        .first()
+        .await?
+        .and_then(|entry| entry.by_user_id);
+    assert_eq!(by, Some(ada.id), "the log names who did it");
+    signed_in(&app, "bob@example.com").await;
+    assert_refused(
+        &reset(&app, &session, &bob).await,
+        laravel_rust_authentication::two_factor::NOT_ON,
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_reset_needs_rank_sudo_and_another_account(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let bob = User::named("Bob").await?;
+    enabled(&app, "bob@example.com").await?;
+    let (ada, session) = manager_with_sudo(&app, "Ada").await?;
+    let (carl, _) = manager_with_sudo(&app, "Carl").await?;
+
+    reset(&app, &session, &carl).await.assert_forbidden();
+    app.delete("/admin/users/999999/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_not_found();
+    app.travel(16.minutes());
+    reset(&app, &session, &bob).await.assert_status(423);
+    assert!(column(&bob, "id").await?.is_some());
+    assert!(column(&carl, "id").await?.is_some());
+    let (root, root_session) = manager_with_sudo(&app, "Root").await?;
+    reset(&app, &root_session, &root).await.assert_forbidden();
+    reset(&app, &root_session, &ada).await.assert_no_content();
+    assert!(column(&root, "id").await?.is_some());
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn an_account_that_manages_nobody_resets_nothing(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let bob = User::named("Bob").await?;
+    enabled(&app, "bob@example.com").await?;
+    User::named("Ada").await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+
+    reset(&app, &session, &bob).await.assert_forbidden();
+    app.delete(format!("/admin/users/{}/two-factor", bob.id))
+        .json(json!({}))
+        .await
+        .assert_unauthorized();
+    assert!(column(&bob, "id").await?.is_some());
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_console_resets_a_second_factor(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let bob = User::named("Bob").await?;
+    enabled(&app, "bob@example.com").await?;
+    let mail = mail::fake();
+
+    app.command("authentication:reset-two-factor Bob@Example.com")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Switched off the second factor of bob@example.com");
+
+    assert_eq!(column(&bob, "id").await?, None);
+    mail.assert_queued::<TwoFactorNotice>();
+    assert_eq!(logged(Kind::TwoFactorReset).await?, 1);
+    app.command("authentication:reset-two-factor bob@example.com")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("bob@example.com has no second factor.");
+    app.command("authentication:reset-two-factor nobody@example.com")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("No account has the address nobody@example.com.");
 
     Ok(())
 }

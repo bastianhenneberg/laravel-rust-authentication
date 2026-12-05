@@ -4,6 +4,7 @@ use laravel::hash::PasswordHash;
 use laravel::model::{self, create, model};
 use laravel::testing::prelude::*;
 
+use laravel_rust_authentication::two_factor::RequireSecondFactor;
 use laravel_rust_authentication::{AuthenticationServiceProvider, AuthenticationUser, EmailAddress, Locale, SignUp};
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
@@ -47,6 +48,11 @@ impl AuthenticationUser for User {
         std::future::ready(Ok(self.is_admin))
     }
 
+    /// A manager may weaken any account but another manager's; Root, the super admin, every account.
+    fn may_manage(&self, other: &Self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(self.name == "Root" || !other.is_admin))
+    }
+
     fn mail_locale(&self) -> Locale {
         if self.locale == "de" {
             Locale::German
@@ -57,6 +63,10 @@ impl AuthenticationUser for User {
 
     async fn find_by_email(email: &EmailAddress) -> laravel::Result<Option<Self>> {
         User::query().filter(User::email.eq(email.as_str())).first().await
+    }
+
+    async fn find_by_id(id: i64) -> laravel::Result<Option<Self>> {
+        User::find(id).await
     }
 
     async fn register(sign_up: SignUp) -> laravel::Result<Self> {
@@ -139,6 +149,16 @@ async fn marked(auth: Auth<User>, session: Session, input: Valid<Marked>) -> lar
     Ok("signed in with a marker")
 }
 
+/// The application's page for setting up a second factor.
+pub async fn two_factor_setup() -> &'static str {
+    "set up two-factor sign-in"
+}
+
+/// A page of the application that an account without its required second factor still reaches.
+async fn why_two_factor() -> &'static str {
+    "why two-factor sign-in"
+}
+
 /// The recovery code that replaced the one this browser signed in with, as a page shows it once.
 async fn recovery_code(session: Session) -> String {
     laravel_rust_authentication::two_factor::challenge::new_recovery_code(&session).unwrap_or_default()
@@ -155,6 +175,7 @@ async fn overwrite(session: Session) -> &'static str {
 pub fn provider() -> AuthenticationServiceProvider<User> {
     AuthenticationServiceProvider::<User>::new()
         .home(home)
+        .two_factor_setup(two_factor_setup)
         .security_contact("security@example.com")
         .check_breached_passwords(false)
 }
@@ -185,6 +206,13 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
                 route.post("/marked", marked);
                 route.post("/overwrite", overwrite);
                 route.get("/recovery-code", recovery_code);
+                route
+                    .get("/two-factor-setup", two_factor_setup)
+                    .middleware(Authenticate);
+                route
+                    .get("/why-two-factor", why_two_factor)
+                    .middleware(Authenticate)
+                    .without_middleware::<RequireSecondFactor<User>>();
                 route.get("/home", home).middleware(Authenticate);
                 route.get("/reports", reports).middleware(Authenticate);
                 route

@@ -2,11 +2,13 @@
 
 use laravel::config::session::Driver;
 use laravel::console::{Console, command};
+use laravel::container::Inject;
 use laravel::db::{self, col};
 use laravel::schedule::{self, Schedule};
 
 use crate::EmailAddress;
 use crate::security_log::{self, Kind, Origin};
+use crate::two_factor::reset::{self, ConsoleReset};
 
 /// Delete the security log's entries older than 90 days and sign-ups nobody confirmed for 7; runs every day.
 #[command("authentication:prune")]
@@ -67,4 +69,36 @@ pub async fn end_sessions(
     console.success(format!("Ended {ended} sessions of {email}."));
 
     Ok(())
+}
+
+/// Switch off an account's second factor, for an owner who lost their phone and their recovery codes; the owner sets it
+/// up again after signing in with the password. Make sure who asks first, by calling them back or in person.
+#[command("authentication:reset-two-factor")]
+pub async fn reset_two_factor(
+    /// The account's address.
+    email: String,
+    reset: Inject<ConsoleReset>,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let Ok(email) = EmailAddress::parse(&email) else {
+        console.error("That is no email address.");
+        return Err(laravel::abort(1));
+    };
+
+    match reset.run(email.clone()).await? {
+        reset::Console::Reset => {
+            console.success(format!(
+                "Switched off the second factor of {email}; they set it up again after signing in."
+            ));
+            Ok(())
+        }
+        reset::Console::NoAccount => {
+            console.error(format!("No account has the address {email}."));
+            Err(laravel::abort(1))
+        }
+        reset::Console::NoSecondFactor => {
+            console.error(format!("{email} has no second factor."));
+            Err(laravel::abort(1))
+        }
+    }
 }

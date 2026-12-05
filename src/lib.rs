@@ -22,6 +22,7 @@ pub mod events;
 mod lockout;
 pub mod login;
 mod mail;
+mod manage;
 mod methods;
 pub mod password_rules;
 pub mod passwords;
@@ -51,6 +52,7 @@ pub use mail::{
     AlreadyRegistered, ConfirmSignUp, ForgottenDevice, KnownPasswordLink, NewDeviceSignIn, NewDevicesLockedOut,
     PasswordChangedNotice, ResetPasswordLink, SecurityContact, TwoFactorNews, TwoFactorNotice,
 };
+pub use manage::ManageProof;
 pub use methods::{LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
 pub use revoke::revoke_everything;
 pub use sudo::Sudo;
@@ -80,6 +82,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_two_factor_off", two_factor::NOT_ON),
     ("authentication_two_factor_required", two_factor::REQUIRED_HERE),
     ("authentication_sign_in_again", two_factor::challenge::EXPIRED),
+    ("authentication_set_up_two_factor", two_factor::SET_UP_FIRST),
 ];
 
 /// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.
@@ -97,6 +100,31 @@ impl Home {
     }
 }
 
+/// Where a browser goes while its account has to set up a second factor: the page the application named, if any.
+#[derive(Clone)]
+pub struct TwoFactorSetup(Option<Arc<dyn Fn() -> laravel::Result<String> + Send + Sync>>);
+
+impl TwoFactorSetup {
+    /// The page's URL, if the application named one.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the page named has no route.
+    pub fn url(&self) -> laravel::Result<Option<String>> {
+        self.0.as_ref().map(|page| page()).transpose()
+    }
+}
+
+impl std::fmt::Debug for TwoFactorSetup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "TwoFactorSetup(page)"
+        } else {
+            "TwoFactorSetup(403)"
+        })
+    }
+}
+
 impl std::fmt::Debug for Home {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(if self.0.is_some() { "Home(page)" } else { "Home(/)" })
@@ -110,6 +138,7 @@ impl std::fmt::Debug for Home {
 /// factor.
 pub struct AuthenticationServiceProvider<U: AuthenticationUser> {
     home: Home,
+    two_factor_setup: TwoFactorSetup,
     longest_session: Span,
     contact: SecurityContact,
     breach_check: BreachCheck,
@@ -122,6 +151,7 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
     pub fn new() -> Self {
         Self {
             home: Home(None),
+            two_factor_setup: TwoFactorSetup(None),
             longest_session: 12.hours(),
             contact: SecurityContact::default(),
             breach_check: BreachCheck(true),
@@ -136,6 +166,17 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
         H: laravel::routing::RouteHandler<T> + Copy + Send + Sync + 'static,
     {
         self.home = Home(Some(Arc::new(move || laravel::url::route(page, ()))));
+        self
+    }
+
+    /// Sends a browser to `page` while its account has to set up a second factor and has none, instead of answering
+    /// `403`: the application's page that sets one up with the package's `/two-factor` routes.
+    #[must_use]
+    pub fn two_factor_setup<H, T>(mut self, page: H) -> Self
+    where
+        H: laravel::routing::RouteHandler<T> + Copy + Send + Sync + 'static,
+    {
+        self.two_factor_setup = TwoFactorSetup(Some(Arc::new(move || laravel::url::route(page, ()))));
         self
     }
 
@@ -185,12 +226,15 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
     fn register(&self, app: &mut Registrar) {
         app.migrations().add(migrations());
         app.discover(env!("CARGO_CRATE_NAME"));
+        app.instance(two_factor::reset::ConsoleReset::of::<U>());
         app.instance(self.home.clone());
+        app.instance(self.two_factor_setup.clone());
         app.instance(self.contact.clone());
         app.instance(self.breach_check);
         let longest = self.longest_session;
         app.middleware().web(move |web| {
             web.append(assurance::RequireAssurance::<U>::new(longest));
+            web.append(two_factor::RequireSecondFactor::<U>::new());
         });
     }
 
@@ -228,7 +272,8 @@ pub fn account_routes<U: AuthenticationUser>(route: &mut Router) {
     route.post("/two-factor/recovery-codes", two_factor::regenerate::<U>);
 }
 
-/// The administration's routes: `GET /security-log`, everyone's entries in the security log.
+/// The administration's routes: `GET /security-log`, everyone's entries in the security log, and
+/// `DELETE /users/{user}/two-factor`, which switches off another account's second factor.
 ///
 /// Only an account whose [`manages_accounts`](AuthenticationUser::manages_accounts) says so gets them; any other
 /// account gets `403`, a guest `401`. Mount them among the application's web routes, under the prefix of its
@@ -244,6 +289,7 @@ pub fn account_routes<U: AuthenticationUser>(route: &mut Router) {
 /// ```
 pub fn admin_routes<U: AuthenticationUser>(route: &mut Router) {
     route.get("/security-log", security_log::index::<U>);
+    route.delete("/users/{user}/two-factor", two_factor::reset::destroy::<U>);
 }
 
 /// The routes for signing in and out and for a forgotten password, for users of type `U`.

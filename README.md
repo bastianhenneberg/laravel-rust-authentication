@@ -95,6 +95,17 @@ magic links besides. [Deutsch](README.de.md)
   eight new ones, `DELETE /two-factor` switches it off and ends every other session, both after sudo; an account that
   has to have a second factor (the setting `Required`, or `manages_accounts` while `managers_need_second_factor` is on)
   can't switch it off. Every change mails the owner (`TwoFactorNotice`) and fires an event.
+- **A second factor that has to be there.** While the setting is `Required`, every account has to set one up; while
+  `managers_need_second_factor` is on (the default), every account whose `manages_accounts` says so, also when a second
+  factor is only optional for the rest (NIST SP 800-63B §3.1.7). Until it has one, a signed-in account reaches only the
+  package's routes to set one up, confirm the password and sign out: a JSON client gets `403`, a browser goes to the
+  page named with `two_factor_setup`. An account that becomes a manager has to set one up from its next request on.
+  Leave a route of the application open with `without_middleware::<RequireSecondFactor<User>>()`.
+- **Resetting someone else's second factor**, for an owner who lost their phone and their recovery codes. Among
+  `admin_routes`, `DELETE /users/{user}/two-factor` needs the manager's own sudo and a `ManageProof`: never the own
+  account, only while `manages_accounts` says so and the application's `may_manage` lets this manager weaken this
+  account, by permission and rank. The log names who did it, the owner gets a mail. `authentication:reset-two-factor
+  {email}` does the same from the console, also for the last manager.
 - **A security log** of sign-ins, failures, locks and sign-outs with IP and browser, kept 90 days and pruned every
   day (`authentication:prune`). `account_routes` lists the owner's own entries, `admin_routes` everyone's, only to an
   account whose `manages_accounts` says so (`403` for any other); the events `SignedIn`, `SignInFailed`, `LockedOut`,
@@ -117,9 +128,9 @@ magic links besides. [Deutsch](README.de.md)
 
 ## Install
 
-Implement `AuthenticationUser` for your user type (its address, its name, whether it may sign in, the language of its mails,
-how to find it by address, how to make an account of a confirmed sign-up, and whether it looks after other accounts),
-then register the provider and mount the routes:
+Implement `AuthenticationUser` for your user type (its address, its name, whether it may sign in, the language of its
+mails, how to find it by address and by key, how to make an account of a confirmed sign-up, whether it looks after other
+accounts, and which of them it may weaken), then register the provider and mount the routes:
 
 ```rust
 use laravel_rust_authentication::AuthenticationServiceProvider;
@@ -157,6 +168,10 @@ Translate the package's messages by the names in `MESSAGES`, such as `validation
   stored as `ada@exämple.com` isn't found under `ada@xn--exmple-cua.com`. Convert such addresses when moving to the
   package.
 - Answer `manages_accounts` from the application's own permissions; without it, no account reads everyone's log.
+- Answer `may_manage` by permission and rank, so a manager of users can't reset a super admin; without it, no
+  manager resets anyone's second factor. Before a reset, make sure who asks: call them back on a number you know, or
+  see them in person. Whoever resets for a stranger hands the account to anyone who knows its password.
+- Name the page that sets up a second factor with `two_factor_setup`, or a browser that has to set one up gets `403`.
 - Serve `GET /two-factor-challenge`, a page that asks for the code and posts it to `POST /two-factor-challenge`, and
   show the recovery code from `two_factor::challenge::new_recovery_code` on the page after signing in.
 
