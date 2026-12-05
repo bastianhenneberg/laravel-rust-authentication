@@ -28,12 +28,12 @@ async fn never_stored_they_are_the_defaults(app: Application) -> laravel::Result
     let methods = read(&app).await?;
 
     assert_eq!(methods, Methods::default());
-    assert!(!methods.registration);
-    assert_eq!(methods.two_factor, TwoFactor::Optional);
-    assert!(methods.managers_need_second_factor);
-    assert_eq!(methods.magic_link, MagicLink::Off);
-    assert_eq!(methods.magic_link_minutes.as_minutes(), 10);
-    assert!(methods.new_device_mail);
+    assert!(!methods.registration());
+    assert_eq!(methods.two_factor(), TwoFactor::Optional);
+    assert!(methods.managers_need_second_factor());
+    assert_eq!(methods.magic_link(), MagicLink::Off);
+    assert_eq!(methods.magic_link_minutes().as_minutes(), 10);
+    assert!(methods.new_device_mail());
 
     Ok(())
 }
@@ -47,8 +47,8 @@ async fn an_unreadable_setting_keeps_the_manager_rule_on(app: Application) -> la
     .await?;
 
     let methods = read(&app).await?;
-    assert!(methods.managers_need_second_factor);
-    assert!(methods.registration, "a setting that reads stays as stored");
+    assert!(methods.managers_need_second_factor());
+    assert!(methods.registration(), "a setting that reads stays as stored");
 
     Ok(())
 }
@@ -69,12 +69,12 @@ async fn each_unreadable_setting_is_taken_in_its_safe_direction(app: Application
     .await?;
 
     let methods = read(&app).await?;
-    assert!(!methods.registration);
-    assert_eq!(methods.two_factor, TwoFactor::Required);
-    assert_eq!(methods.magic_link, MagicLink::Off);
-    assert!(!methods.passkeys);
-    assert!(methods.new_device_mail);
-    assert!(methods.email_verification);
+    assert!(!methods.registration());
+    assert_eq!(methods.two_factor(), TwoFactor::Required);
+    assert_eq!(methods.magic_link(), MagicLink::Off);
+    assert!(!methods.passkeys());
+    assert!(methods.new_device_mail());
+    assert!(methods.email_verification());
 
     Ok(())
 }
@@ -91,7 +91,7 @@ async fn minutes_outside_five_to_fifteen_fall_back_to_ten(app: Application) -> l
         (json!(15), 15),
     ] {
         store(&app, &json!({ "magic_link_minutes": stored })).await?;
-        assert_eq!(read(&app).await?.magic_link_minutes.as_minutes(), minutes, "{stored}");
+        assert_eq!(read(&app).await?.magic_link_minutes().as_minutes(), minutes, "{stored}");
     }
 
     assert_eq!(LinkLifetime::minutes(4), None);
@@ -106,8 +106,8 @@ async fn registration_without_email_verification_is_closed(app: Application) -> 
     store(&app, &json!({ "registration": true, "email_verification": false })).await?;
 
     let methods = read(&app).await?;
-    assert!(!methods.registration);
-    assert!(!methods.email_verification);
+    assert!(!methods.registration());
+    assert!(!methods.email_verification());
 
     Ok(())
 }
@@ -117,10 +117,10 @@ async fn settings_of_the_wrong_shape_close_everything(app: Application) -> larav
     store(&app, &json!([{ "magic_link": "everyone" }])).await?;
 
     let methods = read(&app).await?;
-    assert_eq!(methods.two_factor, TwoFactor::Required);
-    assert_eq!(methods.magic_link, MagicLink::Off);
-    assert!(methods.managers_need_second_factor);
-    assert!(!methods.registration);
+    assert_eq!(methods.two_factor(), TwoFactor::Required);
+    assert_eq!(methods.magic_link(), MagicLink::Off);
+    assert!(methods.managers_need_second_factor());
+    assert!(!methods.registration());
 
     Ok(())
 }
@@ -128,7 +128,7 @@ async fn settings_of_the_wrong_shape_close_everything(app: Application) -> larav
 #[laravel::test(app = common::create)]
 async fn settings_stored_once_and_gone_close_everything(app: Application) -> laravel::Result<()> {
     store(&app, &json!({ "two_factor": "optional", "magic_link": "everyone" })).await?;
-    assert_eq!(read(&app).await?.magic_link, MagicLink::Everyone);
+    assert_eq!(read(&app).await?.magic_link(), MagicLink::Everyone);
 
     laravel::db::table("features")
         .filter(laravel::db::col("name").eq("authentication_methods"))
@@ -136,8 +136,8 @@ async fn settings_stored_once_and_gone_close_everything(app: Application) -> lar
         .await?;
 
     let methods = read(&app).await?;
-    assert_eq!(methods.two_factor, TwoFactor::Required);
-    assert_eq!(methods.magic_link, MagicLink::Off);
+    assert_eq!(methods.two_factor(), TwoFactor::Required);
+    assert_eq!(methods.magic_link(), MagicLink::Off);
 
     Ok(())
 }
@@ -147,9 +147,9 @@ async fn a_setting_a_later_version_added_is_its_default(app: Application) -> lar
     store(&app, &json!({ "two_factor": "optional" })).await?;
 
     let methods = read(&app).await?;
-    assert!(methods.managers_need_second_factor);
-    assert!(methods.new_device_mail);
-    assert_eq!(methods.magic_link_minutes, LinkLifetime::RECOMMENDED);
+    assert!(methods.managers_need_second_factor());
+    assert!(methods.new_device_mail());
+    assert_eq!(methods.magic_link_minutes(), LinkLifetime::RECOMMENDED);
 
     Ok(())
 }
@@ -157,13 +157,12 @@ async fn a_setting_a_later_version_added_is_its_default(app: Application) -> lar
 #[test]
 fn loosens_names_every_loosening() {
     let before = Methods::default();
-    let mut after = before;
-    after.two_factor = TwoFactor::Optional;
-    after.managers_need_second_factor = false;
-    after.magic_link = MagicLink::Everyone;
-    after.magic_link_minutes = LinkLifetime::minutes(15).expect("15 minutes");
-    let mut required = before;
-    required.two_factor = TwoFactor::Required;
+    let after = before
+        .with_two_factor(TwoFactor::Optional)
+        .with_managers_need_second_factor(false)
+        .with_magic_link(MagicLink::Everyone)
+        .with_magic_link_minutes(LinkLifetime::minutes(15).expect("15 minutes"));
+    let required = before.with_two_factor(TwoFactor::Required);
 
     assert_eq!(
         after.loosens(&required),
@@ -174,32 +173,59 @@ fn loosens_names_every_loosening() {
             Loosening::MagicLinkLongerThanRecommended,
         ]
     );
-    let mut off = before;
-    off.two_factor = TwoFactor::Off;
+    let off = before.with_two_factor(TwoFactor::Off);
     assert_eq!(off.loosens(&required), [Loosening::SecondFactorNoLongerRequired]);
 }
 
 #[test]
 fn tightening_is_no_loosening() {
-    let mut open = Methods::default();
-    open.managers_need_second_factor = false;
-    open.magic_link = MagicLink::Everyone;
-    open.magic_link_minutes = LinkLifetime::minutes(15).expect("15 minutes");
+    let open = Methods::default()
+        .with_managers_need_second_factor(false)
+        .with_magic_link(MagicLink::Everyone)
+        .with_magic_link_minutes(LinkLifetime::minutes(15).expect("15 minutes"));
 
-    let mut tight = open;
-    tight.two_factor = TwoFactor::Required;
-    tight.managers_need_second_factor = true;
-    tight.magic_link = MagicLink::WithSecondFactor;
-    tight.magic_link_minutes = LinkLifetime::minutes(12).expect("12 minutes");
+    let tight = open
+        .with_two_factor(TwoFactor::Required)
+        .with_managers_need_second_factor(true)
+        .with_magic_link(MagicLink::WithSecondFactor)
+        .with_magic_link_minutes(LinkLifetime::minutes(12).expect("12 minutes"));
 
     assert_eq!(tight.loosens(&open), []);
     assert_eq!(open.loosens(&open), []);
 
-    let mut shorter_but_long = open;
-    shorter_but_long.magic_link_minutes = LinkLifetime::minutes(13).expect("13 minutes");
+    let shorter_but_long = open.with_magic_link_minutes(LinkLifetime::minutes(13).expect("13 minutes"));
     assert_eq!(
         shorter_but_long.loosens(&open),
         [],
         "shortening a long lifetime opens nothing new"
     );
+}
+
+#[laravel::test(app = common::create)]
+async fn a_stored_value_that_is_no_json_closes_everything(app: Application) -> laravel::Result<()> {
+    for raw in ["{not json", "", "\"{\\\"magic_link\\\":\\\"everyone\\\"}\""] {
+        read(&app).await?;
+        laravel::db::table("features")
+            .filter(laravel::db::col("name").eq("authentication_methods"))
+            .update(laravel::db::values! { value: raw })
+            .await?;
+
+        let methods = read(&app).await?;
+        assert_eq!(methods.two_factor(), TwoFactor::Required, "{raw:?}");
+        assert_eq!(methods.magic_link(), MagicLink::Off, "{raw:?}");
+        assert!(!methods.registration(), "{raw:?}");
+    }
+
+    Ok(())
+}
+
+#[test]
+fn registration_and_email_verification_change_together() {
+    let open = Methods::default()
+        .with_email_verification(false)
+        .with_registration(true);
+    assert!(open.registration() && open.email_verification());
+
+    let unverified = open.with_email_verification(false);
+    assert!(!unverified.registration() && !unverified.email_verification());
 }

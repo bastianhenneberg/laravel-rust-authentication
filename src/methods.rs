@@ -95,7 +95,8 @@ impl From<LinkLifetime> for u8 {
 /// `authentication_methods`.
 ///
 /// Read it with [`Methods::current`]. A setting that can't be read is taken in its safe direction, never in the one
-/// that opens something: see [`current`](Self::current).
+/// that opens something: see [`current`](Self::current). The `with_` functions give changed settings and keep
+/// registration and email verification together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 #[expect(
@@ -104,24 +105,24 @@ impl From<LinkLifetime> for u8 {
 )]
 pub struct Methods {
     /// Whether anyone may create an account. Only together with `email_verification`.
-    pub registration: bool,
+    registration: bool,
     /// Whether a new account confirms its address before it signs in.
-    pub email_verification: bool,
+    email_verification: bool,
     /// Whether a forgotten password can be reset by mail.
-    pub password_reset: bool,
+    password_reset: bool,
     /// Whether accounts use a second factor.
-    pub two_factor: TwoFactor,
+    two_factor: TwoFactor,
     /// Whether the accounts that manage others need a second factor, even while it is optional for everyone else.
     /// Which accounts those are, the application tells.
-    pub managers_need_second_factor: bool,
+    managers_need_second_factor: bool,
     /// Who may sign in with a link sent by mail.
-    pub magic_link: MagicLink,
+    magic_link: MagicLink,
     /// How long such a link works.
-    pub magic_link_minutes: LinkLifetime,
+    magic_link_minutes: LinkLifetime,
     /// Whether accounts may sign in with passkeys.
-    pub passkeys: bool,
+    passkeys: bool,
     /// Whether an account's owner gets a mail when it signs in on a device it wasn't signed in on before.
-    pub new_device_mail: bool,
+    new_device_mail: bool,
 }
 
 /// A change to the [`Methods`] that opens something; [`Methods::loosens`] names them. Each one needs the person who
@@ -181,6 +182,137 @@ impl Methods {
         }
 
         Ok(Self::read(stored))
+    }
+
+    /// Whether anyone may create an account; only ever together with [`email_verification`](Self::email_verification).
+    #[must_use]
+    pub const fn registration(&self) -> bool {
+        self.registration
+    }
+
+    /// Whether a new account confirms its address before it signs in.
+    #[must_use]
+    pub const fn email_verification(&self) -> bool {
+        self.email_verification
+    }
+
+    /// Whether a forgotten password can be reset by mail.
+    #[must_use]
+    pub const fn password_reset(&self) -> bool {
+        self.password_reset
+    }
+
+    /// Whether accounts use a second factor.
+    #[must_use]
+    pub const fn two_factor(&self) -> TwoFactor {
+        self.two_factor
+    }
+
+    /// Whether the accounts that manage others need a second factor, even while it is optional for everyone else.
+    #[must_use]
+    pub const fn managers_need_second_factor(&self) -> bool {
+        self.managers_need_second_factor
+    }
+
+    /// Who may sign in with a link sent by mail.
+    #[must_use]
+    pub const fn magic_link(&self) -> MagicLink {
+        self.magic_link
+    }
+
+    /// How long such a link works.
+    #[must_use]
+    pub const fn magic_link_minutes(&self) -> LinkLifetime {
+        self.magic_link_minutes
+    }
+
+    /// Whether accounts may sign in with passkeys.
+    #[must_use]
+    pub const fn passkeys(&self) -> bool {
+        self.passkeys
+    }
+
+    /// Whether an account's owner gets a mail when it signs in on a device it wasn't signed in on before.
+    #[must_use]
+    pub const fn new_device_mail(&self) -> bool {
+        self.new_device_mail
+    }
+
+    /// These settings with registration open or closed; opening it switches email verification on.
+    #[must_use]
+    pub const fn with_registration(self, open: bool) -> Self {
+        Self {
+            registration: open,
+            email_verification: self.email_verification || open,
+            ..self
+        }
+    }
+
+    /// These settings with email verification on or off; switching it off closes registration.
+    #[must_use]
+    pub const fn with_email_verification(self, on: bool) -> Self {
+        Self {
+            email_verification: on,
+            registration: self.registration && on,
+            ..self
+        }
+    }
+
+    /// These settings with resetting a forgotten password by mail on or off.
+    #[must_use]
+    pub const fn with_password_reset(self, on: bool) -> Self {
+        Self {
+            password_reset: on,
+            ..self
+        }
+    }
+
+    /// These settings with `two_factor`.
+    #[must_use]
+    pub const fn with_two_factor(self, two_factor: TwoFactor) -> Self {
+        Self { two_factor, ..self }
+    }
+
+    /// These settings with a second factor needed, or not, of the accounts that manage others.
+    #[must_use]
+    pub const fn with_managers_need_second_factor(self, needed: bool) -> Self {
+        Self {
+            managers_need_second_factor: needed,
+            ..self
+        }
+    }
+
+    /// These settings with `magic_link`.
+    #[must_use]
+    pub const fn with_magic_link(self, magic_link: MagicLink) -> Self {
+        Self { magic_link, ..self }
+    }
+
+    /// These settings with magic links working `lifetime`.
+    #[must_use]
+    pub const fn with_magic_link_minutes(self, lifetime: LinkLifetime) -> Self {
+        Self {
+            magic_link_minutes: lifetime,
+            ..self
+        }
+    }
+
+    /// These settings with passkeys allowed or not.
+    #[must_use]
+    pub const fn with_passkeys(self, allowed: bool) -> Self {
+        Self {
+            passkeys: allowed,
+            ..self
+        }
+    }
+
+    /// These settings with the new-device mail on or off.
+    #[must_use]
+    pub const fn with_new_device_mail(self, on: bool) -> Self {
+        Self {
+            new_device_mail: on,
+            ..self
+        }
     }
 
     /// The changes from `before` to these settings that open something, in the order of [`Loosening`].
