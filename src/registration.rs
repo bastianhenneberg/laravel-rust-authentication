@@ -8,8 +8,6 @@
 //! The link carries its token in the fragment, `/register/confirmation#token=…`, like a reset link: no log sees it,
 //! and it is built from `APP_URL`. The table keeps only the token's SHA-256.
 
-use std::fmt::Write;
-
 use laravel::db::{self, col, values};
 use laravel::hash::{self, Password, PasswordHash};
 use laravel::mail;
@@ -21,7 +19,7 @@ use sha2::{Digest, Sha256};
 
 use crate::events::Registered;
 use crate::mail::{AlreadyRegistered, ConfirmSignUp};
-use crate::password_rules::{self, normalized};
+use crate::password_rules::{self, Context, hex, normalized, refusal};
 use crate::passwords::on_app_url;
 use crate::security_log::{self, Kind, Origin};
 use crate::{AuthenticationUser, EmailAddress, Locale, Methods, SecurityContact, SignUp, throttle};
@@ -81,9 +79,14 @@ pub async fn store<U: AuthenticationUser>(
         return throttle::refuse(request, "email", throttled);
     }
 
+    let email = &registration.email;
+    let context = Context::of(Some(&registration.name), email.as_str(), Vec::new());
+    if let Some(refusal) = refusal(&registration.password, &context, None, &Origin::of(request)).await? {
+        invalid!(password => refusal);
+    }
+
     // Hashed in every case, so an address with an account doesn't answer faster...
     let password = hash::make(normalized(&registration.password)).await?;
-    let email = &registration.email;
     let locale = Locale::of_browser(request.header("accept-language"));
     let may_mail = rate_limit::attempt(&format!("authentication:register-mail:{email}"), MAILS_PER_ADDRESS)
         .await?
@@ -231,12 +234,7 @@ async fn keep(
 }
 
 fn digest(token: &str) -> String {
-    Sha256::digest(token.as_bytes())
-        .iter()
-        .fold(String::new(), |mut hex, byte| {
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        })
+    hex(&Sha256::digest(token.as_bytes()))
 }
 
 async fn open() -> laravel::Result<()> {

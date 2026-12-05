@@ -60,6 +60,10 @@ pub struct SignUp {
 ///         &self.email
 ///     }
 ///
+///     fn name(&self) -> &str {
+///         &self.name
+///     }
+///
 ///     fn may_sign_in(&self) -> bool {
 ///         self.is_active && !self.is_service_account
 ///     }
@@ -81,6 +85,14 @@ pub struct SignUp {
 pub trait AuthenticationUser: Authenticatable<Id = i64> {
     /// The address the account signs in with and gets the package's mails at, in lower case.
     fn email(&self) -> &str;
+
+    /// The account's name: its words don't count toward the length of a new password.
+    fn name(&self) -> &str;
+
+    /// More words a new password of the account may not lean on, such as its company's name; none unless given.
+    fn context_words(&self) -> Vec<String> {
+        Vec::new()
+    }
 
     /// Whether the account may be signed in now: `false` for a deactivated account, or one no person signs in to.
     ///

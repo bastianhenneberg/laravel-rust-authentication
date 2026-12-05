@@ -41,6 +41,9 @@ unicode-normalization = "0.1"
 # SHA-256 (MIT/Apache-2.0, RustCrypto) for the digest of a password hash a device cookie holds; the framework uses it
 # already, but doesn't export a digest function.
 sha2 = "0.11"
+# SHA-1 (MIT/Apache-2.0, RustCrypto, in the framework's tree already), which Have I Been Pwned's range API is built on:
+# only the first five hex characters of a password's SHA-1 leave the server. Not used to protect anything.
+sha1 = "0.11"
 # The framework logs through tracing (MIT) and brings it along: a warning when a stored setting can't be read, or a
 # session signed in around the package is ended.
 tracing = "0.1"

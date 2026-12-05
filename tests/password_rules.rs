@@ -3,10 +3,13 @@
 mod common;
 
 use common::{PASSWORD, User};
+use laravel::http::client;
 use laravel::mail;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use laravel_rust_authentication::password_rules::{BREACHED, COMMON, CONTEXT};
+use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::{ConfirmSignUp, Methods, ResetPasswordLink};
 use serde_json::{Value, json};
 
@@ -195,6 +198,166 @@ async fn more_than_seventy_two_bytes_are_refused_with_a_message(app: Application
         .unwrap_or_default()
         .to_owned();
     assert!(message.contains("72"), "{message}");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_common_password_is_refused_on_every_path(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    settings(&app, json!({ "registration": true })).await?;
+    let common = "1QAZ2wsx3edc4rfv";
+
+    register(&app, common)
+        .await
+        .assert_invalid_messages(&[("password", COMMON)]);
+    reset_to(&app, common)
+        .await
+        .assert_invalid_messages(&[("password", COMMON)]);
+    change_to(&app, common)
+        .await
+        .assert_invalid_messages(&[("password", COMMON)]);
+    log_in(&app, PASSWORD).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_app_name_is_refused(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    settings(&app, json!({ "registration": true })).await?;
+    let application = laravel::config().app.name.clone();
+
+    register(&app, &format!("{application} {application}!"))
+        .await
+        .assert_invalid_messages(&[("password", CONTEXT)]);
+    register(&app, "Grace grace@example.com")
+        .await
+        .assert_invalid_messages(&[("password", CONTEXT)]);
+    reset_to(&app, "Ada ada@example.com Ada")
+        .await
+        .assert_invalid_messages(&[("password", CONTEXT)]);
+    change_to(&app, "Peppermint! Peppermint!")
+        .await
+        .assert_invalid_messages(&[("password", CONTEXT)]);
+    change_to(&app, "Ada likes a long walk by the sea")
+        .await
+        .assert_no_content();
+
+    Ok(())
+}
+
+fn checking_breaches() -> Application {
+    common::application_with(common::provider().check_breached_passwords(true))
+        .refresh_database()
+        .with_envs([("FEATURE_STORE", "database")])
+        .create()
+}
+
+/// The SHA-1 of `password` in upper-case hex, as the breach service lists it.
+fn sha1(password: &str) -> String {
+    use sha1::Digest;
+    use std::fmt::Write;
+
+    sha1::Sha1::digest(password.as_bytes())
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02X}");
+            hex
+        })
+}
+
+/// A range answer that lists `password` as seen `count` times, among padding.
+fn listing(password: &str, count: u32) -> String {
+    let suffix = sha1(password)[5..].to_owned();
+
+    format!("0018A45C4D1DEF81644B54AB7F969B88D65:0\r\n{suffix}:{count}\r\nFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:3\r\n")
+}
+
+const BREACHED_ONE: &str = "correct horse battery staple";
+
+#[laravel::test(app = checking_breaches)]
+async fn breached_password_refused(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let http = client::fake().with("api.pwnedpasswords.com/range/*", listing(BREACHED_ONE, 3_645));
+
+    change_to(&app, BREACHED_ONE)
+        .await
+        .assert_invalid_messages(&[("password", BREACHED)]);
+    reset_to(&app, BREACHED_ONE)
+        .await
+        .assert_invalid_messages(&[("password", BREACHED)]);
+    http.assert_sent_count(2);
+
+    Ok(())
+}
+
+#[laravel::test(app = checking_breaches)]
+async fn only_five_hex_chars_leave_with_padding_and_user_agent(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let http = client::fake().with("api.pwnedpasswords.com/range/*", listing("something else", 1));
+    let digest = sha1(BREACHED_ONE);
+
+    change_to(&app, BREACHED_ONE).await.assert_no_content();
+
+    http.assert_sent(|request| {
+        request.url() == format!("https://api.pwnedpasswords.com/range/{}", &digest[..5])
+            && request.body().is_empty()
+            && request.has_header("add-padding", "true")
+            && request
+                .header("user-agent")
+                .is_some_and(|agent| agent.starts_with("laravel-rust-authentication/"))
+    });
+    http.assert_not_sent(|request| request.url().contains(&digest[5..]));
+
+    Ok(())
+}
+
+#[laravel::test(app = checking_breaches)]
+async fn padding_counts_as_no_breach(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let _http = client::fake().with("api.pwnedpasswords.com/range/*", listing(BREACHED_ONE, 0));
+
+    change_to(&app, BREACHED_ONE).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = checking_breaches)]
+async fn hibp_down_lets_it_through_and_logs(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let _http = client::fake().with("api.pwnedpasswords.com/*", client::failed_connection());
+
+    change_to(&app, BREACHED_ONE).await.assert_no_content();
+
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::BreachCheckFailed))
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(logged, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = checking_breaches)]
+async fn hibp_answering_an_error_lets_it_through(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let _http = client::fake().with("api.pwnedpasswords.com/*", 503);
+
+    change_to(&app, BREACHED_ONE).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn hibp_switched_off_sends_nothing(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let http = client::fake();
+
+    change_to(&app, BREACHED_ONE).await.assert_no_content();
+
+    http.assert_nothing_sent();
 
     Ok(())
 }

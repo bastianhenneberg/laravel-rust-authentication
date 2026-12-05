@@ -15,7 +15,7 @@ use laravel::validation::{InvalidInput, ValidRequest, invalid};
 
 use crate::events::PasswordChanged;
 use crate::mail::{PasswordChangedNotice, ResetPasswordLink};
-use crate::password_rules::normalized;
+use crate::password_rules::{Context, normalized, refusal};
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
 use crate::{AuthenticationUser, EmailAddress, Methods, SecurityContact, device, throttle};
@@ -78,6 +78,9 @@ pub async fn change<U: AuthenticationUser>(
     };
 
     let origin = Origin::of(request);
+    if let Some(refusal) = refusal(&chosen.password, &context_of(&user), Some(user.auth_id()), &origin).await? {
+        invalid!(password => refusal);
+    }
     let changed = db::transaction(async |_| {
         auth.update_password(&normalized(&chosen.password)).await?;
         let Some(changed) = auth.user().await? else {
@@ -173,15 +176,18 @@ pub async fn update<U: AuthenticationUser>(
         return throttle::refuse(request, "email", throttled);
     }
     let email = chosen.email.as_str();
-    if !passwords
+    let Some(owner) = passwords
         .validate(email, &chosen.token)
         .await?
-        .is_some_and(|user| user.may_sign_in())
-    {
+        .filter(AuthenticationUser::may_sign_in)
+    else {
         invalid!(email => INVALID_LINK);
-    }
+    };
 
     let origin = Origin::of(request);
+    if let Some(refusal) = refusal(&chosen.password, &context_of(&owner), Some(owner.auth_id()), &origin).await? {
+        invalid!(password => refusal);
+    }
     let user = db::transaction(async |_| {
         let user = passwords
             .reset(email, &chosen.token, &normalized(&chosen.password))
@@ -247,4 +253,9 @@ pub(crate) fn on_app_url(url: &str) -> String {
 
 async fn switched_on() -> laravel::Result<()> {
     laravel::abort_unless(Methods::current().await?.password_reset(), 404)
+}
+
+/// The words a new password of `user` may not lean on.
+fn context_of<U: AuthenticationUser>(user: &U) -> Context {
+    Context::of(Some(user.name()), user.email(), user.context_words())
 }

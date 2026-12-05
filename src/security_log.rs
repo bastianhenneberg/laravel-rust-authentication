@@ -32,6 +32,8 @@ pub enum Kind {
     SessionsEnded,
     /// It was shut: its sessions, devices and reset link ended.
     Revoked,
+    /// A new password was let through unchecked against data breaches, because the service didn't answer.
+    BreachCheckFailed,
     /// Its password was reset with a link from its mail.
     PasswordReset,
     /// Its owner changed its password.

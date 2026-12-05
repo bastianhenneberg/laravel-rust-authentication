@@ -30,6 +30,14 @@ impl AuthenticationUser for User {
         &self.email
     }
 
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn context_words(&self) -> Vec<String> {
+        vec!["Peppermint".to_owned()]
+    }
+
     fn may_sign_in(&self) -> bool {
         self.is_active
     }
@@ -131,10 +139,12 @@ async fn overwrite(session: Session) -> &'static str {
 }
 
 /// The package as the test application registers it.
+/// The provider of the test application; it asks no breach service, so no test goes onto the network unfaked.
 pub fn provider() -> AuthenticationServiceProvider<User> {
     AuthenticationServiceProvider::<User>::new()
         .home(home)
         .security_contact("security@example.com")
+        .check_breached_passwords(false)
 }
 
 /// The test application without its database, to start it as another environment would.

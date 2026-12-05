@@ -14,6 +14,7 @@
 
 mod account;
 mod assurance;
+mod breaches;
 mod commands;
 mod device;
 mod email;
@@ -22,7 +23,7 @@ mod lockout;
 pub mod login;
 mod mail;
 mod methods;
-mod password_rules;
+pub mod password_rules;
 pub mod passwords;
 pub mod registration;
 mod revoke;
@@ -43,6 +44,7 @@ use laravel::prelude::*;
 use laravel::time::Span;
 
 pub use account::{AuthenticationUser, Locale, SignUp};
+use breaches::BreachCheck;
 pub use email::{EmailAddress, InvalidEmail};
 pub use mail::{
     AlreadyRegistered, ConfirmSignUp, NewDeviceSignIn, NewDevicesLockedOut, PasswordChangedNotice, ResetPasswordLink,
@@ -67,6 +69,9 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_wrong_password", sudo::WRONG_PASSWORD),
     ("authentication_confirm_first", sudo::REQUIRED),
     ("authentication_not_confirmed", registration::NOT_CONFIRMED),
+    ("authentication_common_password", password_rules::COMMON),
+    ("authentication_context_password", password_rules::CONTEXT),
+    ("authentication_breached_password", password_rules::BREACHED),
 ];
 
 /// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.
@@ -99,6 +104,7 @@ pub struct AuthenticationServiceProvider<U: AuthenticationUser> {
     home: Home,
     longest_session: Span,
     contact: SecurityContact,
+    breach_check: BreachCheck,
     user: PhantomData<fn() -> U>,
 }
 
@@ -110,6 +116,7 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
             home: Home(None),
             longest_session: 12.hours(),
             contact: SecurityContact::default(),
+            breach_check: BreachCheck(true),
             user: PhantomData,
         }
     }
@@ -129,6 +136,15 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
     #[must_use]
     pub fn security_contact(mut self, contact: impl Into<String>) -> Self {
         self.contact = SecurityContact(Some(contact.into()));
+        self
+    }
+
+    /// Whether a new password is checked against data breaches with Have I Been Pwned: on unless switched off, for an
+    /// application without internet access. Only the first five hex characters of the password's SHA-1 leave the
+    /// server; the local list of common passwords applies either way.
+    #[must_use]
+    pub fn check_breached_passwords(mut self, on: bool) -> Self {
+        self.breach_check = BreachCheck(on);
         self
     }
 
@@ -163,6 +179,7 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
         app.discover(env!("CARGO_CRATE_NAME"));
         app.instance(self.home.clone());
         app.instance(self.contact.clone());
+        app.instance(self.breach_check);
         let longest = self.longest_session;
         app.middleware().web(move |web| {
             web.append(assurance::RequireAssurance::<U>::new(longest));

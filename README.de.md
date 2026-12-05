@@ -46,6 +46,10 @@ Anmelde-Links per Mail. [English](README.md)
   Zusammensetzungsregeln, höchstens 72 Byte (Grenze von bcrypt, abgelehnt statt gekürzt). Jedes Passwort, das das
   Paket setzt, wird in Unicode-NFC gespeichert und erst wie getippt, dann in NFC verglichen, so meldet ein Umlaut von
   jeder Tastatur an; ein früher ohne Normalisierung gesetzter Hash passt wie getippt weiter.
+- **Kein Passwort, das Angreifer zuerst probieren.** Ein neues Passwort wird auf jedem Weg abgelehnt, wenn es zu den
+  häufigsten gehört (10 898 mit 15 Zeichen oder mehr, eingebettet), wenn es vor allem aus dem Namen der Anwendung,
+  der Person oder ihrer Adresse besteht (`AuthenticationUser::name`, `context_words`) oder wenn es in einem Datenleck
+  vorkam. Die Meldung nennt den Grund und schlägt einen Satz aus mehreren Wörtern vor.
 - **Registrierung, die erst die Adresse beweist.** Ist die Registrierung offen, legt `POST /register` die Anmeldung in
   eine eigene Tabelle und schickt einen Link (Token im Fragment, aus `APP_URL`, 60 Minuten); erst mit diesem Link und
   dem gewählten Passwort ruft `PUT /register/confirmation` `AuthenticationUser::register` auf. Eine Adresse, die
@@ -85,7 +89,7 @@ Anmelde-Links per Mail. [English](README.md)
 
 ## Installieren
 
-`AuthenticationUser` für den Benutzertyp umsetzen (Adresse, ob er sich anmelden darf, Sprache seiner Mails, wie
+`AuthenticationUser` für den Benutzertyp umsetzen (Adresse, Name, ob er sich anmelden darf, Sprache seiner Mails, wie
 man ihn per Adresse findet und wie aus einer bestätigten Anmeldung ein Konto wird), dann den Provider registrieren und die Routen einhängen:
 
 ```rust
@@ -129,6 +133,14 @@ Die Meldungen des Pakets unter den Namen in `MESSAGES` übersetzen, etwa `valida
 
 Die Befehle dieses Repositorys stehen in `AGENTS.md`; CI führt dieselben Schritte aus.
 
+## Was nach außen geht
+
+Für den Abgleich mit Datenlecks fragt der Server die Range-API von Have I Been Pwned (`api.pwnedpasswords.com`) nach
+den ersten fünf Hex-Zeichen des SHA-1 des Passworts, mit `Add-Padding: true` und einem `User-Agent`, der das Paket
+nennt. Passwort, vollständiger Hash und Person bleiben auf dem Server. Antwortet der Dienst nicht binnen 1,5 Sekunden,
+geht das Passwort durch und das Sicherheitsprotokoll vermerkt es. Für eine Anwendung ohne Internet schaltet
+`check_breached_passwords(false)` den Abgleich ab; die lokale Liste gilt immer.
+
 ## Lizenz
 
-MIT
+MIT. Die Liste häufiger Passwörter stammt aus SecLists (MIT); siehe `LICENSE`.

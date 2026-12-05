@@ -41,6 +41,10 @@ magic links besides. [Deutsch](README.de.md)
   at most 72 bytes (bcrypt's limit, refused rather than cut). Every password the package sets is stored in Unicode
   NFC and compared as typed, then in NFC, so an umlaut signs in from any keyboard; a hash set without normalisation
   before still matches as typed.
+- **No password attackers try first.** A new password, on every path that sets one, is refused when it is one of
+  the most common (10,898 of 15 characters or more, embedded), when it is mostly the name of the application, the
+  person or their address (`AuthenticationUser::name`, `context_words`), or when it appeared in a data breach. The
+  message says which, and suggests a sentence of several words.
 - **Registration that proves the address first.** While registration is open, `POST /register` keeps a sign-up in a
   table of its own and mails a link (token in the fragment, from `APP_URL`, for 60 minutes); only with that link and
   the chosen password does `PUT /register/confirmation` call `AuthenticationUser::register`. An address someone else
@@ -74,7 +78,7 @@ magic links besides. [Deutsch](README.de.md)
 
 ## Install
 
-Implement `AuthenticationUser` for your user type (its address, whether it may sign in, the language of its mails,
+Implement `AuthenticationUser` for your user type (its address, its name, whether it may sign in, the language of its mails,
 how to find it by address, and how to make an account of a confirmed sign-up), then register the provider and mount the routes:
 
 ```rust
@@ -117,6 +121,14 @@ Translate the package's messages by the names in `MESSAGES`, such as `validation
 
 See `AGENTS.md` for the commands of this repository; CI runs the same steps.
 
+## Data sent elsewhere
+
+To check a new password against data breaches, the server asks Have I Been Pwned's range API
+(`api.pwnedpasswords.com`) for the first five hex characters of the password's SHA-1, with `Add-Padding: true` and a
+`User-Agent` naming the package. The password, its full hash and the person stay on the server. When the service
+doesn't answer within 1.5 seconds, the password is let through and the security log says so. Switch it off with
+`check_breached_passwords(false)` for an application without internet access; the local list applies either way.
+
 ## License
 
-MIT
+MIT. The list of common passwords comes from SecLists (MIT); see `LICENSE`.

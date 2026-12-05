@@ -1,11 +1,22 @@
-//! How a password is stored and compared.
+//! What a new password has to be, and how passwords are stored and compared.
+//!
+//! A new password may not be one of the most common ones, nor mostly the name of the application, the person or their
+//! address, nor one that appeared in a data breach (NIST SP 800-63B §3.1.1.2, OWASP ASVS 6.2.11, 6.2.12). The message
+//! says which, and what to do instead.
 //!
 //! A password is set in Unicode's NFC form, so one that looks the same signs in whichever keyboard typed it: an umlaut
 //! comes as one character or as a letter with a combining mark (NIST SP 800-63B §3.1.1.2). It is compared as typed
 //! first, so a hash set without normalisation before still matches.
 
+use std::collections::HashSet;
+use std::fmt::Write;
+use std::sync::LazyLock;
+
 use laravel::hash::{self, Password};
 use unicode_normalization::UnicodeNormalization;
+
+use crate::breaches::{self, BreachCheck, Breached};
+use crate::security_log::{self, Kind, Origin};
 
 /// `password` in NFC, as the package stores every password it sets.
 pub(crate) fn normalized(password: &Password) -> Password {
@@ -21,4 +32,109 @@ pub(crate) async fn matches(password: &Password, stored: impl AsRef<str>) -> boo
     let normalized = normalized(password);
 
     normalized.as_str() != password.as_str() && hash::check(&normalized, stored).await
+}
+
+/// The message for a password among the most common ones.
+pub const COMMON: &str = "This password is one of the most common ones. Use a sentence of several words instead.";
+
+/// The message for a password that is mostly the name of the application, the person or their address.
+pub const CONTEXT: &str = "Without the name of this application, your name and your address, this password is too short. Use a sentence of several words instead.";
+
+/// The message for a password that appeared in a data breach.
+pub const BREACHED: &str =
+    "This password appeared in a data breach, so attackers try it first. Use a sentence of several words instead.";
+
+/// Common passwords of 15 characters or more, in lower case: from the million most common in the `SecLists`
+/// collection (MIT).
+static COMMON_PASSWORDS: LazyLock<HashSet<&'static str>> =
+    LazyLock::new(|| include_str!("common_passwords.txt").lines().collect());
+
+/// Why `password` may not be set, if it may not: the message for the `password` field. `context` names the
+/// application's, the person's and the address's words, which don't count toward the 15 characters.
+///
+/// A breach service that doesn't answer lets the password through; that is logged for `user`, if there is one.
+pub(crate) async fn refusal(
+    password: &Password,
+    context: &Context,
+    user: Option<i64>,
+    origin: &Origin,
+) -> laravel::Result<Option<&'static str>> {
+    let password = normalized(password);
+    let lower = password.as_str().to_lowercase();
+
+    if COMMON_PASSWORDS.contains(lower.as_str()) {
+        return Ok(Some(COMMON));
+    }
+    if context.left_of(&lower) < MIN_LENGTH {
+        return Ok(Some(CONTEXT));
+    }
+    if !laravel::resolve::<BreachCheck>().await?.0 {
+        return Ok(None);
+    }
+
+    match breaches::check(password.as_str()).await {
+        Breached::Yes => Ok(Some(BREACHED)),
+        Breached::No => Ok(None),
+        Breached::Unknown => {
+            tracing::warn!(user, "Have I Been Pwned didn't answer; the password was let through.");
+            if let Some(user) = user {
+                security_log::record(user, Kind::BreachCheckFailed, origin).await?;
+            }
+            Ok(None)
+        }
+    }
+}
+
+/// The words a password of a person may not lean on.
+#[derive(Debug, Default)]
+pub(crate) struct Context(Vec<String>);
+
+impl Context {
+    /// The application's name, `name`'s words, `email`'s local part and domain, and `more`.
+    pub(crate) fn of(name: Option<&str>, email: &str, more: Vec<String>) -> Self {
+        let application = laravel::config().app.name.clone();
+        let (local, domain) = email.split_once('@').unwrap_or((email, ""));
+        let domain = domain.rsplit_once('.').map_or(domain, |(rest, _)| rest);
+
+        let mut words: Vec<String> = [application.as_str(), name.unwrap_or_default(), local, domain]
+            .into_iter()
+            .flat_map(|part| {
+                let whole = part.to_lowercase().replace(|c: char| !c.is_alphanumeric(), "");
+                part.split(|c: char| !c.is_alphanumeric())
+                    .map(str::to_lowercase)
+                    .chain([whole])
+                    .collect::<Vec<_>>()
+            })
+            .chain(more.into_iter().map(|word| word.to_lowercase()))
+            .filter(|word| word.chars().count() >= 3)
+            .collect();
+        // Longest first, so a word inside another one leaves nothing of it behind...
+        words.sort_by_key(|word| std::cmp::Reverse(word.chars().count()));
+        words.dedup();
+
+        Self(words)
+    }
+
+    /// How many characters of `password`, in lower case, are left without the words.
+    fn left_of(&self, password: &str) -> usize {
+        let left = self
+            .0
+            .iter()
+            .fold(password.to_owned(), |left, word| left.replace(word.as_str(), ""));
+
+        left.chars().count()
+    }
+}
+
+/// The shortest password: 15 characters (NIST SP 800-63B §3.1.1.2 for a password that may be the only factor).
+const MIN_LENGTH: usize = 15;
+
+/// Lower-case hex of `bytes`.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
 }
