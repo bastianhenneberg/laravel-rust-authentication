@@ -448,3 +448,44 @@ async fn with_the_switch_off_nobody_signs_in_here(app: Application) -> laravel::
 
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn a_planted_session_id_waits_for_nothing(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let session = laravel::config().session.cookie.clone();
+    let planted = app.get("/login").await.cookie(&session).unwrap_or_default();
+    assert!(!planted.is_empty(), "the login page starts a session");
+
+    let signed_in = app
+        .post("/login")
+        .cookie(&session, &planted)
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await;
+    signed_in.assert_no_content().assert_authenticated_as(&ada);
+    assert_ne!(signed_in.cookie(&session).as_deref(), Some(planted.as_str()));
+
+    app.get("/home")
+        .cookie(&session, &planted)
+        .await
+        .assert_redirect_to("/login");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn two_idle_hours_end_a_session(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let signed_in = log_in(&app, 1, "ada@example.com", PASSWORD).await;
+
+    app.travel(119.minutes());
+    let busy = app.get("/home").with_cookies_from(&signed_in).await;
+    busy.assert_ok();
+    app.travel(121.minutes());
+
+    app.get("/home")
+        .with_cookies_from(&busy)
+        .await
+        .assert_redirect_to("/login");
+
+    Ok(())
+}
