@@ -527,8 +527,7 @@ async fn a_stronger_hash_keeps_every_device_known(app: Application) -> laravel::
     log_in_on(&app, &device, 1, PASSWORD).await.assert_no_content();
     let rehashed = User::find(ada.id)
         .await?
-        .map(|user| user.password.as_str().to_owned())
-        .unwrap_or_default();
+        .map_or_default(|user| user.password.as_str().to_owned());
     assert!(rehashed.starts_with("$2y$05$"), "hashed anew: {rehashed}");
     log_in_on(&app, &device, 2, PASSWORD).await.assert_no_content();
 
