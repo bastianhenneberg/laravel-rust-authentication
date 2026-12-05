@@ -99,7 +99,11 @@ async fn owner_sees_only_own_log(app: Application) -> laravel::Result<()> {
     log_in(&app, "ada@example.com", PASSWORD).await;
     log_in(&app, "bob@example.com", "a wrong password").await;
 
-    let mine = app.get("/profile/security-log").acting_as(&ada).await;
+    let mine = app
+        .get("/profile/security-log")
+        .acting_as(&ada)
+        .header("accept", "application/json")
+        .await;
     mine.assert_ok();
     assert_eq!(listed(&mine), [(ada.id, "signed_in".to_owned())]);
 
@@ -126,7 +130,11 @@ async fn admin_sees_all_logs(app: Application) -> laravel::Result<()> {
     laravel::db::table("authentication_two_factor")
         .insert(laravel::db::values! { user_id: ada.id, confirmed_at: laravel::time::Timestamp::from(laravel::now()) })
         .await?;
-    let everyone = app.get("/admin/security-log").acting_as(&ada).await;
+    let everyone = app
+        .get("/admin/security-log")
+        .acting_as(&ada)
+        .header("accept", "application/json")
+        .await;
     everyone.assert_ok();
     assert_eq!(
         listed(&everyone),
@@ -135,6 +143,7 @@ async fn admin_sees_all_logs(app: Application) -> laravel::Result<()> {
     let bobs = app
         .get(format!("/admin/security-log?user={}", bob.id))
         .acting_as(&ada)
+        .header("accept", "application/json")
         .await;
     assert_eq!(listed(&bobs), [(bob.id, "sign_in_failed".to_owned())]);
 

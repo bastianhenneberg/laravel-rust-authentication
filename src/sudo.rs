@@ -129,6 +129,7 @@ pub async fn store<U: AuthenticationUser>(
         two_factor::challenge::flash_recovery_code(&session, &code)?;
     }
 
+    crate::toast::success("authentication.toasts.access_confirmed")?;
     Ok(Redirect::back().into_response())
 }
 

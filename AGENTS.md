@@ -21,12 +21,15 @@ feature with the pages, one switch, and the same layout, CI and README as the ot
 - Format: `cargo fmt --all`
 - Docs: `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --features laravel-rust/database-postgres
   --locked` (the package picks no database driver; an application does)
-- Package: `cargo package --locked --features laravel-rust/database-postgres` (builds the crate on its own, as
+- Package: `cargo package --locked --features ui,laravel-rust/database-postgres` (builds the crate on its own, as
   crates.io will)
 - Dependencies: `cargo deny check`; `scripts/deny-like-ci.sh` runs it as CI does (needs Docker).
 - CI's Rust: `scripts/rust-like-ci.sh` runs the Rust and Core alone jobs with the Rust CI pins
   (`.github/rust-version`), in Docker, with a PostgreSQL of its own; a newer clippy finds more than an older one. Run
   it on a clean checkout: `cargo package` refuses uncommitted changes.
+- Frontend (the `ui` pages): `npm ci`, then `npm run types:check`, `npm run check` and `npm test` (Vitest, both
+  languages). The props types in `resources/js/wayfinder` come from `wayfinder:generate`; after changing a page's Rust
+  type, write them anew with `AUTHENTICATION_BLESS=1 cargo test --all-features --test pages`.
 - Oldest framework: CI's `laravel-rust minimum` job lints and tests with the oldest laravel-rust `Cargo.toml` allows.
 
 ## Skills

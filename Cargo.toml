@@ -9,7 +9,17 @@ repository = "https://github.com/bastianhenneberg/laravel-rust-authentication"
 readme = "README.md"
 keywords = ["laravel", "authentication", "two-factor", "passkeys", "login"]
 categories = ["web-programming", "authentication"]
-include = ["/src/**", "/database/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE", "/CHANGELOG.md"]
+include = [
+    "/src/**",
+    "/database/**",
+    "/resources/js/pages/vendor/**",
+    "/resources/js/vendor/**",
+    "/build.rs",
+    "/Cargo.toml",
+    "/README.md",
+    "/LICENSE",
+    "/CHANGELOG.md",
+]
 
 # Without a database driver the framework's database crate doesn't build: an application picks one, docs.rs gets
 # Postgres.
@@ -56,10 +66,16 @@ getrandom = "0.4"
 # session signed in around the package is ended.
 tracing = "0.1"
 
+# The props of the pages as typed structs (MIT, ours, the companion of the framework's Inertia): `wayfinder:generate`
+# writes their TypeScript into the application, so a page reads exactly what its handler sends. Only with `ui`.
+laravel-rust-wayfinder = { version = "0.2.0", optional = true }
+# The TypeScript of the types the props use (MIT, the most used Rust-to-TypeScript crate); part of wayfinder's API.
+ts-rs = { version = "12", optional = true }
+
 [features]
 # The pages for signing in, the account's security and the settings, rendered with Inertia, and
 # `laravel authentication:ui`. Without it the same routes answer JSON.
-ui = ["laravel-rust/inertia"]
+ui = ["laravel-rust/inertia", "dep:laravel-rust-wayfinder", "dep:ts-rs"]
 
 [dev-dependencies]
 laravel-rust = { version = "0.2.0", default-features = false, features = ["database", "database-postgres"] }

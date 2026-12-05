@@ -16,7 +16,7 @@ use crate::device::hex_of;
 use crate::mail::describe;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
-use crate::{AuthenticationUser, remember, revoke};
+use crate::{AuthenticationUser, remember, revoke, toast};
 
 /// The message for ending this browser's own session here instead of signing out.
 pub const THIS_DEVICE: &str = "Sign out to end the session of this browser.";
@@ -25,6 +25,7 @@ const REMEMBERED: &str = "authentication_remembered_devices";
 
 /// The account's devices: `GET /devices`.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationDevices"))]
 pub struct Devices {
     sessions: Vec<SignedIn>,
     remembered: Vec<Remembered>,
@@ -32,23 +33,32 @@ pub struct Devices {
 
 /// A browser signed in now. Its key names it for ending it; it is no session ID.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationSignedInDevice"))]
 struct SignedIn {
     key: String,
     browser: String,
     ip: Option<String>,
+    #[cfg_attr(feature = "ui", ts(as = "String"))]
     last_active_at: Timestamp,
     this_browser: bool,
+    /// Where `DELETE` signs it out.
+    end: String,
 }
 
 /// A browser that stays signed in.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationRememberedDevice"))]
 struct Remembered {
     id: i64,
     browser: String,
     ip: Option<String>,
+    #[cfg_attr(feature = "ui", ts(as = "Option<String>"))]
     last_used_at: Option<Timestamp>,
+    #[cfg_attr(feature = "ui", ts(as = "String"))]
     expires_at: Timestamp,
     this_browser: bool,
+    /// Where `DELETE` ends it.
+    forget: String,
 }
 
 /// `GET /devices`, among the account's routes: the browsers signed in now, the latest first, and those that stay
@@ -62,23 +72,33 @@ pub async fn index<U: AuthenticationUser>(
     session: Session,
     request: Request,
 ) -> laravel::Result<Json<Devices>> {
+    Ok(Json(of::<U>(&*user, &session, &request).await?))
+}
+
+/// The devices of `user`, as `GET /devices` lists them, seen from the browser of `session` and `request`.
+pub(crate) async fn of<U: AuthenticationUser>(
+    user: &U,
+    session: &Session,
+    request: &Request,
+) -> laravel::Result<Devices> {
     let this_session = hex_of(&session.id());
     let sessions = sessions(user.auth_id())
         .await?
         .into_iter()
         .map(|(id, ip, user_agent, last_active_at)| {
             let key = hex_of(&id);
-            SignedIn {
+            Ok(SignedIn {
                 this_browser: key == this_session,
+                end: laravel::url::route(destroy::<U>, &key)?,
                 key,
                 browser: describe(user_agent.as_deref()),
                 ip,
                 last_active_at,
-            }
+            })
         })
-        .collect();
+        .collect::<laravel::Result<_>>()?;
 
-    let this_remembered = remember::selector_of(&request);
+    let this_remembered = remember::selector_of(request);
     let remembered = db::table(REMEMBERED)
         .filter(col("user_id").eq(user.auth_id()))
         .filter(col("expires_at").gt(Timestamp::from(laravel::now())))
@@ -94,17 +114,20 @@ pub async fn index<U: AuthenticationUser>(
         )>()
         .await?
         .into_iter()
-        .map(|(id, selector, user_agent, ip, last_used_at, expires_at)| Remembered {
-            id,
-            browser: describe(user_agent.as_deref()),
-            ip,
-            last_used_at,
-            expires_at,
-            this_browser: this_remembered.as_deref() == Some(selector.as_str()),
+        .map(|(id, selector, user_agent, ip, last_used_at, expires_at)| {
+            Ok(Remembered {
+                id,
+                browser: describe(user_agent.as_deref()),
+                ip,
+                last_used_at,
+                expires_at,
+                this_browser: this_remembered.as_deref() == Some(selector.as_str()),
+                forget: laravel::url::route(forget::<U>, id)?,
+            })
         })
-        .collect();
+        .collect::<laravel::Result<_>>()?;
 
-    Ok(Json(Devices { sessions, remembered }))
+    Ok(Devices { sessions, remembered })
 }
 
 /// The stored sessions of the account: ID, IP, browser and last activity.
@@ -153,7 +176,7 @@ pub async fn destroy<U: AuthenticationUser>(
         .filter(col("id").eq(id))
         .delete()
         .await?;
-    ended(user.auth_id(), &request).await
+    ended(user.auth_id(), &request, "authentication.toasts.device_ended").await
 }
 
 /// `DELETE /remembered-devices/{id}`: ends a browser that stays signed in, after sudo; a session it has now stays,
@@ -180,7 +203,7 @@ pub async fn forget<U: AuthenticationUser>(
         return Err(laravel::abort(StatusCode::NOT_FOUND));
     }
 
-    ended(user.auth_id(), &request).await
+    ended(user.auth_id(), &request, "authentication.toasts.device_forgotten").await
 }
 
 /// `DELETE /devices`: signs out every other browser of the account and ends every other one that stays signed in,
@@ -204,15 +227,16 @@ pub async fn destroy_others<U: AuthenticationUser>(
     }
     others.delete().await?;
 
-    ended(user.auth_id(), &request).await
+    ended(user.auth_id(), &request, "authentication.toasts.other_devices_ended").await
 }
 
-async fn ended(user_id: i64, request: &Request) -> laravel::Result<Response> {
+async fn ended(user_id: i64, request: &Request, toast: &'static str) -> laravel::Result<Response> {
     security_log::record(user_id, Kind::DevicesEnded, &Origin::of(request)).await?;
 
     if request.wants_json() {
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
 
+    toast::success(toast)?;
     Ok(Redirect::back().into_response())
 }

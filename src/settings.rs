@@ -1,0 +1,131 @@
+//! The installation's sign-in settings, for its super admin: `GET` and `PUT /authentication` among the routes the
+//! application mounts behind its own check of who that is.
+
+use laravel::prelude::*;
+use laravel::validation::ValidRequest;
+
+use crate::sudo::{self, Sudo};
+use crate::{AuthenticationUser, LinkLifetime, MagicLink, Methods, TwoFactor, toast};
+
+/// The settings as a form sends them: every one of them, each as [`Methods`] names it.
+#[derive(Debug)]
+#[laravel::input]
+#[validate(anyone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a setting of its own, as in `Methods`, not states of one thing"
+)]
+pub struct Settings {
+    registration: bool,
+    email_verification: bool,
+    password_reset: bool,
+    two_factor: TwoFactor,
+    managers_need_second_factor: bool,
+    magic_link: MagicLink,
+    #[validate(between(5, 15))]
+    magic_link_minutes: u8,
+    passkeys: bool,
+    new_device_mail: bool,
+}
+
+impl Settings {
+    fn methods(&self) -> Methods {
+        Methods::default()
+            .with_email_verification(self.email_verification)
+            .with_registration(self.registration)
+            .with_password_reset(self.password_reset)
+            .with_two_factor(self.two_factor)
+            .with_managers_need_second_factor(self.managers_need_second_factor)
+            .with_magic_link(self.magic_link)
+            // `between(5, 15)` lets only a lifetime through...
+            .with_magic_link_minutes(
+                LinkLifetime::minutes(self.magic_link_minutes).unwrap_or(LinkLifetime::RECOMMENDED),
+            )
+            .with_passkeys(self.passkeys)
+            .with_new_device_mail(self.new_device_mail)
+    }
+}
+
+/// `GET /authentication`: the settings, as [`Methods`] in JSON, or with the `ui` feature the page that changes them.
+///
+/// # Errors
+///
+/// Fails when the settings can't be read.
+pub async fn edit<U: AuthenticationUser>(
+    #[cfg_attr(
+        not(feature = "ui"),
+        expect(unused_variables, reason = "only the page needs the user")
+    )]
+    user: Authenticated<U>,
+    #[cfg_attr(
+        not(feature = "ui"),
+        expect(unused_variables, reason = "only the page needs the session")
+    )]
+    session: Session,
+    #[cfg_attr(
+        not(feature = "ui"),
+        expect(unused_variables, reason = "only a page answers differently")
+    )]
+    request: Request,
+) -> laravel::Result<Response> {
+    let methods = Methods::current().await?;
+
+    #[cfg(feature = "ui")]
+    if !request.wants_json() {
+        return Ok(page::Settings {
+            methods,
+            action: laravel::url::route(update::<U>, ())?,
+            confirmation: crate::security::Confirmation::of(&*user, &session).await?,
+        }
+        .render()
+        .into_response());
+    }
+    Ok(Json(methods).into_response())
+}
+
+/// `PUT /authentication`: saves the settings.
+///
+/// Opening something, such as no longer requiring a second factor, asks for sudo and goes into the saver's security
+/// log; making sign-in stricter doesn't. A JSON client gets `204`, a browser goes back.
+///
+/// # Errors
+///
+/// `423` for a change that opens something, without sudo; fails when the settings can't be stored.
+pub async fn update<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    session: Session,
+    settings: ValidRequest<Settings>,
+) -> laravel::Result<Response> {
+    let request = settings.request();
+    let methods = settings.methods();
+    match Sudo::current(&session, &*user) {
+        Some(sudo) => methods.save(&sudo, request).await?,
+        None if methods.loosens(&Methods::current().await?).is_empty() => methods.save_without_sudo().await?,
+        None => return sudo::required(request),
+    }
+
+    if request.wants_json() {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+
+    toast::success("authentication.toasts.settings_saved")?;
+    Ok(Redirect::back().into_response())
+}
+
+/// The settings page, with the `ui` feature.
+#[cfg(feature = "ui")]
+mod page {
+    use crate::Methods;
+    use crate::security::Confirmation;
+
+    /// The installation's sign-in settings.
+    #[derive(laravel_rust_wayfinder::Page)]
+    #[page("vendor/authentication/admin/Settings")]
+    pub(super) struct Settings {
+        pub(super) methods: Methods,
+        /// Where `PUT` saves them.
+        pub(super) action: String,
+        /// Opening something asks for it first.
+        pub(super) confirmation: Confirmation,
+    }
+}

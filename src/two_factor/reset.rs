@@ -51,6 +51,7 @@ pub async fn destroy<U: AuthenticationUser>(
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
 
+    crate::toast::success("authentication.toasts.two_factor_reset")?;
     Ok(Redirect::back().into_response())
 }
 

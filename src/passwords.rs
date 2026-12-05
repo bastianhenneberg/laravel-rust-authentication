@@ -19,7 +19,7 @@ use crate::mail::{PasswordChangedNotice, ResetPasswordLink};
 use crate::password_rules::{Context, normalized, refusal};
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
-use crate::{AuthenticationUser, EmailAddress, Methods, SecurityContact, device, throttle};
+use crate::{AuthenticationUser, EmailAddress, Methods, SecurityContact, device, throttle, toast};
 
 /// How long a reset link waits at least before a new one replaces it.
 const LINK_LASTS_AT_LEAST_MINUTES: i64 = 15;
@@ -116,7 +116,66 @@ pub async fn change<U: AuthenticationUser>(
         return Ok(StatusCode::NO_CONTENT.into_response().with_cookie(known));
     }
 
+    toast::success("authentication.toasts.password_changed")?;
     Ok(Redirect::back().with_cookie(known).into_response())
+}
+
+/// A page for guests that sends a form to `action` and links back to the login.
+#[cfg(feature = "ui")]
+#[derive(laravel_rust_wayfinder::Page)]
+#[page("vendor/authentication/ForgotPassword")]
+struct ForgotPasswordPage {
+    /// Where the form asks for the link.
+    action: String,
+    /// The login page.
+    login: String,
+}
+
+/// The page the link in the mail opens. It reads the token and the address from the fragment and sends both in the
+/// body.
+#[cfg(feature = "ui")]
+#[derive(laravel_rust_wayfinder::Page)]
+#[page("vendor/authentication/ResetPassword")]
+struct ResetPasswordPage {
+    /// Where the form sets the new password, with `PUT`.
+    action: String,
+    /// The page to ask for a new link.
+    forgot_password: String,
+}
+
+/// `GET /forgot-password`, with the `ui` feature: the page that mails a link to choose a new password.
+///
+/// # Errors
+///
+/// `404` while resetting is switched off.
+#[cfg(feature = "ui")]
+pub async fn create(links: Inject<crate::ui::Links>) -> laravel::Result<laravel::inertia::Page> {
+    switched_on().await?;
+
+    Ok(ForgotPasswordPage {
+        action: links.forgot_password()?,
+        login: links.login()?,
+    }
+    .render())
+}
+
+/// `GET /reset-password`, with the `ui` feature: the page the link in the mail opens, without the token, which stays
+/// in the fragment. It sends no `Referer` anywhere.
+///
+/// # Errors
+///
+/// `404` while resetting is switched off.
+#[cfg(feature = "ui")]
+pub async fn edit(links: Inject<crate::ui::Links>) -> laravel::Result<Response> {
+    switched_on().await?;
+
+    Ok(ResetPasswordPage {
+        action: links.reset_password()?,
+        forgot_password: links.forgot_password()?,
+    }
+    .render()
+    .into_response()
+    .with_header("referrer-policy", "no-referrer"))
 }
 
 /// `POST /forgot-password`: mails a link to choose a new password, if an account that may sign in has the address.
@@ -153,6 +212,7 @@ pub async fn store<U: AuthenticationUser>(
         return Ok(StatusCode::ACCEPTED.into_response());
     }
 
+    toast::success("authentication.toasts.reset_link_sent")?;
     Ok(Redirect::back().into_response())
 }
 
@@ -224,6 +284,7 @@ pub async fn update<U: AuthenticationUser>(
         return Ok(StatusCode::NO_CONTENT.into_response().with_cookie(known));
     }
 
+    toast::success("authentication.toasts.password_reset")?;
     Ok(Redirect::to(laravel::url::route(crate::sessions::store::<U>, ())?)
         .with_cookie(known)
         .into_response())

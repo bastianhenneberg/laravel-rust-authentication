@@ -36,6 +36,38 @@ pub struct Login {
     remember: bool,
 }
 
+/// The login page.
+#[cfg(feature = "ui")]
+#[derive(laravel_rust_wayfinder::Page)]
+#[page("vendor/authentication/Login")]
+struct LoginPage {
+    /// Where the form signs in.
+    action: String,
+    /// The page that mails a link to choose a new password, while resetting is on.
+    forgot_password: Option<String>,
+    /// The page to sign up on, while registration is open.
+    register: Option<String>,
+}
+
+/// `GET /login`, with the `ui` feature: the login page, where `Authenticate` sends guests once the application
+/// discovers the package's pages.
+///
+/// # Errors
+///
+/// Fails when the settings can't be read.
+#[cfg(feature = "ui")]
+#[laravel::auth::page(login)]
+pub async fn create(links: Inject<crate::ui::Links>) -> laravel::Result<laravel::inertia::Page> {
+    let methods = crate::Methods::current().await?;
+
+    Ok(LoginPage {
+        action: links.login()?,
+        forgot_password: methods.password_reset().then(|| links.forgot_password()).transpose()?,
+        register: methods.registration().then(|| links.register()).transpose()?,
+    }
+    .render())
+}
+
 /// `POST /login`: signs in with an address and a password.
 ///
 /// A browser goes on to the page it was sent to the login from, if it is one of the application's, or else home; a
@@ -75,7 +107,7 @@ pub async fn store<U: AuthenticationUser>(
             if request.wants_json() {
                 return Ok(Json(serde_json::json!({ "two_factor": true })).into_response());
             }
-            return Ok(Redirect::to(two_factor::challenge::page()).into_response());
+            return Ok(Redirect::to(two_factor::challenge::page()?).into_response());
         }
         Attempted::Throttled { seconds } => return throttle::refuse(request, "email", Throttled { seconds }),
     };
@@ -115,14 +147,14 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
         };
         return Ok(remembered(answer.with_cookie(logged_in.device), logged_in.remember));
     }
-    if let Some(code) = new_recovery_code {
-        two_factor::challenge::flash_recovery_code(session, &code)?;
-    }
-
     let to = session
         .pull::<String>(INTENDED)
         .and_then(|url| own_page(&origin, &url))
         .map_or_else(|| home.url(), Ok)?;
+    let to = match new_recovery_code {
+        Some(code) => two_factor::challenge::show_first(session, &code, to)?,
+        None => to,
+    };
 
     let answer = Redirect::to(to).with_cookie(logged_in.device).into_response();
     Ok(remembered(answer, logged_in.remember))

@@ -44,5 +44,5 @@ docker run --rm --network "$run" --user "$(id -u):$(id -g)" \
         step cargo clippy --all-targets --no-default-features --locked -- -D warnings
         step cargo test --no-default-features --locked
         RUSTDOCFLAGS="-D warnings" step cargo doc --no-deps --all-features --features laravel-rust/database-postgres --locked
-        step cargo package --locked --features laravel-rust/database-postgres
+        step cargo package --locked --features ui,laravel-rust/database-postgres
     '

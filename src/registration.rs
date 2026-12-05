@@ -25,7 +25,7 @@ use crate::mail::{AlreadyRegistered, ConfirmSignUp};
 use crate::password_rules::{self, Context, hex, normalized, refusal};
 use crate::passwords::on_app_url;
 use crate::security_log::{self, Kind, Origin};
-use crate::{AuthenticationUser, EmailAddress, Locale, Methods, SecurityContact, SignUp, throttle};
+use crate::{AuthenticationUser, EmailAddress, Locale, Methods, SecurityContact, SignUp, throttle, toast};
 
 /// The message for a confirmation that doesn't work: a wrong password, or a sign-up that is gone.
 pub const NOT_CONFIRMED: &str = "This sign-up can't be confirmed with this password.";
@@ -66,6 +66,64 @@ pub struct Confirmation {
     token: String,
     #[validate(required)]
     password: Password,
+}
+
+/// The page to sign up on.
+#[cfg(feature = "ui")]
+#[derive(laravel_rust_wayfinder::Page)]
+#[page("vendor/authentication/Register")]
+struct RegisterPage {
+    /// Where the form signs up.
+    action: String,
+    /// The login page.
+    login: String,
+}
+
+/// The page the link in the mail opens. It reads the token from the fragment and sends it in the body, with the
+/// password chosen at the sign-up.
+#[cfg(feature = "ui")]
+#[derive(laravel_rust_wayfinder::Page)]
+#[page("vendor/authentication/ConfirmRegistration")]
+struct ConfirmRegistrationPage {
+    /// Where the form confirms, with `PUT`.
+    action: String,
+    /// The page to sign up again on, for a link that doesn't work any more.
+    register: String,
+}
+
+/// `GET /register`, with the `ui` feature: the page to sign up on.
+///
+/// # Errors
+///
+/// `404` while registration is closed.
+#[cfg(feature = "ui")]
+pub async fn create(links: Inject<crate::ui::Links>) -> laravel::Result<laravel::inertia::Page> {
+    open().await?;
+
+    Ok(RegisterPage {
+        action: links.register()?,
+        login: links.login()?,
+    }
+    .render())
+}
+
+/// `GET /register/confirmation`, with the `ui` feature: the page the link in the mail opens, without the token, which
+/// stays in the fragment. It sends no `Referer` anywhere.
+///
+/// # Errors
+///
+/// `404` while registration is closed.
+#[cfg(feature = "ui")]
+pub async fn edit(links: Inject<crate::ui::Links>) -> laravel::Result<Response> {
+    open().await?;
+
+    Ok(ConfirmRegistrationPage {
+        action: links.confirm_registration()?,
+        register: links.register()?,
+    }
+    .render()
+    .into_response()
+    .with_header("referrer-policy", "no-referrer"))
 }
 
 /// `POST /register`: keeps the sign-up and mails a link to confirm it.
@@ -121,6 +179,7 @@ pub async fn store<U: AuthenticationUser>(
         return Ok(StatusCode::ACCEPTED.into_response());
     }
 
+    toast::success("authentication.toasts.sign_up_mailed")?;
     Ok(Redirect::back().into_response())
 }
 
@@ -186,6 +245,7 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
 
+    toast::success("authentication.toasts.registered")?;
     Ok(Redirect::to(laravel::url::route(crate::sessions::store::<U>, ())?).into_response())
 }
 

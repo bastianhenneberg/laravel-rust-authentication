@@ -60,9 +60,9 @@ jobs:
               run: cargo doc --no-deps --all-features --features laravel-rust/database-postgres --locked
               env:
                   RUSTDOCFLAGS: -D warnings
-            # Builds the packaged crate on its own, as crates.io will.
+            # Builds the packaged crate on its own, as crates.io will, with the pages it copies into an application.
             - name: Package
-              run: cargo package --locked --features laravel-rust/database-postgres
+              run: cargo package --locked --features ui,laravel-rust/database-postgres
 
     # The crate without its `ui` feature: the core alone, as an application without Inertia gets it.
     core:
@@ -180,6 +180,28 @@ jobs:
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
             - name: Check
               run: cargo check --all-targets --all-features --locked
+
+    # The pages the `ui` feature writes into an application: typed against the props `wayfinder:generate` writes
+    # from the Rust types (checked in, kept current by tests/pages.rs), linted and tested in both languages.
+    frontend:
+        name: Frontend
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: 24
+                  cache: npm
+            - name: Install dependencies
+              run: npm ci
+            - name: Audit
+              run: npm audit
+            - name: Typecheck
+              run: npm run types:check
+            - name: Lint and format
+              run: npm run check
+            - name: Test
+              run: npm test
 
     dependencies:
         name: Dependencies

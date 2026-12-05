@@ -61,7 +61,13 @@ async fn a_test_request_acting_as_a_user_passes(app: Application) -> laravel::Re
 
 #[laravel::test(app = common::create)]
 async fn a_guest_passes(app: Application) -> laravel::Result<()> {
+    #[cfg(not(feature = "ui"))]
     app.get("/login").await.assert_ok().assert_see("the login page");
+    #[cfg(feature = "ui")]
+    app.get("/login")
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/Login");
     app.get("/home").await.assert_redirect_to("/login");
 
     Ok(())

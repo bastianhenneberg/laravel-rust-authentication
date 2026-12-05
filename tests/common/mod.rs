@@ -99,6 +99,8 @@ impl User {
     }
 }
 
+/// The application's own login page, while the package brings none.
+#[cfg(not(feature = "ui"))]
 #[laravel::auth::page(login)]
 async fn login() -> &'static str {
     "the login page"
@@ -235,13 +237,26 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
             auth.session::<model::Users<User>>();
             // The pages are marked in the test binary, not in an `app` crate...
             auth.discover(env!("CARGO_CRATE_NAME"));
+            #[cfg(feature = "ui")]
+            auth.discover("laravel_rust_authentication");
         })
         .with_providers(move |providers| {
             providers.add(provider);
+            #[cfg(feature = "ui")]
+            providers.add(laravel_rust_wayfinder::WayfinderServiceProvider::new());
+        })
+        .with_middleware(|middleware, _| {
+            #[cfg(feature = "ui")]
+            middleware.web(|web| {
+                web.append(laravel::inertia::middleware(Pages));
+            });
+            #[cfg(not(feature = "ui"))]
+            let _ = middleware;
         })
         .with_routing(|routing, _| {
             routing.web(|route| {
                 laravel_rust_authentication::routes::<User>(route);
+                #[cfg(not(feature = "ui"))]
                 route.get("/login", login);
                 route.post("/around", around);
                 route.post("/marked", marked);
@@ -273,6 +288,10 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
                     .prefix("/admin")
                     .middleware(Authenticate)
                     .group(laravel_rust_authentication::admin_routes::<User>);
+                route
+                    .prefix("/super-admin")
+                    .middleware(Authenticate)
+                    .group(laravel_rust_authentication::settings_routes::<User>);
             });
         })
         .with_envs([
@@ -281,6 +300,21 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
             ("MAIL_MAILER", "log"),
             ("SESSION_DRIVER", "memory"),
         ])
+}
+
+/// The page around the package's pages: what an application's root view holds, without its scripts.
+#[cfg(feature = "ui")]
+struct Pages;
+
+#[cfg(feature = "ui")]
+impl laravel::inertia::Middleware for Pages {
+    fn root_view(&self, page: &laravel::inertia::RootPage<'_>) -> laravel::Result<laravel::view::Html> {
+        Ok(laravel::view::Html::raw(format!(
+            "<html><head>{}</head><body>{}</body></html>",
+            page.head(),
+            page.body()
+        )))
+    }
 }
 
 pub fn configure() -> ApplicationBuilder {

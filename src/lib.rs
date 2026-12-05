@@ -30,13 +30,19 @@ pub mod passwords;
 pub mod registration;
 mod remember;
 mod revoke;
+#[cfg(feature = "ui")]
+pub mod security;
 pub mod security_log;
 pub mod sessions;
+pub mod settings;
 mod startup;
 pub mod sudo;
 mod switch;
 mod throttle;
+mod toast;
 pub mod two_factor;
+#[cfg(feature = "ui")]
+mod ui;
 
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -59,6 +65,8 @@ pub use methods::{LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Meth
 pub use revoke::revoke_everything;
 pub use sudo::Sudo;
 pub use switch::pages;
+#[cfg(feature = "ui")]
+pub use ui::assert_ui_current;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -235,6 +243,8 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
         app.instance(self.two_factor_setup.clone());
         app.instance(self.contact.clone());
         app.instance(self.breach_check);
+        #[cfg(feature = "ui")]
+        app.instance(ui::Links::of::<U>());
         let longest = self.longest_session;
         app.middleware().web(move |web| {
             web.append(assurance::RequireAssurance::<U>::new(longest));
@@ -252,8 +262,11 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
     }
 }
 
-/// The account's own routes: `POST /confirm-password` (sudo for 15 minutes), `PUT /password` (a new password, after
-/// sudo) and `GET /security-log`, its entries in the security log.
+/// The account's own routes: sudo, its password, its security log, its devices and its second factor.
+///
+/// They are `POST /confirm-password` (sudo for 15 minutes), `PUT /password` (a new password, after sudo),
+/// `GET /security-log` (its entries in the security log), its devices and its second factor; with the `ui` feature
+/// also `GET /security`, the page with all of them.
 ///
 /// Mount them among the application's web routes, under the prefix of its account pages and behind `Authenticate`.
 ///
@@ -278,6 +291,8 @@ pub fn account_routes<U: AuthenticationUser>(route: &mut Router) {
     route.put("/two-factor", two_factor::update::<U>);
     route.delete("/two-factor", two_factor::destroy::<U>);
     route.post("/two-factor/recovery-codes", two_factor::regenerate::<U>);
+    #[cfg(feature = "ui")]
+    route.get("/security", security::show::<U>);
 }
 
 /// The administration's routes: `GET /security-log`, everyone's entries in the security log, and
@@ -300,12 +315,35 @@ pub fn admin_routes<U: AuthenticationUser>(route: &mut Router) {
     route.delete("/users/{user}/two-factor", two_factor::reset::destroy::<U>);
 }
 
+/// The installation's sign-in settings: `GET /authentication` and `PUT /authentication`, the [`Methods`] as JSON or,
+/// with the `ui` feature, a page.
+///
+/// The package doesn't know who may change them: mount them behind the application's own check of its super admins.
+/// Opening something asks for sudo either way.
+///
+/// ```ignore
+/// routing.web(|route| {
+///     route
+///         .prefix("/super-admin")
+///         .middleware((Authenticate, SuperAdmin))
+///         .group(laravel_rust_authentication::settings_routes::<User>);
+/// });
+/// ```
+pub fn settings_routes<U: AuthenticationUser>(route: &mut Router) {
+    route.get("/authentication", settings::edit::<U>);
+    route.put("/authentication", settings::update::<U>);
+}
+
 /// The routes for signing in and out and for a forgotten password, for users of type `U`.
 ///
-/// They are `POST /login`, `POST /two-factor-challenge`, `POST /logout`, `POST /forgot-password`, `PUT /reset-password`,
-/// `POST /register` and `PUT /register/confirmation`. Mount them among the application's web routes; with the
-/// [switch](pages) off, all but `POST /logout` answer `404`. After the right password of an account with a second
-/// factor, a browser goes to `GET /two-factor-challenge`: the application's page that asks for the code.
+/// They are `POST /login`, `POST` and `DELETE /two-factor-challenge`, `POST /logout`, `POST /forgot-password`,
+/// `PUT /reset-password`, `POST /register` and `PUT /register/confirmation`. Mount them among the application's web
+/// routes; with the [switch](pages) off, all but `POST /logout` answer `404`. After the right password of an account
+/// with a second factor, a browser goes to `GET /two-factor-challenge`: the application's page that asks for the code.
+///
+/// With the `ui` feature each of them gets its page: `GET /login`, `/two-factor-challenge`, `/forgot-password`,
+/// `/reset-password`, `/register` and `/register/confirmation`, and `GET /new-recovery-code`, which shows the code that
+/// replaced a recovery code used to sign in.
 ///
 /// ```ignore
 /// routing.web(|route| laravel_rust_authentication::routes::<User>(route));
@@ -320,6 +358,17 @@ pub fn routes<U: AuthenticationUser>(route: &mut Router) {
             route.post("/register", registration::store::<U>);
             route.put("/register/confirmation", registration::update::<U>);
             route.post("/two-factor-challenge", two_factor::challenge::store::<U>);
+            route.delete("/two-factor-challenge", two_factor::challenge::destroy::<U>);
+            #[cfg(feature = "ui")]
+            {
+                route.get("/login", sessions::create);
+                route.get("/forgot-password", passwords::create);
+                route.get("/reset-password", passwords::edit);
+                route.get("/register", registration::create);
+                route.get("/register/confirmation", registration::edit);
+                route.get("/two-factor-challenge", two_factor::challenge::create);
+                route.get("/new-recovery-code", two_factor::challenge::new_code);
+            }
         });
     route.post("/logout", sessions::destroy::<U>);
 }

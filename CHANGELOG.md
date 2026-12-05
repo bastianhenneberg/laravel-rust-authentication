@@ -8,6 +8,16 @@ All notable changes to this crate are documented here. The format follows
 
 ### Added
 
+- The `ui` feature: the pages for signing in (login, code step, new recovery code, forgotten password and reset,
+  registration and its confirmation), the account's security page and log, everyone's log and the sign-in settings,
+  rendered with Inertia, their props typed in Rust for `wayfinder:generate`; `laravel authentication:ui` writes them
+  into the application, `assert_ui_current` checks the copy. Wording and toasts in German and English. The reset and
+  confirmation pages read their token from the fragment and send it in the body.
+- `settings_routes` (`GET` and `PUT /authentication`), for the installation's super admin; opening a setting asks for
+  sudo.
+- `DELETE /two-factor-challenge` gives up a sign-in that waits for its code.
+- A browser gets a toast after each change, the new recovery codes on the page it goes back to, and the security log as
+  a page.
 - `AuthenticationServiceProvider`, which ends every session the package didn't sign in at its next request, and
   refuses to start on a cache store that keeps nothing or, outside a developer's machine and tests, lives in one
   process, or with sessions outside the database.

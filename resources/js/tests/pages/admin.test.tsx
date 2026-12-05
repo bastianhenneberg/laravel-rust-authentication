@@ -1,0 +1,104 @@
+import { router } from '@inertiajs/react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+
+import { type PageProps } from '@/wayfinder/pages';
+
+import SecurityLog from '../../pages/vendor/authentication/admin/SecurityLog';
+import Settings from '../../pages/vendor/authentication/admin/Settings';
+import { onPage, text, Ui } from '../ui';
+
+const put = vi.spyOn(router, 'put');
+
+const methods: PageProps<'vendor/authentication/admin/Settings'>['methods'] = {
+    registration: false,
+    email_verification: true,
+    password_reset: true,
+    two_factor: 'required',
+    managers_need_second_factor: true,
+    magic_link: 'off',
+    magic_link_minutes: 10,
+    passkeys: false,
+    new_device_mail: true,
+};
+
+describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
+    beforeEach(() => {
+        put.mockClear();
+    });
+
+    it('saves every setting, those without a switch here as they were', async () => {
+        onPage(locale, '/super-admin/authentication');
+        render(
+            <Settings
+                methods={methods}
+                action="/super-admin/authentication"
+                confirmation={{ action: '/profile/confirm-password', confirmed: true, needs_code: true }}
+            />,
+            { wrapper: Ui },
+        );
+
+        await userEvent.click(screen.getByLabelText(text(locale, 'authentication.settings.two_factor_optional')));
+        await userEvent.click(screen.getByLabelText(text(locale, 'authentication.settings.registration')));
+        await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.settings.save') }));
+
+        expect(put).toHaveBeenCalledWith(
+            '/super-admin/authentication',
+            { ...methods, two_factor: 'optional', registration: true },
+            expect.anything(),
+        );
+    });
+
+    it('says that opening a setting asks for the password, and shows why it was refused', () => {
+        onPage(locale, '/super-admin/authentication', { password: 'Confirm your password first.' });
+        render(
+            <Settings
+                methods={methods}
+                action="/super-admin/authentication"
+                confirmation={{ action: '/profile/confirm-password', confirmed: false, needs_code: false }}
+            />,
+            { wrapper: Ui },
+        );
+
+        expect(screen.getByText(text(locale, 'authentication.settings.opens'))).toBeTruthy();
+        expect(screen.getByText('Confirm your password first.')).toBeTruthy();
+        expect(screen.getByLabelText(text(locale, 'authentication.confirm.password'))).toBeTruthy();
+    });
+});
+
+describe.each(['de', 'en'])('everyone’s security log (%s)', (locale) => {
+    const entries = [
+        {
+            id: 1,
+            user_id: 7,
+            by_someone_else: false,
+            kind: 'sign_in_failed' as const,
+            browser: 'Chrome on Windows',
+            ip: null,
+            created_at: '2026-12-06T10:00:00Z',
+        },
+    ];
+    const pages = { current: 1, last: 1, total: 1, previous: null, next: null };
+
+    it('links each entry to the account’s own entries', () => {
+        onPage(locale, '/admin/security-log');
+        render(<SecurityLog entries={entries} pages={pages} account={null} />, { wrapper: Ui });
+
+        expect(screen.getByRole('heading', { level: 1, name: text(locale, 'authentication.log.title') })).toBeTruthy();
+        expect(screen.getByRole('link', { name: '7' }).getAttribute('href')).toBe('?user=7');
+    });
+
+    it('names the account it is filtered to', () => {
+        onPage(locale, '/admin/security-log?user=7');
+        render(<SecurityLog entries={entries} pages={pages} account="bob@example.com" />, { wrapper: Ui });
+
+        expect(
+            screen.getByRole('heading', {
+                level: 1,
+                name: text(locale, 'authentication.log.account', { account: 'bob@example.com' }),
+            }),
+        ).toBeTruthy();
+        expect(screen.queryByRole('columnheader', { name: text(locale, 'authentication.log.user') })).toBeNull();
+    });
+});

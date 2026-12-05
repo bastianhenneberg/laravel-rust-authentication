@@ -1,0 +1,667 @@
+//! The pages of the `ui` feature and `laravel authentication:ui`, which writes them into the application.
+#![cfg(feature = "ui")]
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use common::{PASSWORD, User};
+use laravel::db::{self, col, values};
+use laravel::model::update;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::{Methods, assert_ui_current};
+use serde_json::{Value, json};
+use totp_rs::Totp;
+
+/// The TypeScript the pages read their props from, as `wayfinder:generate` writes it into an application: checked in
+/// at `resources/js/wayfinder`, so the pages are type-checked here. `AUTHENTICATION_BLESS=1` writes it anew.
+#[laravel::test(app = common::create)]
+async fn the_types_of_the_pages_are_current(app: Application) -> laravel::Result<()> {
+    let command = if std::env::var_os("AUTHENTICATION_BLESS").is_some() {
+        "wayfinder:generate"
+    } else {
+        "wayfinder:generate --check"
+    };
+
+    app.command(command).await.assert_successful();
+
+    Ok(())
+}
+
+const BROWSER: &str = "text/html, application/xhtml+xml";
+
+/// The application with its feature flags in the database, so a test can change the settings.
+fn stored() -> Application {
+    common::configure().with_envs([("FEATURE_STORE", "database")]).create()
+}
+
+/// Stores `methods` as the installation's settings, the rest as they are by default.
+async fn set_methods(app: &Application, methods: Value) -> laravel::Result<()> {
+    app.scope(Methods::current).await?;
+    db::table("features")
+        .filter(col("name").eq("authentication_methods"))
+        .update(values! { value: methods.to_string() })
+        .await?;
+
+    Ok(())
+}
+
+async fn signed_in(app: &Application, email: &str) -> TestResponse {
+    let response = app
+        .post("/login")
+        .json(json!({ "email": email, "password": PASSWORD }))
+        .await;
+    response.assert_no_content();
+    response
+}
+
+async fn with_sudo(app: &Application, session: &TestResponse) -> TestResponse {
+    let confirmed = app
+        .post("/profile/confirm-password")
+        .with_cookies_from(session)
+        .json(json!({ "password": PASSWORD }))
+        .await;
+    confirmed.assert_no_content();
+    confirmed
+}
+
+fn code_now(otpauth_url: &str) -> String {
+    Totp::from_url(otpauth_url).map_or_default(|totp| {
+        totp.generate(u64::try_from(laravel::now().timestamp().as_second()).unwrap_or_default())
+            .to_string()
+    })
+}
+
+#[laravel::test(app = stored)]
+async fn the_pages_for_guests_show_what_the_settings_offer(app: Application) -> laravel::Result<()> {
+    app.get("/login")
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/Login")
+        .equals("action", "http://localhost/login")
+        .equals("forgot_password", "http://localhost/forgot-password")
+        .equals("register", Value::Null);
+    app.get("/forgot-password")
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/ForgotPassword")
+        .equals("action", "http://localhost/forgot-password")
+        .equals("login", "http://localhost/login");
+    app.get("/register").await.assert_not_found();
+    app.get("/register/confirmation").await.assert_not_found();
+
+    set_methods(&app, json!({ "registration": true, "password_reset": false })).await?;
+    app.get("/login")
+        .await
+        .assert_inertia()
+        .equals("forgot_password", Value::Null)
+        .equals("register", "http://localhost/register");
+    app.get("/forgot-password").await.assert_not_found();
+    app.get("/reset-password").await.assert_not_found();
+    app.get("/register")
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/Register")
+        .equals("action", "http://localhost/register");
+
+    laravel::feature::deactivate(laravel_rust_authentication::pages).await?;
+    app.get("/login").await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test(app = stored)]
+async fn the_pages_of_links_from_a_mail_send_no_referer(app: Application) -> laravel::Result<()> {
+    set_methods(&app, json!({ "registration": true })).await?;
+
+    let reset = app.get("/reset-password").await;
+    reset.assert_header("referrer-policy", "no-referrer");
+    reset
+        .assert_inertia()
+        .component("vendor/authentication/ResetPassword")
+        .equals("action", "http://localhost/reset-password")
+        .equals("forgot_password", "http://localhost/forgot-password");
+    let confirmation = app.get("/register/confirmation").await;
+    confirmation.assert_header("referrer-policy", "no-referrer");
+    confirmation
+        .assert_inertia()
+        .component("vendor/authentication/ConfirmRegistration")
+        .equals("action", "http://localhost/register/confirmation");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_guest_is_sent_to_the_login_page_of_the_package(app: Application) -> laravel::Result<()> {
+    app.get("/home").await.assert_redirect_to("/login");
+    app.get("/profile/security").await.assert_redirect_to("/login");
+
+    Ok(())
+}
+
+/// An account with two-factor sign-in on, and its recovery codes.
+async fn with_two_factor(app: &Application, email: &str) -> laravel::Result<Vec<String>> {
+    let session = with_sudo(app, &signed_in(app, email).await).await;
+    app.post("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_created();
+    let status = app
+        .get("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await;
+    let otpauth_url = status.json()["setup"]["otpauth_url"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let confirmed = app
+        .put("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({ "code": code_now(&otpauth_url) }))
+        .await;
+    confirmed.assert_ok();
+    app.travel(30.seconds());
+
+    Ok(confirmed.json()["recovery_codes"].as_array().map_or_default(|codes| {
+        codes
+            .iter()
+            .filter_map(|code| code.as_str().map(str::to_owned))
+            .collect()
+    }))
+}
+
+#[laravel::test(app = common::create)]
+async fn the_code_page_shows_only_while_a_sign_in_waits_and_gives_up_on_request(
+    app: Application,
+) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    with_two_factor(&app, "ada@example.com").await?;
+
+    app.get("/two-factor-challenge").await.assert_redirect_to("/login");
+    let waiting = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .header("accept", BROWSER)
+        .await;
+    waiting.assert_redirect_to("/two-factor-challenge");
+    app.get("/two-factor-challenge")
+        .with_cookies_from(&waiting)
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/TwoFactorChallenge")
+        .equals("action", "http://localhost/two-factor-challenge");
+
+    let given_up = app
+        .delete("/two-factor-challenge")
+        .with_cookies_from(&waiting)
+        .header("accept", BROWSER)
+        .await;
+    given_up.assert_redirect_to("/login");
+    app.get("/two-factor-challenge")
+        .with_cookies_from(&given_up)
+        .await
+        .assert_redirect_to("/login");
+    app.post("/two-factor-challenge")
+        .with_cookies_from(&given_up)
+        .json(json!({ "code": "123456" }))
+        .await
+        .assert_unprocessable();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_recovery_code_leads_to_its_replacement_before_anything_else(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let codes = with_two_factor(&app, "ada@example.com").await?;
+    let waiting = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .header("accept", BROWSER)
+        .await;
+
+    let signed = app
+        .post("/two-factor-challenge")
+        .with_cookies_from(&waiting)
+        .json(json!({ "code": codes[0] }))
+        .header("accept", BROWSER)
+        .await;
+    signed.assert_redirect_to("/new-recovery-code");
+    let shown = app.get("/new-recovery-code").with_cookies_from(&signed).await;
+    shown
+        .assert_inertia()
+        .component("vendor/authentication/NewRecoveryCode")
+        .satisfies("code", |code: String| code.len() == 20 && !codes.contains(&code))
+        .equals("next", "http://localhost/home");
+
+    app.get("/new-recovery-code")
+        .with_cookies_from(&shown)
+        .await
+        .assert_redirect_to("/home");
+
+    Ok(())
+}
+
+#[laravel::test(app = stored)]
+async fn the_security_page_shows_the_setup_only_after_sudo_and_new_codes_once(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+
+    app.get("/profile/security")
+        .with_cookies_from(&session)
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/Security")
+        .equals("password", "http://localhost/profile/password")
+        .equals("confirmation.confirmed", false)
+        .equals("confirmation.needs_code", false)
+        .equals("two_factor.status.state", "off")
+        .equals("two_factor.status.setup", Value::Null)
+        .equals("two_factor.required", false)
+        .equals("end_other_devices", "http://localhost/profile/devices")
+        .equals("security_log", "http://localhost/profile/security-log");
+
+    let sudo = with_sudo(&app, &session).await;
+    let started = app
+        .post("/profile/two-factor")
+        .with_cookies_from(&sudo)
+        .header("referer", "http://localhost/profile/security")
+        .json(json!({}))
+        .header("accept", BROWSER)
+        .follow_redirects()
+        .await;
+    let page = started.assert_inertia();
+    page.component("vendor/authentication/Security")
+        .equals("confirmation.confirmed", true)
+        .equals("two_factor.status.state", "pending")
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "authentication.toasts.two_factor_pending" }),
+        );
+    let otpauth_url = page
+        .prop("two_factor.status.setup.otpauth_url")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+
+    let on = app
+        .put("/profile/two-factor")
+        .with_cookies_from(&sudo)
+        .header("referer", "http://localhost/profile/security")
+        .json(json!({ "code": code_now(&otpauth_url) }))
+        .header("accept", BROWSER)
+        .follow_redirects()
+        .await;
+    on.assert_inertia()
+        .equals("two_factor.status.state", "on")
+        .equals("confirmation.needs_code", true)
+        .has_count("two_factor.new_recovery_codes", 8)
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "authentication.toasts.two_factor_on" }),
+        );
+    app.get("/profile/security")
+        .with_cookies_from(&on)
+        .await
+        .assert_inertia()
+        .equals("two_factor.new_recovery_codes", Value::Null);
+
+    Ok(())
+}
+
+#[laravel::test(app = stored)]
+async fn the_security_page_leaves_out_a_second_factor_nobody_can_set_up(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    set_methods(
+        &app,
+        json!({ "two_factor": "off", "managers_need_second_factor": false }),
+    )
+    .await?;
+    let session = signed_in(&app, "ada@example.com").await;
+
+    app.get("/profile/security")
+        .with_cookies_from(&session)
+        .await
+        .assert_inertia()
+        .equals("two_factor", Value::Null);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn changes_in_the_browser_go_back_with_a_toast(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let sudo = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+
+    app.delete("/profile/devices")
+        .with_cookies_from(&sudo)
+        .header("referer", "http://localhost/profile/security")
+        .header("accept", BROWSER)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/Security")
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "authentication.toasts.other_devices_ended" }),
+        );
+    app.post("/forgot-password")
+        .header("referer", "http://localhost/forgot-password")
+        .json(json!({ "email": "nobody@example.com" }))
+        .header("accept", BROWSER)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/ForgotPassword")
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "authentication.toasts.reset_link_sent" }),
+        );
+
+    Ok(())
+}
+
+#[laravel::test(app = stored)]
+async fn opening_a_setting_on_the_page_asks_for_sudo_first(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+    let opened = json!({
+        "registration": false,
+        "email_verification": true,
+        "password_reset": true,
+        "two_factor": "optional",
+        "managers_need_second_factor": false,
+        "magic_link": "off",
+        "magic_link_minutes": 10,
+        "passkeys": false,
+        "new_device_mail": true,
+    });
+
+    app.get("/super-admin/authentication")
+        .with_cookies_from(&session)
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/admin/Settings")
+        .equals("methods.managers_need_second_factor", true)
+        .equals("action", "http://localhost/super-admin/authentication")
+        .equals("confirmation.confirmed", false);
+    app.get("/super-admin/authentication")
+        .with_cookies_from(&session)
+        .header("accept", "application/json")
+        .await
+        .assert_ok()
+        .assert_json_path("two_factor", "optional");
+
+    app.put("/super-admin/authentication")
+        .with_cookies_from(&session)
+        .json(opened.clone())
+        .await
+        .assert_status(423);
+    let refused = app
+        .put("/super-admin/authentication")
+        .with_cookies_from(&session)
+        .header("referer", "http://localhost/super-admin/authentication")
+        .json(opened.clone())
+        .header("accept", BROWSER)
+        .follow_redirects()
+        .await;
+    refused
+        .assert_inertia()
+        .satisfies("errors.password", |message: String| !message.is_empty());
+    assert!(app.scope(Methods::current).await?.managers_need_second_factor());
+
+    let mut stricter = opened.clone();
+    stricter["managers_need_second_factor"] = json!(true);
+    stricter["magic_link_minutes"] = json!(5);
+    app.put("/super-admin/authentication")
+        .with_cookies_from(&session)
+        .json(stricter)
+        .await
+        .assert_no_content();
+    app.get("/super-admin/authentication")
+        .with_cookies_from(&session)
+        .header("accept", "application/json")
+        .await
+        .assert_json_path("magic_link_minutes", 5);
+
+    let sudo = with_sudo(&app, &session).await;
+    app.put("/super-admin/authentication")
+        .with_cookies_from(&sudo)
+        .header("referer", "http://localhost/super-admin/authentication")
+        .json(opened)
+        .header("accept", BROWSER)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .equals("methods.managers_need_second_factor", false)
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "authentication.toasts.settings_saved" }),
+        );
+    let loosened = SecurityEvent::query()
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .filter(SecurityEvent::kind.eq(Kind::SettingLoosened))
+        .count()
+        .await?;
+    assert_eq!(loosened, 1, "the managers no longer need a second factor");
+
+    app.put("/super-admin/authentication")
+        .json(json!({}))
+        .await
+        .assert_unauthorized();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_logs_are_pages_in_the_browser(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    app.post("/login")
+        .json(json!({ "email": "bob@example.com", "password": "a wrong password" }))
+        .await;
+    let session = signed_in(&app, "ada@example.com").await;
+
+    app.get("/profile/security-log")
+        .with_cookies_from(&session)
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/SecurityLog")
+        .has_count("entries", 1)
+        .equals("entries.0.kind", "signed_in")
+        .equals("entries.0.by_someone_else", false)
+        .equals("pages.total", 1);
+
+    update!(ada { is_admin: true }).await?;
+    db::table("authentication_two_factor")
+        .insert(values! { user_id: ada.id, confirmed_at: laravel::time::Timestamp::from(laravel::now()) })
+        .await?;
+    app.get(format!("/admin/security-log?user={}", bob.id))
+        .with_cookies_from(&session)
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/admin/SecurityLog")
+        .equals("account", "bob@example.com")
+        .has_count("entries", 1)
+        .equals("entries.0.kind", "sign_in_failed");
+
+    Ok(())
+}
+
+/// The shadcn/ui components the pages use, as an application that has them keeps them.
+const SHADCN: [&str; 10] = [
+    "alert",
+    "badge",
+    "button",
+    "checkbox",
+    "field",
+    "input",
+    "input-otp",
+    "label",
+    "radio-group",
+    "switch",
+];
+
+fn base_path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
+
+/// An application in a folder of its own, emptied at the start of each run.
+fn in_folder(name: &str) -> Application {
+    let _ = fs::remove_dir_all(base_path(name));
+    common::configure()
+        .with_envs([("APP_BASE_PATH", base_path(name).to_string_lossy().into_owned())])
+        .create()
+}
+
+fn shadcn_components(js: &Path, names: &[&str]) -> std::io::Result<()> {
+    fs::create_dir_all(js.join("components/ui"))?;
+    for name in names {
+        fs::write(js.join(format!("components/ui/{name}.tsx")), "export {};")?;
+    }
+
+    Ok(())
+}
+
+fn with_shadcn() -> Application {
+    in_folder("authentication-ui")
+}
+
+#[laravel::test(app = with_shadcn)]
+async fn the_command_writes_the_pages_and_replaces_an_older_copy(app: Application) -> laravel::Result<()> {
+    let js = base_path("authentication-ui").join("resources/js");
+    shadcn_components(&js, &SHADCN)?;
+    let left_over = js.join("vendor/authentication/old/Removed.tsx");
+    fs::create_dir_all(left_over.parent().expect("a folder"))?;
+    fs::write(
+        &left_over,
+        "// Generated by laravel-rust-authentication 0.0.1. Don't edit this file.\n",
+    )?;
+    fs::write(js.join("app.tsx"), "// the application's own")?;
+
+    app.command("authentication:ui").await.assert_successful();
+
+    assert!(!left_over.exists());
+    assert!(!js.join("vendor/authentication/old").exists());
+    assert_eq!(fs::read_to_string(js.join("app.tsx"))?, "// the application's own");
+    let login = fs::read_to_string(js.join("pages/vendor/authentication/Login.tsx"))?;
+    assert!(
+        login.starts_with("// Generated by laravel-rust-authentication "),
+        "{login}"
+    );
+    assert_ui_current(&js);
+
+    fs::write(js.join("vendor/authentication/i18n.ts"), "// changed by hand")?;
+    let outdated = std::panic::catch_unwind(|| assert_ui_current(&js)).expect_err("a changed file");
+    let message = outdated.downcast_ref::<String>().expect("a message");
+    assert!(message.contains("vendor/authentication/i18n.ts"), "{message}");
+    assert!(message.ends_with("Run `laravel authentication:ui`."), "{message}");
+
+    Ok(())
+}
+
+fn without_input_otp() -> Application {
+    in_folder("authentication-ui-without-input-otp")
+}
+
+#[laravel::test(app = without_input_otp)]
+async fn the_command_names_the_missing_shadcn_components_and_writes_nothing(app: Application) -> laravel::Result<()> {
+    let js = base_path("authentication-ui-without-input-otp").join("resources/js");
+    shadcn_components(
+        &js,
+        &["alert", "badge", "button", "checkbox", "field", "input", "label"],
+    )?;
+
+    app.command("authentication:ui")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("input-otp, radio-group, switch")
+        .assert_error_output_contains("`npx shadcn@latest add input-otp radio-group switch`");
+
+    assert!(!js.join("pages/vendor/authentication").exists());
+
+    Ok(())
+}
+
+fn with_own_files() -> Application {
+    in_folder("authentication-ui-own-files")
+}
+
+#[laravel::test(app = with_own_files)]
+async fn the_command_replaces_no_file_of_the_applications_own(app: Application) -> laravel::Result<()> {
+    let js = base_path("authentication-ui-own-files").join("resources/js");
+    shadcn_components(&js, &SHADCN)?;
+    let own_page = js.join("pages/vendor/authentication/Login.tsx");
+    fs::create_dir_all(own_page.parent().expect("a folder"))?;
+    fs::write(&own_page, "// my own login page")?;
+    let own_note = js.join("vendor/authentication/notes.md");
+    fs::create_dir_all(own_note.parent().expect("a folder"))?;
+    fs::write(&own_note, "mine")?;
+
+    app.command("authentication:ui")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("pages/vendor/authentication/Login.tsx")
+        .assert_error_output_contains("doesn't start with the line that says the command wrote it")
+        .assert_error_output_contains("Move or delete it, then run `laravel authentication:ui` again.");
+
+    assert_eq!(fs::read_to_string(&own_page)?, "// my own login page");
+    assert!(!js.join("vendor/authentication/i18n.ts").exists());
+
+    fs::remove_file(&own_page)?;
+    app.command("authentication:ui").await.assert_successful();
+    assert_eq!(fs::read_to_string(&own_note)?, "mine");
+
+    Ok(())
+}
+
+fn with_links() -> Application {
+    in_folder("authentication-ui-links")
+}
+
+#[cfg(unix)]
+#[laravel::test(app = with_links)]
+async fn the_command_writes_through_no_symbolic_link(app: Application) -> laravel::Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let base = base_path("authentication-ui-links");
+    let js = base.join("resources/js");
+    shadcn_components(&js, &SHADCN)?;
+    let elsewhere = base.join("elsewhere");
+    fs::create_dir_all(&elsewhere)?;
+    fs::create_dir_all(js.join("vendor"))?;
+    symlink(&elsewhere, js.join("vendor/authentication"))?;
+
+    app.command("authentication:ui")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("vendor/authentication (a symbolic link");
+
+    assert_eq!(fs::read_dir(&elsewhere)?.count(), 0);
+    assert!(!js.join("pages/vendor/authentication").exists());
+
+    fs::remove_file(js.join("vendor/authentication"))?;
+    let login = js.join("pages/vendor/authentication/Login.tsx");
+    fs::create_dir_all(login.parent().expect("a folder"))?;
+    let target = elsewhere.join("target.tsx");
+    fs::write(&target, "// elsewhere")?;
+    symlink(
+        &target,
+        js.join("pages/vendor/authentication/Login.tsx.authentication-tmp"),
+    )?;
+
+    app.command("authentication:ui")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("Login.tsx.authentication-tmp (a symbolic link");
+
+    assert_eq!(fs::read_to_string(&target)?, "// elsewhere");
+    assert!(!login.exists());
+
+    Ok(())
+}

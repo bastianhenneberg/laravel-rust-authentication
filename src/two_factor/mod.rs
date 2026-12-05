@@ -31,7 +31,7 @@ use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
 use crate::throttle::{self, Attempt, Throttled};
 use crate::{AuthenticationUser, Methods, TwoFactor};
-use crate::{device, remember, revoke};
+use crate::{device, remember, revoke, toast};
 
 /// The message for a code that doesn't work.
 pub const WRONG_CODE: &str = "The code is invalid.";
@@ -55,6 +55,7 @@ const TABLE: &str = "authentication_two_factor";
 
 /// Where an account's two-factor sign-in stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationTwoFactorState"))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum State {
@@ -68,6 +69,7 @@ pub enum State {
 
 /// What the account's two-factor sign-in looks like now: `GET /two-factor`.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationTwoFactorStatus"))]
 pub struct Status {
     state: State,
     /// Whether 100 wrong codes spent the app's secret: set it up again.
@@ -80,6 +82,7 @@ pub struct Status {
 /// What the authenticator app needs while setting up: a QR code, the link to open it in an app on this device, and
 /// the secret to type, in groups of four.
 #[derive(Serialize)]
+#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationTwoFactorSetup"))]
 pub struct Setup {
     svg: String,
     otpauth_url: String,
@@ -261,9 +264,14 @@ pub struct Code {
 ///
 /// Fails when the account's row can't be read or the secret decrypted.
 pub async fn show<U: AuthenticationUser>(user: Authenticated<U>, session: Session) -> laravel::Result<Json<Status>> {
+    Ok(Json(status(&*user, &session).await?))
+}
+
+/// Where the two-factor sign-in of `user` stands, as `GET /two-factor` shows it to `session`.
+pub(crate) async fn status<U: AuthenticationUser>(user: &U, session: &Session) -> laravel::Result<Status> {
     let record = record(user.auth_id()).await?;
-    let setup = match (&record.pending_secret, Sudo::current(&session, &*user)) {
-        (Some(secret), Some(_sudo)) => Some(setup(&*user, &crypt::decrypt_string(secret)?)?),
+    let setup = match (&record.pending_secret, Sudo::current(session, user)) {
+        (Some(secret), Some(_sudo)) => Some(setup(user, &crypt::decrypt_string(secret)?)?),
         _ => None,
     };
     let state = match (record.on, record.pending_secret.is_some()) {
@@ -272,12 +280,19 @@ pub async fn show<U: AuthenticationUser>(user: Authenticated<U>, session: Sessio
         (false, false) => State::Off,
     };
 
-    Ok(Json(Status {
+    Ok(Status {
         state,
         app_spent: record.app_spent,
         recovery_codes_left: codes::left(user.auth_id()).await?,
         setup,
-    }))
+    })
+}
+
+#[cfg(feature = "ui")]
+impl Status {
+    pub(crate) const fn state(&self) -> State {
+        self.state
+    }
 }
 
 fn setup<U: AuthenticationUser>(user: &U, secret: &str) -> laravel::Result<Setup> {
@@ -334,6 +349,7 @@ pub async fn store<U: AuthenticationUser>(
         return Ok(StatusCode::CREATED.into_response());
     }
 
+    toast::success("authentication.toasts.two_factor_pending")?;
     Ok(Redirect::back().into_response())
 }
 
@@ -414,7 +430,7 @@ pub async fn update<U: AuthenticationUser>(
     .await?;
     TwoFactorEnabled { user_id }.dispatch().await?;
 
-    Ok(Json(Confirmed { recovery_codes }).into_response())
+    hand_out(recovery_codes, &session, request, "authentication.toasts.two_factor_on")
 }
 
 /// `DELETE /two-factor`: switches two-factor sign-in off.
@@ -455,6 +471,7 @@ pub async fn destroy<U: AuthenticationUser>(
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
 
+    toast::success("authentication.toasts.two_factor_off")?;
     Ok(Redirect::back().into_response())
 }
 
@@ -495,7 +512,43 @@ pub async fn regenerate<U: AuthenticationUser>(
     .await?;
     RecoveryCodesRegenerated { user_id }.dispatch().await?;
 
-    Ok(Json(Confirmed { recovery_codes }).into_response())
+    hand_out(
+        recovery_codes,
+        &session,
+        &request,
+        "authentication.toasts.recovery_codes_new",
+    )
+}
+
+/// The answer with new recovery codes: a JSON client gets them in the body; a browser goes back, and its next page
+/// finds them with [`new_recovery_codes`], once.
+fn hand_out(
+    recovery_codes: RecoveryCodes,
+    session: &Session,
+    request: &Request,
+    toast: &'static str,
+) -> laravel::Result<Response> {
+    if request.wants_json() {
+        return Ok(Json(Confirmed { recovery_codes }).into_response());
+    }
+
+    session.flash(
+        NEW_RECOVERY_CODES,
+        crypt::encrypt_string(&serde_json::to_string(&recovery_codes)?)?,
+    );
+    toast::success(toast)?;
+    Ok(Redirect::back().into_response())
+}
+
+const NEW_RECOVERY_CODES: &str = "authentication.new_recovery_codes";
+
+/// The recovery codes the browser's last change handed out, for the page after it only: show them there, once.
+#[must_use]
+pub fn new_recovery_codes(session: &Session) -> Option<Vec<String>> {
+    session
+        .get::<String>(NEW_RECOVERY_CODES)
+        .and_then(|sealed| crypt::decrypt_string(&sealed).ok())
+        .and_then(|codes| serde_json::from_str(&codes).ok())
 }
 
 /// Takes the secret, a waiting one and every recovery code away.

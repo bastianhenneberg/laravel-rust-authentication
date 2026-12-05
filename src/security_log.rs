@@ -3,7 +3,6 @@
 
 use laravel::db::col;
 use laravel::model::{create, model};
-use laravel::pagination::Paginator;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -17,6 +16,7 @@ const PER_PAGE: u64 = 25;
 
 /// What happened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationEventKind"))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Kind {
@@ -154,14 +154,26 @@ pub async fn prune() -> laravel::Result<u64> {
 /// # Errors
 ///
 /// Fails when the log can't be read.
-pub async fn mine<U: AuthenticationUser>(user: Authenticated<U>) -> laravel::Result<Json<Paginator<SecurityEvent>>> {
+pub async fn mine<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    #[cfg_attr(
+        not(feature = "ui"),
+        expect(unused_variables, reason = "only a page answers differently")
+    )]
+    request: Request,
+) -> laravel::Result<Response> {
     let entries = SecurityEvent::query()
         .filter(SecurityEvent::user_id.eq(user.auth_id()))
         .order_by(SecurityEvent::id.desc())
         .paginate(PER_PAGE)
         .await?;
 
-    Ok(Json(entries))
+    #[cfg(feature = "ui")]
+    if !request.wants_json() {
+        return Ok(page::Mine::of(entries)?.render().into_response());
+    }
+
+    Ok(Json(entries).into_response())
 }
 
 /// Which account's entries to list.
@@ -181,7 +193,12 @@ pub struct Filter {
 pub async fn index<U: AuthenticationUser>(
     user: Authenticated<U>,
     filter: Query<Filter>,
-) -> laravel::Result<Json<Paginator<SecurityEvent>>> {
+    #[cfg_attr(
+        not(feature = "ui"),
+        expect(unused_variables, reason = "only a page answers differently")
+    )]
+    request: Request,
+) -> laravel::Result<Response> {
     if !user.manages_accounts().await? {
         return Err(laravel::abort(StatusCode::FORBIDDEN));
     }
@@ -189,8 +206,116 @@ pub async fn index<U: AuthenticationUser>(
     if let Some(user) = filter.user {
         entries = entries.filter(col("user_id").eq(user));
     }
+    let entries = entries.order_by(SecurityEvent::id.desc()).paginate(PER_PAGE).await?;
 
-    Ok(Json(
-        entries.order_by(SecurityEvent::id.desc()).paginate(PER_PAGE).await?,
-    ))
+    #[cfg(feature = "ui")]
+    if !request.wants_json() {
+        let account = match filter.user {
+            Some(id) => U::find_by_id(id).await?.map(|account| account.email().to_owned()),
+            None => None,
+        };
+        return Ok(page::Everyone::of(entries, account)?.render().into_response());
+    }
+
+    Ok(Json(entries).into_response())
+}
+
+/// The pages of the log, with the `ui` feature.
+#[cfg(feature = "ui")]
+mod page {
+    use laravel::pagination::Paginator;
+    use serde::Serialize;
+
+    use super::{Kind, SecurityEvent};
+    use crate::mail::describe;
+
+    /// One entry as a page lists it.
+    #[derive(Debug, Serialize, ts_rs::TS)]
+    #[ts(rename = "AuthenticationLoggedEvent")]
+    struct Entry {
+        id: i64,
+        user_id: i64,
+        /// Whether someone else did it, such as an administrator.
+        by_someone_else: bool,
+        kind: Kind,
+        browser: String,
+        ip: Option<String>,
+        created_at: String,
+    }
+
+    /// Where the list stands among its pages, with the links to the one before and after.
+    #[derive(Debug, Serialize, ts_rs::TS)]
+    #[ts(rename = "AuthenticationLogPages")]
+    struct Pages {
+        current: u64,
+        last: u64,
+        total: u64,
+        previous: Option<String>,
+        next: Option<String>,
+    }
+
+    fn listed(found: Paginator<SecurityEvent>) -> laravel::Result<(Pages, Vec<Entry>)> {
+        laravel::abort_if(found.current_page() > found.last_page().max(1), 404)?;
+        let found = found.with_query_string();
+        let pages = Pages {
+            current: found.current_page(),
+            last: found.last_page(),
+            total: found.total(),
+            previous: found.previous_page_url(),
+            next: found.next_page_url(),
+        };
+        let entries = found
+            .into_items()
+            .into_iter()
+            .map(|event| Entry {
+                id: event.id,
+                user_id: event.user_id,
+                by_someone_else: event.by_user_id.is_some_and(|by| by != event.user_id),
+                kind: event.kind,
+                browser: describe(event.user_agent.as_deref()),
+                ip: event.ip,
+                created_at: event.created_at.to_string(),
+            })
+            .collect();
+
+        Ok((pages, entries))
+    }
+
+    /// The account's own log.
+    #[derive(laravel_rust_wayfinder::Page)]
+    #[page("vendor/authentication/SecurityLog")]
+    pub(super) struct Mine {
+        entries: Vec<Entry>,
+        pages: Pages,
+    }
+
+    impl Mine {
+        pub(super) fn of(found: Paginator<SecurityEvent>) -> laravel::Result<Self> {
+            let (pages, entries) = listed(found)?;
+
+            Ok(Self { entries, pages })
+        }
+    }
+
+    /// Everyone's log, or one account's.
+    #[derive(laravel_rust_wayfinder::Page)]
+    #[page("vendor/authentication/admin/SecurityLog")]
+    pub(super) struct Everyone {
+        entries: Vec<Entry>,
+        pages: Pages,
+        /// The address of the account the list is filtered to.
+        account: Option<String>,
+    }
+
+    impl Everyone {
+        pub(super) fn of(found: Paginator<SecurityEvent>, account: Option<String>) -> laravel::Result<Self> {
+            let (pages, entries) = listed(found)?;
+
+            Ok(Self {
+                entries,
+                pages,
+                account,
+            })
+        }
+    }
 }

@@ -9,7 +9,8 @@ use crate::security_log::{self, Kind, Origin};
 use crate::{AuthenticationUser, Sudo};
 
 /// Whether accounts use a second factor: an authenticator app's codes or a passkey.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationTwoFactor"))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum TwoFactor {
@@ -23,7 +24,8 @@ pub enum TwoFactor {
 }
 
 /// Who may sign in with a link sent by mail instead of their password.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationMagicLink"))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum MagicLink {
@@ -103,6 +105,7 @@ impl From<LinkLifetime> for u8 {
 /// that opens something: see [`current`](Self::current). The `with_` functions give changed settings and keep
 /// registration and email verification together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationMethods"))]
 #[non_exhaustive]
 #[expect(
     clippy::struct_excessive_bools,
@@ -122,7 +125,8 @@ pub struct Methods {
     managers_need_second_factor: bool,
     /// Who may sign in with a link sent by mail.
     magic_link: MagicLink,
-    /// How long such a link works.
+    /// How long such a link works, in minutes.
+    #[cfg_attr(feature = "ui", ts(as = "u8"))]
     magic_link_minutes: LinkLifetime,
     /// Whether accounts may sign in with passkeys.
     passkeys: bool,

@@ -23,7 +23,8 @@ pub const EXPIRED: &str = "Sign in again.";
 
 const NEW_RECOVERY_CODE: &str = "authentication.new_recovery_code";
 
-/// Where the browser goes to type its code.
+/// Where the browser goes to type its code, without the `ui` feature.
+#[cfg(not(feature = "ui"))]
 const PAGE: &str = "/two-factor-challenge";
 
 const KEY: &str = "authentication.challenge";
@@ -88,10 +89,110 @@ pub(crate) fn flash_recovery_code(session: &Session, code: &str) -> laravel::Res
     Ok(())
 }
 
+/// Where a browser that just signed in with a recovery code goes, on its way to `to`: its next page shows the code
+/// that replaced the one used. With the `ui` feature that is the package's page, which then leads on to `to`.
+pub(crate) fn show_first(session: &Session, code: &str, to: String) -> laravel::Result<String> {
+    flash_recovery_code(session, code)?;
+    #[cfg(feature = "ui")]
+    {
+        session.put(AFTER_NEW_CODE, to);
+        laravel::url::route(new_code, ())
+    }
+    #[cfg(not(feature = "ui"))]
+    Ok(to)
+}
+
+/// Where the page with the new recovery code leads on to.
+#[cfg(feature = "ui")]
+const AFTER_NEW_CODE: &str = "authentication.after_new_code";
+
+/// The page right after signing in with a recovery code.
+#[cfg(feature = "ui")]
+#[derive(laravel_rust_wayfinder::Page)]
+#[page("vendor/authentication/NewRecoveryCode")]
+struct NewRecoveryCodePage {
+    /// The code that replaced the one used, shown this once.
+    code: String,
+    /// Where the browser was on its way to.
+    next: String,
+}
+
+/// `GET /new-recovery-code`, with the `ui` feature: shows the recovery code that replaced the one this browser just
+/// signed in with, once, before it goes on; without one, the browser goes home.
+///
+/// # Errors
+///
+/// Fails when the home page has no route.
+#[cfg(feature = "ui")]
+pub async fn new_code(session: Session, home: Inject<Home>) -> laravel::Result<Response> {
+    let next = session.pull::<String>(AFTER_NEW_CODE).map_or_else(|| home.url(), Ok)?;
+    let Some(code) = new_recovery_code(&session) else {
+        return Ok(Redirect::to(next).into_response());
+    };
+
+    Ok(NewRecoveryCodePage { code, next }.render().into_response())
+}
+
 /// Where a browser goes after the right password of an account with a second factor: the application's page that
 /// asks for the code and posts it to `POST /two-factor-challenge`.
-pub(crate) fn page() -> String {
-    laravel::url::to(PAGE)
+#[cfg(not(feature = "ui"))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the same signature as with the `ui` feature, where it can fail"
+)]
+pub(crate) fn page() -> laravel::Result<String> {
+    Ok(laravel::url::to(PAGE))
+}
+
+/// Where a browser goes after the right password of an account with a second factor: the package's page that asks
+/// for the code.
+#[cfg(feature = "ui")]
+pub(crate) fn page() -> laravel::Result<String> {
+    laravel::url::route(create, ())
+}
+
+/// The page that asks for the code.
+#[cfg(feature = "ui")]
+#[derive(laravel_rust_wayfinder::Page)]
+#[page("vendor/authentication/TwoFactorChallenge")]
+struct ChallengePage {
+    /// Where the form sends the code, and where `DELETE` gives up.
+    action: String,
+}
+
+/// `GET /two-factor-challenge`, with the `ui` feature: the page that asks for the code, while a sign-in waits for one;
+/// otherwise the browser goes to the login.
+///
+/// # Errors
+///
+/// Fails when the routes aren't mounted.
+#[cfg(feature = "ui")]
+pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> laravel::Result<Response> {
+    if session.get::<Waiting>(KEY).is_none() {
+        return Ok(Redirect::to(links.login()?).into_response());
+    }
+
+    Ok(ChallengePage {
+        action: links.challenge()?,
+    }
+    .render()
+    .into_response())
+}
+
+/// `DELETE /two-factor-challenge`: gives up the sign-in that waits for its code. A browser goes to the login, a JSON
+/// client gets `204`.
+///
+/// # Errors
+///
+/// Fails when the login has no route.
+pub async fn destroy<U: AuthenticationUser>(session: Session, request: Request) -> laravel::Result<Response> {
+    session.forget(KEY);
+
+    if request.wants_json() {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+
+    Ok(Redirect::to(laravel::url::route(sessions::store::<U>, ())?).into_response())
 }
 
 /// `POST /two-factor-challenge`: signs in the account whose password was right in this session, with a code from its

@@ -1,0 +1,90 @@
+import { router } from '@inertiajs/react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+
+import ConfirmRegistration from '../../pages/vendor/authentication/ConfirmRegistration';
+import ResetPassword from '../../pages/vendor/authentication/ResetPassword';
+import { onPage, text, Ui } from '../ui';
+
+const put = vi.spyOn(router, 'put');
+
+function opened(fragment: string) {
+    window.history.replaceState(null, '', `/reset-password${fragment}`);
+}
+
+describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
+    beforeEach(() => {
+        put.mockClear();
+        onPage(locale, '/reset-password');
+    });
+
+    it('sends the token and the address of the reset link in the body, and takes them out of the address bar', async () => {
+        opened('#token=abc123&email=ada%40example.com');
+        render(<ResetPassword action="/reset-password" forgot_password="/forgot-password" />, { wrapper: Ui });
+
+        expect(
+            await screen.findByText(text(locale, 'authentication.reset.for', { email: 'ada@example.com' })),
+        ).toBeTruthy();
+        expect(window.location.hash).toBe('');
+        expect(window.location.pathname).toBe('/reset-password');
+
+        await userEvent.type(
+            screen.getByLabelText(text(locale, 'authentication.reset.password')),
+            'a new long password',
+        );
+        await userEvent.type(
+            screen.getByLabelText(text(locale, 'authentication.reset.confirmation')),
+            'a new long password',
+        );
+        await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.reset.submit') }));
+
+        expect(put).toHaveBeenCalledWith(
+            '/reset-password',
+            {
+                token: 'abc123',
+                email: 'ada@example.com',
+                password: 'a new long password',
+                password_confirmation: 'a new long password',
+            },
+            expect.anything(),
+        );
+        expect(put.mock.calls[0][0]).not.toContain('abc123');
+    });
+
+    it('asks for a new link when the reset link lacks its token', async () => {
+        opened('#email=ada%40example.com');
+        render(<ResetPassword action="/reset-password" forgot_password="/forgot-password" />, { wrapper: Ui });
+
+        expect(await screen.findByText(text(locale, 'authentication.reset.missing'))).toBeTruthy();
+        expect(
+            screen.getByRole('link', { name: text(locale, 'authentication.reset.again') }).getAttribute('href'),
+        ).toBe('/forgot-password');
+        expect(screen.queryByRole('button', { name: text(locale, 'authentication.reset.submit') })).toBeNull();
+    });
+
+    it('sends the token of the confirmation link in the body, with the password', async () => {
+        opened('#token=xyz789');
+        render(<ConfirmRegistration action="/register/confirmation" register="/register" />, { wrapper: Ui });
+
+        const password = await screen.findByLabelText(text(locale, 'authentication.confirm_registration.password'));
+        expect(window.location.hash).toBe('');
+        await userEvent.type(password, 'the chosen password');
+        await userEvent.click(
+            screen.getByRole('button', { name: text(locale, 'authentication.confirm_registration.submit') }),
+        );
+
+        expect(put).toHaveBeenCalledWith(
+            '/register/confirmation',
+            { token: 'xyz789', password: 'the chosen password' },
+            expect.anything(),
+        );
+    });
+
+    it('asks to sign up again when the confirmation link lacks its token', async () => {
+        opened('');
+        render(<ConfirmRegistration action="/register/confirmation" register="/register" />, { wrapper: Ui });
+
+        expect(await screen.findByText(text(locale, 'authentication.confirm_registration.missing'))).toBeTruthy();
+    });
+});

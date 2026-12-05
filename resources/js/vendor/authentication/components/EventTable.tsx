@@ -1,0 +1,87 @@
+import {
+    type AuthenticationEventKind,
+    type AuthenticationLoggedEvent,
+    type AuthenticationLogPages,
+} from '@/wayfinder/pages';
+
+import { type MessageKey, useTranslation } from '../i18n';
+import { type AuthenticationTableColumn, useDataTable } from '../ui';
+
+const KINDS: Record<AuthenticationEventKind, MessageKey> = {
+    signed_in: 'authentication.kinds.signed_in',
+    sign_in_failed: 'authentication.kinds.sign_in_failed',
+    locked_out: 'authentication.kinds.locked_out',
+    signed_out: 'authentication.kinds.signed_out',
+    sessions_ended: 'authentication.kinds.sessions_ended',
+    revoked: 'authentication.kinds.revoked',
+    breach_check_failed: 'authentication.kinds.breach_check_failed',
+    known_password: 'authentication.kinds.known_password',
+    sign_in_refused: 'authentication.kinds.sign_in_refused',
+    device_forgotten: 'authentication.kinds.device_forgotten',
+    password_reset: 'authentication.kinds.password_reset',
+    password_changed: 'authentication.kinds.password_changed',
+    registered: 'authentication.kinds.registered',
+    two_factor_enabled: 'authentication.kinds.two_factor_enabled',
+    two_factor_disabled: 'authentication.kinds.two_factor_disabled',
+    two_factor_reset: 'authentication.kinds.two_factor_reset',
+    recovery_codes_regenerated: 'authentication.kinds.recovery_codes_regenerated',
+    recovery_code_used: 'authentication.kinds.recovery_code_used',
+    second_factor_failed: 'authentication.kinds.second_factor_failed',
+    second_factor_spent: 'authentication.kinds.second_factor_spent',
+    remembered: 'authentication.kinds.remembered',
+    remember_cookie_stolen: 'authentication.kinds.remember_cookie_stolen',
+    devices_ended: 'authentication.kinds.devices_ended',
+    setting_loosened: 'authentication.kinds.setting_loosened',
+};
+
+// The entries of the security log, newest first, 25 to a page, in the application's table.
+export function EventTable({
+    entries,
+    pages,
+    everyone = false,
+}: {
+    entries: AuthenticationLoggedEvent[];
+    pages: AuthenticationLogPages;
+    everyone?: boolean;
+}) {
+    const { t, when } = useTranslation();
+    const DataTable = useDataTable();
+    const columns: AuthenticationTableColumn<AuthenticationLoggedEvent>[] = [
+        { id: 'created_at', header: t('authentication.log.when'), cell: (entry) => when(entry.created_at) },
+        {
+            id: 'kind',
+            header: t('authentication.log.what'),
+            cell: (entry) =>
+                [t(KINDS[entry.kind]), entry.by_someone_else ? t('authentication.log.by_someone_else') : null]
+                    .filter(Boolean)
+                    .join(' '),
+        },
+        ...(everyone
+            ? [
+                  {
+                      id: 'user_id',
+                      header: t('authentication.log.user'),
+                      cell: (entry: AuthenticationLoggedEvent) => (
+                          <a href={`?user=${entry.user_id}`} className="underline underline-offset-4">
+                              {entry.user_id}
+                          </a>
+                      ),
+                  },
+              ]
+            : []),
+        { id: 'browser', header: t('authentication.log.browser'), cell: (entry) => entry.browser, showFrom: 'md' },
+        { id: 'ip', header: t('authentication.log.ip'), cell: (entry) => entry.ip ?? '', showFrom: 'lg' },
+    ];
+
+    return (
+        <DataTable
+            id="authentication-log"
+            label={t('authentication.log.title')}
+            columns={columns}
+            rows={entries}
+            rowKey={(entry) => entry.id}
+            empty={t('authentication.log.empty')}
+            pages={pages}
+        />
+    );
+}
