@@ -43,7 +43,9 @@ Anmelde-Links per Mail. [English](README.md)
   ebenso schnell: Das Konto wird erst nach der Antwort gesucht und die Mail dann eingereiht;
   `PUT /reset-password` setzt damit das neue Passwort. Der Link trägt Token und Adresse im Fragment
   (`/reset-password#token=…&email=…`), das kein Browser an einen Server schickt, also sieht sie kein Log; gebaut wird
-  er aus `APP_URL`, nie aus dem Host der Anfrage. Er gilt einmal, 60 Minuten lang. Ein Zurücksetzen beendet jede
+  er aus `APP_URL`, nie aus dem Host der Anfrage. Er gilt einmal, 60 Minuten lang; ein neuer ersetzt ihn frühestens 15
+  Minuten nach dem Versand, so kann wer Links für eine fremde Adresse anfordert den des Besitzers nicht sofort
+  verderben. Ein Zurücksetzen beendet jede
   Sitzung, macht jedes andere Gerät neu, hebt die Sperre für neue Geräte auf und schreibt dem Besitzer; es meldet
   niemanden an, umgeht also nie einen zweiten Faktor. Mit dem Ereignis `PasswordChanged` beendet die Anwendung, was
   das alte Passwort öffnete, etwa API-Tokens.
@@ -52,14 +54,18 @@ Anmelde-Links per Mail. [English](README.md)
   einfachem ASCII, aber weniger mit Umlauten oder anderen Schriften, die zwei bis vier Byte je Zeichen brauchen: Eine
   lange Passphrase voller Umlaute stößt früher an als an die 64 Zeichen von NIST. Das Framework hasht nur mit bcrypt;
   ein Hash ohne diese Grenze, etwa Argon2id, höbe sie auf. Jedes Passwort, das das
-  Paket setzt, wird in Unicode-NFC gespeichert und erst wie getippt, dann in NFC verglichen, so meldet ein Umlaut von
-  jeder Tastatur an; ein früher ohne Normalisierung gesetzter Hash passt wie getippt weiter.
+  Paket setzt, wird in Unicode-NFKC gespeichert und erst wie getippt, dann in NFKC verglichen, so meldet ein Umlaut
+  oder ein Buchstabe in voller Breite von jeder Tastatur an; ein früher ohne Normalisierung gesetzter Hash passt wie
+  getippt weiter.
 - **Kein Passwort, das Angreifer zuerst probieren.** Ein neues Passwort wird auf jedem Weg abgelehnt, wenn es zu den
   häufigsten gehört (10 898 mit 15 Zeichen oder mehr, eingebettet), wenn es vor allem aus dem Namen der Anwendung,
   der Person oder ihrer Adresse besteht (`AuthenticationUser::name`, `context_words`) oder wenn es in einem Datenleck
-  vorkam. Die Meldung nennt den Grund und schlägt einen Satz aus mehreren Wörtern vor. Ein richtiges Passwort, das
-  Angreifer kennen (häufig oder aus einem Leck), meldet beim Anmelden niemanden an: Der Besitzer bekommt per Mail einen
-  Link für ein neues, so kann sich wer es sonst kennt weder anmelden noch das Konto übernehmen. Anmelden und sofort
+  vorkam. Beide Listen sehen es auch ohne Leer- und Satzzeichen, so rutschen `password password` oder `p.e.p.p.e.r`
+  nicht durch. Die Meldung nennt den Grund und schlägt einen Satz aus mehreren Wörtern vor. Ein richtiges Passwort, das
+  Angreifer kennen (häufig oder aus einem Leck), meldet beim Anmelden niemanden an und bekommt dieselbe Antwort wie ein
+  falsches, bestätigt also niemandem, der geleakte Paare durchprobiert, etwas; es kostet auch einen Versuch wie eines.
+  Der Besitzer bekommt eine Mail, die den Grund nennt, mit einem Link für ein neues, so kann sich wer es sonst kennt
+  weder anmelden noch das Konto übernehmen. Anmelden und sofort
   ein neues Passwort verlangen ließe jeden herein, der es getippt hat, ob Besitzer oder nicht, und ihn das neue
   wählen; erst das Postfach unterscheidet den Besitzer. Ist das Zurücksetzen abgeschaltet, gibt es diesen Weg nicht,
   dann meldet das Passwort an, und das Protokoll hält es fest.

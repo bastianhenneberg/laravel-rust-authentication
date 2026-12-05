@@ -11,7 +11,7 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel_rust_authentication::password_rules::{BREACHED, COMMON, CONTEXT};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
-use laravel_rust_authentication::sessions::KNOWN_PASSWORD;
+use laravel_rust_authentication::sessions::FAILED;
 use laravel_rust_authentication::{ConfirmSignUp, KnownPasswordLink, Methods, ResetPasswordLink};
 use serde_json::{Value, json};
 
@@ -90,13 +90,13 @@ async fn an_umlaut_typed_either_way_signs_in(app: Application) -> laravel::Resul
         .first()
         .await?
         .map_or_default(|ada| ada.password.as_str().to_owned());
-    assert!(laravel::hash::check(COMPOSED, &stored).await, "set in NFC");
+    assert!(laravel::hash::check(COMPOSED, &stored).await, "set in NFKC");
 
     Ok(())
 }
 
 #[laravel::test(app = common::create)]
-async fn a_new_password_of_the_owner_is_set_in_nfc_too(app: Application) -> laravel::Result<()> {
+async fn a_new_password_of_the_owner_is_set_in_nfkc_too(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
 
     change_to(&app, DECOMPOSED).await.assert_no_content();
@@ -374,8 +374,9 @@ async fn a_breached_password_must_be_changed_after_sign_in(app: Application) -> 
 
     log_in(&app, PASSWORD)
         .await
-        .assert_invalid_messages(&[("password", KNOWN_PASSWORD)])
+        .assert_invalid_messages(&[("email", FAILED)])
         .assert_guest();
+    mailed::mailed::<KnownPasswordLink>(&mail, 1).await;
 
     mail.assert_queued_where::<KnownPasswordLink>(|queued| {
         queued.has_to("ada@example.com")
@@ -421,8 +422,9 @@ async fn a_common_password_signs_nobody_in_without_the_service(app: Application)
 
     log_in(&app, "1qaz2wsx3edc4rfv")
         .await
-        .assert_invalid_messages(&[("password", KNOWN_PASSWORD)])
+        .assert_invalid_messages(&[("email", FAILED)])
         .assert_guest();
+    mailed::mailed::<KnownPasswordLink>(&mail, 1).await;
     mail.assert_queued_times::<KnownPasswordLink>(1);
     mail.assert_queued_where::<KnownPasswordLink>(|queued| {
         queued.subject() == "Dein Passwort ist bekannt geworden"
@@ -469,6 +471,135 @@ async fn the_service_down_at_sign_in_signs_in_and_logs(app: Application) -> lara
         .count()
         .await?;
     assert_eq!(logged, 1);
+
+    Ok(())
+}
+
+const LEAKED: &str = "1qaz2wsx3edc4rfv";
+
+async fn leaked_ada() -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada {
+        password: laravel::hash::make(LEAKED).await?
+    })
+    .await?;
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_leaked_password_gets_the_answer_of_a_wrong_one(app: Application) -> laravel::Result<()> {
+    leaked_ada().await?;
+    let mail = mail::fake();
+
+    let wrong = app
+        .post("/login")
+        .with_ip([203, 0, 113, 1])
+        .json(json!({ "email": "ada@example.com", "password": "1qaz2wsx3edc4rfX" }))
+        .await;
+    let right = app
+        .post("/login")
+        .with_ip([203, 0, 113, 2])
+        .json(json!({ "email": "ada@example.com", "password": LEAKED }))
+        .await;
+
+    assert_eq!(right.status(), wrong.status());
+    assert_eq!(right.text(), wrong.text());
+    right.assert_guest();
+    mailed::mailed::<KnownPasswordLink>(&mail, 1).await;
+    mail.assert_queued_times::<KnownPasswordLink>(1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_leaked_password_costs_a_try_like_a_wrong_one(app: Application) -> laravel::Result<()> {
+    leaked_ada().await?;
+    let _mail = mail::fake();
+
+    for _ in 0..5 {
+        log_in(&app, LEAKED).await.assert_unprocessable();
+    }
+
+    log_in(&app, LEAKED).await.assert_status(429);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_stranger_cant_spoil_the_owners_link(app: Application) -> laravel::Result<()> {
+    leaked_ada().await?;
+    let mail = mail::fake();
+    log_in(&app, LEAKED).await;
+    mailed::mailed::<KnownPasswordLink>(&mail, 1).await;
+    let text = mail
+        .queued::<KnownPasswordLink>()
+        .last()
+        .and_then(|queued| queued.text().map(str::to_owned))
+        .unwrap_or_default();
+    let token = text
+        .split("#token=")
+        .nth(1)
+        .unwrap_or_default()
+        .split('&')
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+
+    // A stranger asks for links every minute; none replaces Ada's for 15 minutes...
+    for minute in 1..=14 {
+        app.travel(1.minutes());
+        app.post("/forgot-password")
+            .with_ip([203, 0, 113, minute])
+            .json(json!({ "email": "ada@example.com" }))
+            .await
+            .assert_status(202);
+    }
+    laravel::task::sleep(200.milliseconds()).await;
+    mail.assert_queued_times::<ResetPasswordLink>(0);
+
+    let chosen = "Ada writes a sentence of her own now";
+    app.put("/reset-password")
+        .json(
+            json!({ "token": token, "email": "ada@example.com", "password": chosen, "password_confirmation": chosen }),
+        )
+        .await
+        .assert_no_content();
+
+    // ...after them, a link asked for replaces the waiting one again...
+    app.travel(15.minutes());
+    app.post("/forgot-password")
+        .json(json!({ "email": "ada@example.com" }))
+        .await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
+    mail.assert_queued_times::<ResetPasswordLink>(1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn disguised_common_and_context_passwords_are_refused(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    for (disguised, message) in [
+        (
+            "\u{ff30}\u{ff41}\u{ff53}\u{ff53}\u{ff57}\u{ff4f}\u{ff52}\u{ff44}\u{ff50}\u{ff41}\u{ff53}\u{ff53}\u{ff57}\u{ff4f}\u{ff52}\u{ff44}",
+            COMMON,
+        ),
+        ("password password", COMMON),
+        (
+            "\u{ff41}\u{ff44}\u{ff41}\u{ff45}\u{ff58}\u{ff41}\u{ff4d}\u{ff50}\u{ff4c}\u{ff45}\u{ff50}\u{ff45}\u{ff50}\u{ff50}\u{ff45}\u{ff52}",
+            CONTEXT,
+        ),
+        ("p.e.p.p.e.r.m.i.n.t.1", CONTEXT),
+    ] {
+        change_to(&app, disguised)
+            .await
+            .assert_invalid_messages(&[("password", message)]);
+    }
+
+    // A sentence with spaces keeps them as characters...
+    change_to(&app, "my cat is happy").await.assert_no_content();
 
     Ok(())
 }

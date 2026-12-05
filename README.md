@@ -39,21 +39,24 @@ magic links besides. [Deutsch](README.de.md)
   account is looked up and the mail queued after the answer went out; `PUT
   /reset-password` sets the new password with it. The link carries its token and the address in the fragment
   (`/reset-password#token=…&email=…`), which no browser sends to a server, so no log sees them; it is built from
-  `APP_URL`, never from the request's host. It works once, for 60 minutes. A reset ends every session, makes every
+  `APP_URL`, never from the request's host. It works once, for 60 minutes; a new one replaces it at the earliest 15
+  minutes after it went out, so whoever asks for links for someone else's address can't spoil theirs right away. A reset ends every session, makes every
   other device new, lifts the lock on new devices and mails the owner; it signs nobody in, so it never skips a second
   factor. The event `PasswordChanged` lets the application end what the old password let in, such as API tokens.
 - **Passwords as NIST asks.** At least 15 characters whatever the second factor's setting, no composition rules,
   at most 72 bytes (bcrypt's limit, refused rather than cut). That is 72 letters of plain ASCII, but fewer with
   umlauts or other scripts, which take two to four bytes each: a long passphrase full of them can hit it before NIST's
   64 characters. The framework hashes with bcrypt only; a hash without that limit, such as Argon2id, would lift it. Every password the package sets is stored in Unicode
-  NFC and compared as typed, then in NFC, so an umlaut signs in from any keyboard; a hash set without normalisation
-  before still matches as typed.
+  NFKC and compared as typed, then in NFKC, so an umlaut or a letter in full width signs in from any keyboard; a hash
+  set without normalisation before still matches as typed.
 - **No password attackers try first.** A new password, on every path that sets one, is refused when it is one of
   the most common (10,898 of 15 characters or more, embedded), when it is mostly the name of the application, the
-  person or their address (`AuthenticationUser::name`, `context_words`), or when it appeared in a data breach. The
+  person or their address (`AuthenticationUser::name`, `context_words`), or when it appeared in a data breach. Both
+  lists also see it without spaces and punctuation, so `password password` or `p.e.p.p.e.r` don't slip through. The
   message says which, and suggests a sentence of several words. A right password at sign-in that attackers know
-  (common, or from a breach) signs nobody in: the owner gets a link by mail to choose a new one, so whoever else
-  knows it can neither sign in nor take the account over. Signing in and asking for a new password right away would
+  (common, or from a breach) signs nobody in and gets the same answer as a wrong one, so it confirms nothing to whoever
+  tries leaked pairs; it also costs a try like one. The owner gets a mail that says why, with a link to choose a new
+  one, so whoever else knows it can neither sign in nor take the account over. Signing in and asking for a new password right away would
   let in whoever typed it, the owner or not, and let them choose the new one; the mailbox tells the owner apart. With
   password reset switched off there is no such way, so the password signs in, and the log records it.
 - **Registration that proves the address first.** While registration is open, `POST /register` keeps a sign-up in a

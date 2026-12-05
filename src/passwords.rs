@@ -11,6 +11,7 @@ use laravel::db;
 use laravel::hash::Password;
 use laravel::mail::{self, Mailable};
 use laravel::prelude::*;
+use laravel::rate_limit::{self, Limit};
 use laravel::validation::{InvalidInput, ValidRequest, invalid};
 
 use crate::events::PasswordChanged;
@@ -19,6 +20,9 @@ use crate::password_rules::{Context, normalized, refusal};
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
 use crate::{AuthenticationUser, EmailAddress, Methods, SecurityContact, device, throttle};
+
+/// How long a reset link waits at least before a new one replaces it.
+const LINK_LASTS_AT_LEAST_MINUTES: i64 = 15;
 
 /// The message for a link that doesn't work: wrong, used, replaced, older than 60 minutes, or for another address.
 pub const INVALID_LINK: &str = "This link to choose a new password doesn't work any more. Ask for a new one.";
@@ -255,8 +259,10 @@ fn context_of<U: AuthenticationUser>(user: &U) -> Context {
     Context::of(Some(user.name()), user.email(), user.context_words())
 }
 
-/// Mails the account of `email`, if it may sign in, the link to choose a new password in the mail `mail` makes; at most
-/// one link a minute per account.
+/// Mails the account of `email`, if it may sign in, the link to choose a new password in the mail `mail` makes.
+///
+/// A new link replaces a waiting one only 15 minutes after it went out: whoever asks for links for someone else's
+/// address can't spoil theirs before they had time to use it. The framework replaces a link with every new one.
 pub(crate) async fn send_link<U, M>(
     passwords: &Passwords<U>,
     email: &str,
@@ -267,6 +273,13 @@ where
     M: Mailable + 'static,
 {
     let page = laravel::url::route(update::<U>, ())?;
+    let one_per_window = Limit::per(1, LINK_LASTS_AT_LEAST_MINUTES.minutes());
+    if rate_limit::attempt(&format!("authentication:reset-link:{email}"), one_per_window)
+        .await?
+        .is_err()
+    {
+        return Ok(());
+    }
 
     passwords
         .send_reset_link_with(email, async |user, token| {

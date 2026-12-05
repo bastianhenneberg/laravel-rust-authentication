@@ -245,9 +245,11 @@ impl Mailable for KnownPasswordLink {
             Locale::German => (
                 "Dein Passwort ist bekannt geworden",
                 format!(
-                    "Gerade hat sich jemand mit deinem Passwort angemeldet. Es gehört zu den häufigsten oder kam in \
-                     einem Datenleck vor, darum probieren Angreifer es zuerst. Es meldet dich erst wieder an, wenn du \
-                     mit diesem Link ein neues gewählt hast, 60 Minuten lang und einmal:\n\n{}\n\n\
+                    "Gerade hat jemand dein richtiges Passwort eingegeben. Es gehört zu den häufigsten oder kam in \
+                     einem Datenleck vor, darum probieren Angreifer es zuerst. Wir haben die Anmeldung angehalten; die \
+                     Seite sagt dazu nur, die Angaben stimmten nicht, damit ein Fremder nichts erfährt. Es meldet dich \
+                     erst wieder an, wenn du mit diesem Link ein neues gewählt hast, 60 Minuten lang und einmal:\n\n{}\n\n\
+                     Hast du mehrere solcher Mails, nimm den Link aus der neuesten.\n\n\
                      Warst du es nicht, wähle trotzdem ein neues: Dann kennt jemand anderes dein Passwort.\n\n{}",
                     self.url,
                     self.contact.line(self.locale)
@@ -256,9 +258,11 @@ impl Mailable for KnownPasswordLink {
             Locale::English => (
                 "Your password became known",
                 format!(
-                    "Someone just signed in with your password. It is among the most common ones or appeared in a data \
-                     breach, so attackers try it first. It signs you in again only once you chose a new one with this \
-                     link, within 60 minutes and once:\n\n{}\n\n\
+                    "Someone just typed your right password. It is among the most common ones or appeared in a data \
+                     breach, so attackers try it first. We stopped the sign-in; the page only said the details didn't \
+                     match, so a stranger learns nothing. It signs you in again only once you chose a new one with \
+                     this link, within 60 minutes and once:\n\n{}\n\n\
+                     If you have several of these mails, use the link from the newest.\n\n\
                      If it wasn't you, choose a new one all the same: then someone else knows your password.\n\n{}",
                     self.url,
                     self.contact.line(self.locale)

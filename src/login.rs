@@ -151,12 +151,8 @@ pub async fn attempt<U: AuthenticationUser>(
         .await?;
         return Ok(Attempted::Failed);
     }
-    if let Some(device) = &device {
-        device::succeeded(device).await?;
-    }
-
-    attempt.succeeded().await?;
-    lockout::succeeded(user.auth_id()).await?;
+    // Asked before anything counts as a success: a known password costs a try like a wrong one, so nothing tells it
+    // apart...
     let known = password_rules::known_to_attackers(password, user.auth_id(), &origin).await?;
     if known {
         security_log::record(user.auth_id(), Kind::KnownPassword, &origin).await?;
@@ -164,6 +160,11 @@ pub async fn attempt<U: AuthenticationUser>(
             return Ok(Attempted::KnownToAttackers(KnownPassword { user }));
         }
     }
+    if let Some(device) = &device {
+        device::succeeded(device).await?;
+    }
+    attempt.succeeded().await?;
+    lockout::succeeded(user.auth_id()).await?;
     let user = rehashed(auth, email, password, user).await?;
 
     Ok(Attempted::Verified(Verified {

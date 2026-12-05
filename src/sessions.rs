@@ -15,9 +15,6 @@ use crate::{AuthenticationUser, EmailAddress, Home, SecurityContact, passwords};
 /// The message for every failed sign-in, whatever the reason.
 pub const FAILED: &str = "These credentials do not match our records.";
 
-/// The message for a right password that attackers know; nobody is signed in, the owner gets a link by mail.
-pub const KNOWN_PASSWORD: &str = "This password is known to attackers from a data breach or a list of common ones. To sign in, choose a new one with the link we just sent to your address.";
-
 /// The message after too many tries, with the seconds to wait for `:seconds`.
 pub const THROTTLED: &str = "Too many login attempts. Please try again in :seconds seconds.";
 
@@ -39,8 +36,9 @@ pub struct Login {
 ///
 /// A browser goes on to the page it was sent to the login from, if it is one of the application's, or else home; a
 /// JSON client gets `204`. A failed try puts [`FAILED`] on `email`, too many tries [`THROTTLED`] (a JSON client gets
-/// `429` with `Retry-After`). A right password that attackers know signs nobody in: it puts [`KNOWN_PASSWORD`] on
-/// `password` and mails the owner a link to choose a new one.
+/// `429` with `Retry-After`). A right password that attackers know signs nobody in and gets the same answer as a wrong
+/// one, so it confirms nothing to whoever tries leaked pairs; only the owner learns why, by a mail with a link to choose
+/// a new one, sent after the answer.
 ///
 /// # Errors
 ///
@@ -58,11 +56,15 @@ pub async fn store<U: AuthenticationUser>(
         Attempted::Verified(verified) => verified,
         Attempted::Failed => invalid!(email => FAILED),
         Attempted::KnownToAttackers(known) => {
-            passwords::send_link(&passwords, known.user().email(), |user: &U, url| {
-                KnownPasswordLink::new(user.mail_locale(), url, (*contact).clone())
-            })
-            .await?;
-            invalid!(password => KNOWN_PASSWORD);
+            let email = known.user().email().to_owned();
+            let contact = (*contact).clone();
+            laravel::task::background(async move {
+                passwords::send_link(&passwords, &email, |user: &U, url| {
+                    KnownPasswordLink::new(user.mail_locale(), url, contact.clone())
+                })
+                .await
+            })?;
+            invalid!(email => FAILED);
         }
         Attempted::Throttled { seconds } => return throttle::refuse(request, "email", Throttled { seconds }),
     };
