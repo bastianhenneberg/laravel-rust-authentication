@@ -10,7 +10,7 @@ use crate::login::{self, Attempted};
 use crate::mail::KnownPasswordLink;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::{self, Throttled};
-use crate::{AuthenticationUser, EmailAddress, Home, SecurityContact, passwords};
+use crate::{AuthenticationUser, EmailAddress, Home, SecurityContact, passwords, two_factor};
 
 /// The message for every failed sign-in, whatever the reason.
 pub const FAILED: &str = "These credentials do not match our records.";
@@ -66,14 +66,43 @@ pub async fn store<U: AuthenticationUser>(
             })?;
             invalid!(email => FAILED);
         }
+        Attempted::SecondFactor(needed) => {
+            needed.ask(&session)?;
+            if request.wants_json() {
+                return Ok(Json(serde_json::json!({ "two_factor": true })).into_response());
+            }
+            return Ok(Redirect::to(two_factor::challenge::page()).into_response());
+        }
         Attempted::Throttled { seconds } => return throttle::refuse(request, "email", Throttled { seconds }),
     };
+
+    signed_in(verified, &auth, &session, &home, request, None).await
+}
+
+/// Signs `verified` in: a JSON client gets `204`, a browser goes on to the page it was sent to the login from, if it
+/// is one of the application's, or else home. Both get the cookie of a known device. A recovery code that replaced
+/// the one used comes to a JSON client in the answer and to a browser in the session, for the next page.
+pub(crate) async fn signed_in<U: AuthenticationUser>(
+    verified: login::Verified<U>,
+    auth: &Auth<U>,
+    session: &Session,
+    home: &Home,
+    request: &Request,
+    new_recovery_code: Option<String>,
+) -> laravel::Result<Response> {
     let wants_json = request.wants_json();
     let origin = request.origin();
 
-    let logged_in = verified.login(&auth, &session).await?;
+    let logged_in = verified.login(auth, session).await?;
     if wants_json {
-        return Ok(StatusCode::NO_CONTENT.into_response().with_cookie(logged_in.device));
+        let answer = match new_recovery_code {
+            Some(code) => Json(serde_json::json!({ "recovery_code": code })).into_response(),
+            None => StatusCode::NO_CONTENT.into_response(),
+        };
+        return Ok(answer.with_cookie(logged_in.device));
+    }
+    if let Some(code) = new_recovery_code {
+        two_factor::challenge::flash_recovery_code(session, code);
     }
 
     let to = session

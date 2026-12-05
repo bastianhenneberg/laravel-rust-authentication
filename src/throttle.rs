@@ -107,7 +107,7 @@ pub(crate) fn refuse(request: &Request, field: &'static str, throttled: Throttle
     Err(InvalidInput::new().with(field, message).into())
 }
 
-async fn take(key: &str, limit: Limit) -> laravel::Result<Option<Throttled>> {
+pub(crate) async fn take(key: &str, limit: Limit) -> laravel::Result<Option<Throttled>> {
     Ok(rate_limit::attempt(key, limit).await?.err().map(|throttled| Throttled {
         seconds: whole_seconds(throttled.retry_after()),
     }))

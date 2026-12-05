@@ -44,3 +44,10 @@ All notable changes to this crate are documented here. The format follows
 - A known device that types ten wrong passwords in a row is forgotten and counts as new.
 - Each sign-up waits with its own link, at most three per address, and an address gets at most five mails an hour.
 - `POST /forgot-password` looks up the account and queues the mail after the answer.
+- Two-factor sign-in with an authenticator app (`account_routes`: `GET`, `POST`, `PUT` and `DELETE /two-factor`,
+  `POST /two-factor/recovery-codes`; `routes`: `POST /two-factor-challenge`, `Attempted::SecondFactor`): an encrypted
+  160-bit secret, a QR code in SVG, each time step once, wrong codes counted per account and in a row per kind, with a
+  warning from five and the kind spent at 100. Recovery codes in Crockford's base32, stored as bcrypt hashes, each
+  replaced by a new one shown once when used. Sudo asks an account with a second factor for a code. The mail
+  `TwoFactorNotice`, the events `TwoFactorEnabled`, `TwoFactorDisabled`, `RecoveryCodesRegenerated`,
+  `RecoveryCodeUsed`, `SecondFactorFailed` and `SecondFactorSpent`.

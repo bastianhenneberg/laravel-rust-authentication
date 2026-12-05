@@ -71,11 +71,30 @@ magic links besides. [Deutsch](README.de.md)
   transaction: it ends every session, makes every device new (a lock stays) and drops a waiting reset link. A new
   password drops that link too; a password only hashed anew at sign-in changes nothing.
 - **Sudo and a new password.** Among `account_routes`, `POST /confirm-password` asks for the password again before a
-  change to what protects the account; it lasts 15 minutes, gives the session a new ID, and counts a wrong password
-  toward the lock. `Sudo` is bound to the account it was confirmed for. `PUT /password` sets a new password after it,
-  signs out every other session and keeps this browser signed in and known (`423` without sudo, as in Laravel).
-  The 15 minutes are the price of not asking for the current password in every form: whoever takes over the session
-  within them can change the password without knowing it. They count from the confirmation and don't grow with use.
+  change to what protects the account, and for an account with a second factor a code too; it lasts 15 minutes, gives
+  the session a new ID, and counts a wrong password toward the lock. `Sudo` is bound to the account it was confirmed
+  for. `PUT /password` sets a new password after it, signs out every other session and keeps this browser signed in and
+  known (`423` without sudo, as in Laravel). The 15 minutes are the price of not asking for the current password in
+  every form: whoever takes over the session within them can change the password without knowing it. They count from the
+  confirmation and don't grow with use.
+- **Two-factor sign-in with an authenticator app.** Among `account_routes`, `POST /two-factor` starts a setup after
+  sudo: a secret of 160 random bits, kept encrypted with `APP_KEY`, shown by `GET /two-factor` as a QR code in SVG, an
+  `otpauth://` link and in groups of four, until a code confirms it with `PUT /two-factor`. That switches it on, ends
+  every other session and answers with eight recovery codes, in plain text only there. After the right password, `POST
+  /login` signs nobody in: a JSON client gets `{ "two_factor": true }`, a browser goes to `GET /two-factor-challenge`,
+  and `POST /two-factor-challenge` signs in with a code within five minutes. A code counts for its 30-second step and
+  the ones before and after, and each step only once, also when two requests race (RFC 6238). Wrong codes count per
+  account, 5 a minute and 20 an hour; in a row, from five the owner gets a mail (at most one an hour), and at 100 the
+  app's secret takes no code any more or the recovery codes are deleted (NIST SP 800-63B §3.2.2), each counted apart.
+  Only a code of the same kind that works starts its count anew; a new password doesn't.
+- **Recovery codes** as `XXXXXX-XXXXXX-XXXXXX` in Crockford's base32: case, spaces and dashes don't matter, and `O`
+  reads as `0`, `I` and `L` as `1`. The first four characters find the code, the other fourteen are kept as a bcrypt
+  hash, and an unknown code costs a hash all the same. A recovery code works once; a new one takes its place, shown
+  once: in the answer to a JSON client, and to a browser on the next page through
+  `two_factor::challenge::new_recovery_code`. The owner gets a mail without it. `POST /two-factor/recovery-codes` gives
+  eight new ones, `DELETE /two-factor` switches it off and ends every other session, both after sudo; an account that
+  has to have a second factor (the setting `Required`, or `manages_accounts` while `managers_need_second_factor` is on)
+  can't switch it off. Every change mails the owner (`TwoFactorNotice`) and fires an event.
 - **A security log** of sign-ins, failures, locks and sign-outs with IP and browser, kept 90 days and pruned every
   day (`authentication:prune`). `account_routes` lists the owner's own entries, `admin_routes` everyone's, only to an
   account whose `manages_accounts` says so (`403` for any other); the events `SignedIn`, `SignInFailed`, `LockedOut`,
@@ -138,6 +157,8 @@ Translate the package's messages by the names in `MESSAGES`, such as `validation
   stored as `ada@exämple.com` isn't found under `ada@xn--exmple-cua.com`. Convert such addresses when moving to the
   package.
 - Answer `manages_accounts` from the application's own permissions; without it, no account reads everyone's log.
+- Serve `GET /two-factor-challenge`, a page that asks for the code and posts it to `POST /two-factor-challenge`, and
+  show the recovery code from `two_factor::challenge::new_recovery_code` on the page after signing in.
 
 ## Limitations
 

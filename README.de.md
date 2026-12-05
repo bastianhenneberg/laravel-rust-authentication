@@ -80,13 +80,33 @@ Anmelde-Links per Mail. [English](README.md)
   derselben Transaktion: beendet jede Sitzung, macht jedes Gerät neu (eine Sperre bleibt) und verwirft einen
   wartenden Link zum Zurücksetzen. Ein neues Passwort verwirft diesen Link auch; ein beim Anmelden nur neu gehashtes
   Passwort ändert nichts.
-- **Sudo und ein neues Passwort.** Unter `account_routes` fragt `POST /confirm-password` vor einer Änderung an dem,
-  was das Konto schützt, das Passwort noch einmal ab; das gilt 15 Minuten, gibt der Sitzung eine neue ID und zählt
-  ein falsches Passwort zur Sperre. `Sudo` gilt nur für das Konto, für das es bestätigt wurde. `PUT /password` setzt
-  danach ein neues Passwort, meldet jede andere Sitzung ab und lässt diesen Browser angemeldet und bekannt (`423`
-  ohne Sudo, wie in Laravel). Die 15 Minuten sind der Preis dafür, nicht in jedem Formular das aktuelle Passwort zu
-  verlangen: Wer die Sitzung in dieser Spanne übernimmt, ändert das Passwort, ohne es zu kennen. Sie zählen ab der
-  Bestätigung und wachsen nicht mit der Nutzung.
+- **Sudo und ein neues Passwort.** Unter `account_routes` fragt `POST /confirm-password` vor einer Änderung an dem, was
+  das Konto schützt, das Passwort noch einmal ab, bei einem Konto mit zweitem Faktor auch einen Code; das gilt 15
+  Minuten, gibt der Sitzung eine neue ID und zählt ein falsches Passwort zur Sperre. `Sudo` gilt nur für das Konto, für
+  das es bestätigt wurde. `PUT /password` setzt danach ein neues Passwort, meldet jede andere Sitzung ab und lässt
+  diesen Browser angemeldet und bekannt (`423` ohne Sudo, wie in Laravel). Die 15 Minuten sind der Preis dafür, nicht in
+  jedem Formular das aktuelle Passwort zu verlangen: Wer die Sitzung in dieser Spanne übernimmt, ändert das Passwort,
+  ohne es zu kennen. Sie zählen ab der Bestätigung und wachsen nicht mit der Nutzung.
+- **Zwei-Faktor-Anmeldung mit einer Authenticator-App.** Unter `account_routes` beginnt `POST /two-factor` nach Sudo
+  eine Einrichtung: ein Geheimnis aus 160 Zufallsbits, mit `APP_KEY` verschlüsselt gespeichert, das `GET /two-factor`
+  als QR-Code in SVG, als `otpauth://`-Link und in Vierergruppen zeigt, bis ein Code es mit `PUT /two-factor` bestätigt.
+  Das schaltet sie an, beendet jede andere Sitzung und antwortet mit acht Ersatzcodes, nur dort im Klartext. Nach dem
+  richtigen Passwort meldet `POST /login` niemanden an: Ein JSON-Client bekommt `{ "two_factor": true }`, ein Browser
+  geht zu `GET /two-factor-challenge`, und `POST /two-factor-challenge` meldet innerhalb von fünf Minuten mit einem Code
+  an. Ein Code gilt für seinen 30-Sekunden-Schritt und den davor und danach, jeder Schritt nur einmal, auch wenn zwei
+  Anfragen gleichzeitig kommen (RFC 6238). Falsche Codes zählen je Konto, 5 je Minute und 20 je Stunde; in Folge bekommt
+  der Besitzer ab fünf eine Mail (höchstens eine je Stunde), und bei 100 nimmt das Geheimnis der App keinen Code mehr
+  oder die Ersatzcodes sind gelöscht (NIST SP 800-63B §3.2.2), beide getrennt gezählt. Nur ein Code derselben Art, der
+  passt, setzt seine Zählung zurück; ein neues Passwort nicht.
+- **Ersatzcodes** als `XXXXXX-XXXXXX-XXXXXX` in Crockfords Base32: Groß- und Kleinschreibung, Leerzeichen und Striche
+  sind egal, `O` gilt als `0`, `I` und `L` als `1`. Die ersten vier Zeichen finden den Code, die übrigen vierzehn liegen
+  als bcrypt-Hash, und ein unbekannter Code kostet trotzdem einen Hash. Ein Ersatzcode gilt einmal; an seine Stelle
+  tritt ein neuer, einmal gezeigt: einem JSON-Client in der Antwort, einem Browser auf der nächsten Seite über
+  `two_factor::challenge::new_recovery_code`. Der Besitzer bekommt eine Mail ohne ihn. `POST /two-factor/recovery-codes`
+  gibt acht neue, `DELETE /two-factor` schaltet ab und beendet jede andere Sitzung, beides nach Sudo; ein Konto, das
+  einen zweiten Faktor haben muss (die Einstellung `Required`, oder `manages_accounts`, solange
+  `managers_need_second_factor` an ist), kann ihn nicht abschalten. Jede Änderung schickt dem Besitzer eine Mail
+  (`TwoFactorNotice`) und löst ein Ereignis aus.
 - **Ein Sicherheitsprotokoll** mit Anmeldungen, Fehlversuchen, Sperren und Abmeldungen samt IP und Browser, 90 Tage
   aufbewahrt und täglich bereinigt (`authentication:prune`). `account_routes` zeigt dem Besitzer seine Einträge,
   `admin_routes` alle, nur einem Konto, dessen `manages_accounts` es sagt (`403` für jedes andere); die Ereignisse
@@ -153,6 +173,8 @@ Die Meldungen des Pakets unter den Namen in `MESSAGES` übersetzen, etwa `valida
   Ein als `ada@exämple.com` gespeichertes Konto findet sich unter `ada@xn--exmple-cua.com` nicht. Solche Adressen beim
   Umstieg auf das Paket umschreiben.
 - `manages_accounts` aus den eigenen Rechten der Anwendung beantworten; ohne das liest kein Konto das Protokoll aller.
+- `GET /two-factor-challenge` bereitstellen, eine Seite, die nach dem Code fragt und ihn an `POST /two-factor-challenge`
+  schickt, und den Ersatzcode aus `two_factor::challenge::new_recovery_code` auf der Seite nach dem Anmelden zeigen.
 
 ## Grenzen
 

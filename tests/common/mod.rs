@@ -139,6 +139,11 @@ async fn marked(auth: Auth<User>, session: Session, input: Valid<Marked>) -> lar
     Ok("signed in with a marker")
 }
 
+/// The recovery code that replaced the one this browser signed in with, as a page shows it once.
+async fn recovery_code(session: Session) -> String {
+    laravel_rust_authentication::two_factor::challenge::new_recovery_code(&session).unwrap_or_default()
+}
+
 /// Puts the application's own data under the session key `authentication`.
 async fn overwrite(session: Session) -> &'static str {
     session.put("authentication", serde_json::json!({ "note": "app data" }));
@@ -179,6 +184,7 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
                 route.post("/around", around);
                 route.post("/marked", marked);
                 route.post("/overwrite", overwrite);
+                route.get("/recovery-code", recovery_code);
                 route.get("/home", home).middleware(Authenticate);
                 route.get("/reports", reports).middleware(Authenticate);
                 route

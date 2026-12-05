@@ -33,6 +33,7 @@ mod startup;
 pub mod sudo;
 mod switch;
 mod throttle;
+pub mod two_factor;
 
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -48,7 +49,7 @@ use breaches::BreachCheck;
 pub use email::{EmailAddress, InvalidEmail};
 pub use mail::{
     AlreadyRegistered, ConfirmSignUp, ForgottenDevice, KnownPasswordLink, NewDeviceSignIn, NewDevicesLockedOut,
-    PasswordChangedNotice, ResetPasswordLink, SecurityContact,
+    PasswordChangedNotice, ResetPasswordLink, SecurityContact, TwoFactorNews, TwoFactorNotice,
 };
 pub use methods::{LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
 pub use revoke::revoke_everything;
@@ -72,6 +73,13 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_common_password", password_rules::COMMON),
     ("authentication_context_password", password_rules::CONTEXT),
     ("authentication_breached_password", password_rules::BREACHED),
+    ("authentication_wrong_code", two_factor::WRONG_CODE),
+    ("authentication_code_required", two_factor::CODE_REQUIRED),
+    ("authentication_two_factor_on", two_factor::ALREADY_ON),
+    ("authentication_two_factor_not_pending", two_factor::NOT_PENDING),
+    ("authentication_two_factor_off", two_factor::NOT_ON),
+    ("authentication_two_factor_required", two_factor::REQUIRED_HERE),
+    ("authentication_sign_in_again", two_factor::challenge::EXPIRED),
 ];
 
 /// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.
@@ -213,6 +221,11 @@ pub fn account_routes<U: AuthenticationUser>(route: &mut Router) {
     route.post("/confirm-password", sudo::store::<U>);
     route.put("/password", passwords::change::<U>);
     route.get("/security-log", security_log::mine::<U>);
+    route.get("/two-factor", two_factor::show::<U>);
+    route.post("/two-factor", two_factor::store::<U>);
+    route.put("/two-factor", two_factor::update::<U>);
+    route.delete("/two-factor", two_factor::destroy::<U>);
+    route.post("/two-factor/recovery-codes", two_factor::regenerate::<U>);
 }
 
 /// The administration's routes: `GET /security-log`, everyone's entries in the security log.
@@ -235,9 +248,10 @@ pub fn admin_routes<U: AuthenticationUser>(route: &mut Router) {
 
 /// The routes for signing in and out and for a forgotten password, for users of type `U`.
 ///
-/// They are `POST /login`, `POST /logout`, `POST /forgot-password`, `PUT /reset-password`, `POST /register` and
-/// `PUT /register/confirmation`. Mount them among the application's web routes;
-/// with the [switch](pages) off, all but `POST /logout` answer `404`.
+/// They are `POST /login`, `POST /two-factor-challenge`, `POST /logout`, `POST /forgot-password`, `PUT /reset-password`,
+/// `POST /register` and `PUT /register/confirmation`. Mount them among the application's web routes; with the
+/// [switch](pages) off, all but `POST /logout` answer `404`. After the right password of an account with a second
+/// factor, a browser goes to `GET /two-factor-challenge`: the application's page that asks for the code.
 ///
 /// ```ignore
 /// routing.web(|route| laravel_rust_authentication::routes::<User>(route));
@@ -251,6 +265,7 @@ pub fn routes<U: AuthenticationUser>(route: &mut Router) {
             route.put("/reset-password", passwords::update::<U>);
             route.post("/register", registration::store::<U>);
             route.put("/register/confirmation", registration::update::<U>);
+            route.post("/two-factor-challenge", two_factor::challenge::store::<U>);
         });
     route.post("/logout", sessions::destroy::<U>);
 }

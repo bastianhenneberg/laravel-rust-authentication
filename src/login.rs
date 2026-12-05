@@ -18,6 +18,8 @@ use crate::mail::{ForgottenDevice, NewDeviceSignIn, NewDevicesLockedOut, Securit
 use crate::password_rules;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::Attempt;
+use crate::two_factor;
+pub use crate::two_factor::challenge::SecondFactor;
 use crate::{AuthenticationUser, EmailAddress, Methods};
 
 /// A way an account proved who it is.
@@ -27,6 +29,10 @@ use crate::{AuthenticationUser, EmailAddress, Methods};
 pub enum Factor {
     /// Its password.
     Password,
+    /// A code from its authenticator app.
+    AuthenticatorApp,
+    /// One of its recovery codes.
+    RecoveryCode,
 }
 
 /// How a try at signing in with a password ended.
@@ -44,6 +50,9 @@ pub enum Attempted<U> {
     /// Nobody is signed in; mail the owner a link to choose a new one, as `POST /login` does. Only while resetting is
     /// switched on: without it, such a password signs in and the security log says so.
     KnownToAttackers(KnownPassword<U>),
+    /// The password is right and the account has a second factor: [`SecondFactor::ask`] notes it in the session, and
+    /// `POST /two-factor-challenge` signs it in with a code.
+    SecondFactor(SecondFactor<U>),
     /// Too many tries: the next one is allowed after this many seconds.
     Throttled {
         /// How long to wait.
@@ -166,13 +175,16 @@ pub async fn attempt<U: AuthenticationUser>(
     attempt.succeeded().await?;
     lockout::succeeded(user.auth_id()).await?;
     let user = rehashed(auth, email, password, user).await?;
+    if two_factor::is_on(user.auth_id()).await? {
+        return Ok(Attempted::SecondFactor(SecondFactor::new(user)));
+    }
 
-    Ok(Attempted::Verified(Verified {
+    Ok(Attempted::Verified(Verified::new(
         user,
-        factors: vec![Factor::Password],
+        vec![Factor::Password],
         device,
         origin,
-    }))
+    )))
 }
 
 /// Logs a wrong password for `user`, and from a new device counts it toward the lock; the 100th tells the owner.
@@ -233,6 +245,15 @@ async fn rehashed<U: AuthenticationUser>(
 }
 
 impl<U: AuthenticationUser> Verified<U> {
+    pub(crate) const fn new(user: U, factors: Vec<Factor>, device: Option<KnownDevice>, origin: Origin) -> Self {
+        Self {
+            user,
+            factors,
+            device,
+            origin,
+        }
+    }
+
     /// The account that proved who it is.
     pub fn user(&self) -> &U {
         &self.user

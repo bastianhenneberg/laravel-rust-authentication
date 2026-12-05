@@ -1,7 +1,8 @@
 //! Sudo: the account proves again who it is before it changes what protects it, such as its password.
 //!
-//! Confirming asks for the whole sign-in again (OWASP ASVS 7.5.1), counts a wrong password toward the lock like a
-//! sign-in from a new device, and gives the session a new ID (ASVS 7.2.4). It then lasts 15 minutes. A [`Sudo`] is
+//! Confirming asks for the whole sign-in again (OWASP ASVS 7.5.1): the password, and for an account with a second
+//! factor a code too, from the app or a recovery code. A wrong password counts toward the lock like a sign-in from a
+//! new device, a wrong code toward the account's wrong codes; and gives the session a new ID (ASVS 7.2.4). It then lasts 15 minutes. A [`Sudo`] is
 //! bound to the account it was confirmed for: one for another account never comes out of this session.
 
 use laravel::hash::Password;
@@ -11,6 +12,7 @@ use laravel::validation::{ValidRequest, invalid};
 use serde::{Deserialize, Serialize};
 
 use crate::security_log::Origin;
+use crate::two_factor::{self, CODE_REQUIRED, Checked, WRONG_CODE};
 use crate::{AuthenticationUser, login, password_rules, throttle};
 
 /// The message for a wrong password when confirming.
@@ -54,22 +56,27 @@ impl<'u, U: AuthenticationUser> Sudo<'u, U> {
     }
 }
 
-/// The password to confirm.
+/// The password to confirm, and for an account with a second factor a code.
 #[derive(Debug)]
 #[laravel::input]
 #[validate(anyone)]
 pub struct Confirm {
     #[validate(required)]
     password: Password,
+    code: Option<String>,
 }
 
-/// `POST /confirm-password`, among the account's routes: confirms the signed-in account's password for 15 minutes.
+/// `POST /confirm-password`, among the account's routes: confirms who the signed-in account is, for 15 minutes.
 ///
-/// A JSON client gets `204`, a browser goes back.
+/// An account with a second factor sends a `code` with its password. A JSON client gets `204`, a browser goes back.
+/// A recovery code is used up, and a new one takes its place, as when signing in: a JSON client gets `200` with
+/// `recovery_code`, a browser's next page finds it with
+/// [`new_recovery_code`](crate::two_factor::challenge::new_recovery_code).
 ///
 /// # Errors
 ///
-/// [`WRONG_PASSWORD`] on `password`, counted toward the lock on new devices; six tries a minute per client.
+/// [`WRONG_PASSWORD`] on `password`, counted toward the lock on new devices; six tries a minute per client. For an
+/// account with a second factor, [`CODE_REQUIRED`] or [`WRONG_CODE`] on `code`, counted as on the sign-in.
 pub async fn store<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
@@ -83,9 +90,24 @@ pub async fn store<U: AuthenticationUser>(
         Some(stored) => password_rules::matches(&confirm.password, stored).await,
         None => false,
     };
+    let origin = Origin::of(request);
     if !matches {
-        login::failed(&*user, true, &Origin::of(request)).await?;
+        login::failed(&*user, true, &origin).await?;
         invalid!(password => WRONG_PASSWORD);
+    }
+    let mut new_recovery_code = None;
+    if two_factor::is_on(user.auth_id()).await? {
+        let Some(code) = confirm.code.as_deref().filter(|code| !code.trim().is_empty()) else {
+            invalid!(code => CODE_REQUIRED);
+        };
+        match two_factor::check(&*user, code, &origin).await? {
+            Checked::App => {}
+            Checked::Recovery => {
+                new_recovery_code = Some(two_factor::challenge::replace_recovery_code(&*user, &origin).await?);
+            }
+            Checked::Wrong => invalid!(code => WRONG_CODE),
+            Checked::Throttled(throttled) => return throttle::refuse(request, "code", throttled),
+        }
     }
 
     session.put(
@@ -98,7 +120,13 @@ pub async fn store<U: AuthenticationUser>(
     session.regenerate()?;
 
     if request.wants_json() {
-        return Ok(StatusCode::NO_CONTENT.into_response());
+        return Ok(match new_recovery_code {
+            Some(code) => Json(serde_json::json!({ "recovery_code": code })).into_response(),
+            None => StatusCode::NO_CONTENT.into_response(),
+        });
+    }
+    if let Some(code) = new_recovery_code {
+        two_factor::challenge::flash_recovery_code(&session, code);
     }
 
     Ok(Redirect::back().into_response())

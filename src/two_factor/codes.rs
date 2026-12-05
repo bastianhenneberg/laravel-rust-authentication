@@ -1,0 +1,168 @@
+//! Recovery codes: eight per account, each `XXXXXX-XXXXXX-XXXXXX` in Crockford's base32, so `O` reads as `0` and `I`
+//! or `L` as `1`, and case, spaces and dashes don't matter.
+//!
+//! The first four characters, the selector, find the code's row and are no secret; the other fourteen, 70 bits, are
+//! kept as a bcrypt hash of the framework (NIST SP 800-63B §3.1.2.2, §4.2.1.1). One hash is checked per try, and an
+//! unknown selector costs a hash all the same, so the time tells nothing.
+
+use laravel::db::{self, col, values};
+use laravel::hash;
+use laravel::time::Timestamp;
+use serde::Serialize;
+
+const TABLE: &str = "authentication_recovery_codes";
+
+/// How many recovery codes an account gets at a time.
+const PER_ACCOUNT: usize = 8;
+
+/// Crockford's base32: digits and letters without I, L, O and U.
+const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+const SELECTOR: usize = 4;
+
+/// Hashed in place of a verifier the account doesn't have, so an unknown code takes as long as a known one.
+const STAND_IN: &str = "00000000000000";
+const LENGTH: usize = 18;
+
+/// Recovery codes in plain text, which exist only in the answer that hands them out. Their debug output shows how many
+/// there are, not what they are, so a `{:?}` can't write them into a log.
+#[derive(PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct RecoveryCodes(Vec<String>);
+
+impl std::fmt::Debug for RecoveryCodes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "RecoveryCodes({} hidden)", self.0.len())
+    }
+}
+
+/// Replaces the account's recovery codes with eight new ones.
+pub(super) async fn replace(user_id: i64) -> laravel::Result<RecoveryCodes> {
+    forget(user_id).await?;
+    let mut codes = Vec::with_capacity(PER_ACCOUNT);
+    while codes.len() < PER_ACCOUNT {
+        codes.push(issue(user_id).await?);
+    }
+
+    Ok(RecoveryCodes(codes))
+}
+
+/// Stores one new recovery code for the account, with a selector it doesn't have yet, and returns it.
+pub(crate) async fn issue(user_id: i64) -> laravel::Result<String> {
+    loop {
+        let code = random_code()?;
+        let (selector, verifier) = code.split_at(SELECTOR);
+        let taken = db::table(TABLE)
+            .filter(col("user_id").eq(user_id))
+            .filter(col("selector").eq(selector))
+            .exists()
+            .await?;
+        if taken {
+            continue;
+        }
+        let now = Timestamp::from(laravel::now());
+        db::table(TABLE)
+            .insert(values! {
+                user_id: user_id,
+                selector: selector,
+                verifier: hash::make(verifier).await?.as_str(),
+                created_at: now,
+                updated_at: now,
+            })
+            .await?;
+
+        return Ok(format!("{}-{}-{}", &code[..6], &code[6..12], &code[12..]));
+    }
+}
+
+/// Uses up the recovery code `typed`, if it is one of the account's; only one of two requests at the same time does.
+pub(super) async fn redeem(user_id: i64, typed: &str) -> laravel::Result<bool> {
+    let Some(code) = normalized(typed) else {
+        // Hashed all the same, so a mistyped code takes as long...
+        hash::make(STAND_IN).await?;
+        return Ok(false);
+    };
+    let (selector, verifier) = code.split_at(SELECTOR);
+    let row = db::table(TABLE)
+        .filter(col("user_id").eq(user_id))
+        .filter(col("selector").eq(selector))
+        .select(["id", "verifier"])
+        .first::<(i64, String)>()
+        .await?;
+    let Some((id, stored)) = row else {
+        hash::make(STAND_IN).await?;
+        return Ok(false);
+    };
+    if !hash::check(verifier, &stored).await {
+        return Ok(false);
+    }
+
+    Ok(db::table(TABLE).filter(col("id").eq(id)).delete().await? > 0)
+}
+
+/// How many recovery codes the account has left.
+pub(super) async fn left(user_id: i64) -> laravel::Result<u64> {
+    db::table(TABLE).filter(col("user_id").eq(user_id)).count().await
+}
+
+/// Deletes the account's recovery codes.
+pub(super) async fn forget(user_id: i64) -> laravel::Result<()> {
+    db::table(TABLE).filter(col("user_id").eq(user_id)).delete().await?;
+
+    Ok(())
+}
+
+fn random_code() -> laravel::Result<String> {
+    let mut bytes = [0_u8; LENGTH];
+    getrandom::fill(&mut bytes)?;
+
+    // 256 is a multiple of 32, so every character is as likely...
+    Ok(bytes
+        .iter()
+        .map(|byte| char::from(ALPHABET[usize::from(byte % 32)]))
+        .collect())
+}
+
+/// `typed` as stored: Crockford's upper case without spaces and dashes, `O` as `0`, `I` and `L` as `1`; `None` when it
+/// can't be a code.
+fn normalized(typed: &str) -> Option<String> {
+    let code: String = typed
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .map(|c| match c.to_ascii_uppercase() {
+            'O' => '0',
+            'I' | 'L' => '1',
+            other => other,
+        })
+        .collect();
+
+    (code.len() == LENGTH && code.bytes().all(|byte| ALPHABET.contains(&byte))).then_some(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RecoveryCodes, normalized, random_code};
+
+    #[test]
+    fn o_and_zero_are_the_same() {
+        assert_eq!(normalized("o1abcd-efghjk-mnpqrs"), normalized("01ABCD-EFGHJK-MNPQRS"));
+        assert_eq!(normalized("I1ABCD EFGHJK MNPQRS"), normalized("11abcd-efghjk-mnpqrs"));
+        assert_eq!(normalized("L1ABCDEFGHJKMNPQRS").as_deref(), Some("11ABCDEFGHJKMNPQRS"));
+        assert_eq!(normalized("U1ABCD-EFGHJK-MNPQRS"), None);
+        assert_eq!(normalized("01ABCD-EFGHJK-MNPQR"), None);
+    }
+
+    #[test]
+    fn a_new_code_is_eighteen_characters_of_the_alphabet() {
+        let code = random_code().unwrap_or_default();
+
+        assert_eq!(normalized(&code).as_deref(), Some(code.as_str()));
+    }
+
+    #[test]
+    fn recovery_codes_stay_out_of_debug_output() {
+        let codes = RecoveryCodes(vec!["ABCDEF-GHJKMN-PQRSTV".to_owned()]);
+
+        assert_eq!(format!("{codes:?}"), "RecoveryCodes(1 hidden)");
+    }
+}

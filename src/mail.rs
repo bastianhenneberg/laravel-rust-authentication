@@ -478,3 +478,148 @@ mod tests {
         assert_eq!(describe(None), "?");
     }
 }
+
+/// What changed about an account's two-factor sign-in, for [`TwoFactorNotice`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TwoFactorNews {
+    /// It was switched on.
+    Enabled,
+    /// It was switched off.
+    Disabled,
+    /// Whoever looks after accounts switched it off.
+    Reset,
+    /// The account got new recovery codes.
+    NewRecoveryCodes,
+    /// A recovery code signed in; the new one in its place was shown there.
+    RecoveryCodeUsed,
+    /// Wrong codes were typed after the right password, five or more in a row.
+    WrongCodes,
+    /// 100 wrong codes in a row spent the app's secret.
+    AppSpent,
+    /// 100 wrong recovery codes in a row deleted the recovery codes.
+    RecoveryCodesSpent,
+}
+
+/// Tells the owner of a change to their two-factor sign-in, and what to do if it wasn't them. Never holds a code.
+#[derive(Debug)]
+pub struct TwoFactorNotice {
+    locale: Locale,
+    news: TwoFactorNews,
+    contact: SecurityContact,
+}
+
+impl TwoFactorNotice {
+    pub(crate) const fn new(locale: Locale, news: TwoFactorNews, contact: SecurityContact) -> Self {
+        Self { locale, news, contact }
+    }
+
+    fn german(&self) -> (&'static str, &'static str) {
+        match self.news {
+            TwoFactorNews::Enabled => (
+                "Zwei-Faktor-Anmeldung ist an",
+                "Dein Konto fragt beim Anmelden jetzt nach einem Code aus deiner Authenticator-App. Jedes andere Gerät \
+                 ist abgemeldet. Bewahre die Ersatzcodes gut auf: Sie helfen, wenn das Telefon fehlt.",
+            ),
+            TwoFactorNews::Disabled => (
+                "Zwei-Faktor-Anmeldung ist aus",
+                "Dein Konto fragt beim Anmelden nicht mehr nach einem Code. Jedes andere Gerät ist abgemeldet.",
+            ),
+            TwoFactorNews::Reset => (
+                "Zwei-Faktor-Anmeldung wurde zurückgesetzt",
+                "Die Verwaltung hat die Zwei-Faktor-Anmeldung deines Kontos ausgeschaltet, etwa weil dein Telefon \
+                 fehlte. Richte sie nach dem nächsten Anmelden neu ein.",
+            ),
+            TwoFactorNews::NewRecoveryCodes => (
+                "Neue Ersatzcodes",
+                "Dein Konto hat neue Ersatzcodes bekommen; die alten gelten nicht mehr.",
+            ),
+            TwoFactorNews::RecoveryCodeUsed => (
+                "Anmeldung mit einem Ersatzcode",
+                "Dein Konto wurde gerade mit einem Ersatzcode angemeldet. Er ist verbraucht, an seiner Stelle wurde \
+                 beim Anmelden ein neuer gezeigt.",
+            ),
+            TwoFactorNews::WrongCodes => (
+                "Falsche Codes für dein Konto",
+                "Nach dem richtigen Passwort deines Kontos wurden mehrmals falsche Codes eingegeben. Wer das tut, \
+                 kennt dein Passwort. Warst du es nicht, wähle über „Passwort vergessen“ sofort ein neues.",
+            ),
+            TwoFactorNews::AppSpent => (
+                "Authenticator-App gesperrt",
+                "Nach 100 falschen Codes in Folge nimmt dein Konto keine Codes deiner Authenticator-App mehr an. \
+                 Melde dich mit einem Ersatzcode an und richte die App neu ein. Wähle auch ein neues Passwort: Wer \
+                 die Codes geraten hat, kennt es.",
+            ),
+            TwoFactorNews::RecoveryCodesSpent => (
+                "Ersatzcodes gelöscht",
+                "Nach 100 falschen Ersatzcodes in Folge sind die Ersatzcodes deines Kontos gelöscht. Melde dich mit \
+                 deiner Authenticator-App an und lass dir neue geben. Wähle auch ein neues Passwort: Wer die Codes \
+                 geraten hat, kennt es.",
+            ),
+        }
+    }
+
+    fn english(&self) -> (&'static str, &'static str) {
+        match self.news {
+            TwoFactorNews::Enabled => (
+                "Two-factor sign-in is on",
+                "Signing in to your account now asks for a code from your authenticator app. Every other device is \
+                 signed out. Keep the recovery codes safe: they help when the phone is gone.",
+            ),
+            TwoFactorNews::Disabled => (
+                "Two-factor sign-in is off",
+                "Signing in to your account no longer asks for a code. Every other device is signed out.",
+            ),
+            TwoFactorNews::Reset => (
+                "Two-factor sign-in was reset",
+                "Whoever looks after this application switched off two-factor sign-in for your account, for example \
+                 because your phone was gone. Set it up again after you next sign in.",
+            ),
+            TwoFactorNews::NewRecoveryCodes => (
+                "New recovery codes",
+                "Your account got new recovery codes; the old ones no longer work.",
+            ),
+            TwoFactorNews::RecoveryCodeUsed => (
+                "Signed in with a recovery code",
+                "Your account just signed in with a recovery code. It is used up; a new one in its place was shown \
+                 when signing in.",
+            ),
+            TwoFactorNews::WrongCodes => (
+                "Wrong codes for your account",
+                "Wrong codes were typed several times after the right password of your account. Whoever does that \
+                 knows your password. If it wasn't you, choose a new one with \"Forgot password\" now.",
+            ),
+            TwoFactorNews::AppSpent => (
+                "Authenticator app locked",
+                "After 100 wrong codes in a row, your account takes no codes from your authenticator app any more. \
+                 Sign in with a recovery code and set the app up again. Choose a new password, too: whoever guessed \
+                 the codes knows it.",
+            ),
+            TwoFactorNews::RecoveryCodesSpent => (
+                "Recovery codes deleted",
+                "After 100 wrong recovery codes in a row, your account's recovery codes are deleted. Sign in with \
+                 your authenticator app and get new ones. Choose a new password, too: whoever guessed the codes \
+                 knows it.",
+            ),
+        }
+    }
+}
+
+impl Mailable for TwoFactorNotice {
+    fn build(&self) -> laravel::Result<Message> {
+        let ((subject, text), unexpected) = match self.locale {
+            Locale::German => (
+                self.german(),
+                "Warst du das nicht, wähle sofort über „Passwort vergessen“ ein neues Passwort und melde dich:",
+            ),
+            Locale::English => (
+                self.english(),
+                "If it wasn't you, choose a new password with \"Forgot password\" now and let someone know:",
+            ),
+        };
+
+        Ok(Message::new()
+            .subject(subject)
+            .text(format!("{text}\n\n{unexpected}\n\n{}", self.contact.line(self.locale))))
+    }
+}

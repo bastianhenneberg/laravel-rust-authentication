@@ -1,0 +1,752 @@
+//! Two-factor sign-in: setting it up, the code after the password, recovery codes and wrong codes in a row.
+
+mod common;
+
+use common::{PASSWORD, User};
+use laravel::db::{self, col, values};
+use laravel::model::update;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use laravel::{event, mail};
+use laravel_rust_authentication::TwoFactorNotice;
+use laravel_rust_authentication::events::{
+    RecoveryCodeUsed, SecondFactorFailed, SecondFactorSpent, SignedIn, TwoFactorDisabled, TwoFactorEnabled,
+};
+use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::two_factor::challenge::EXPIRED;
+use laravel_rust_authentication::two_factor::{CODE_REQUIRED, NOT_PENDING, REQUIRED_HERE, WRONG_CODE};
+use serde_json::{Value, json};
+use totp_rs::Totp;
+
+const TABLE: &str = "authentication_two_factor";
+
+/// An account with two-factor sign-in on, and what setting it up showed.
+struct Enabled {
+    /// The session that set it up, with sudo.
+    session: TestResponse,
+    otpauth_url: String,
+    recovery_codes: Vec<String>,
+}
+
+async fn signed_in(app: &Application, email: &str) -> TestResponse {
+    let response = app
+        .post("/login")
+        .json(json!({ "email": email, "password": PASSWORD }))
+        .await;
+    response.assert_no_content();
+    response
+}
+
+async fn with_sudo(app: &Application, session: &TestResponse) -> TestResponse {
+    let confirmed = app
+        .post("/profile/confirm-password")
+        .with_cookies_from(session)
+        .json(json!({ "password": PASSWORD }))
+        .await;
+    confirmed.assert_no_content();
+    confirmed
+}
+
+async fn status(app: &Application, session: &TestResponse) -> Value {
+    let response = app.get("/profile/two-factor").with_cookies_from(session).await;
+    response.assert_ok();
+    response.json()
+}
+
+fn code_at(otpauth_url: &str, second: i64) -> String {
+    // No code for a broken link, which no right code matches...
+    Totp::from_url(otpauth_url)
+        .map_or_default(|totp| totp.generate(u64::try_from(second).unwrap_or_default()).to_string())
+}
+
+fn code_now(otpauth_url: &str) -> String {
+    code_at(otpauth_url, laravel::now().timestamp().as_second())
+}
+
+/// Signs `email` in, sets up two-factor sign-in with a code of this moment, and moves on to the next time step, so a
+/// code for signing in isn't the one already used.
+async fn enabled(app: &Application, email: &str) -> laravel::Result<Enabled> {
+    let session = with_sudo(app, &signed_in(app, email).await).await;
+    app.post("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_created();
+    let otpauth_url = status(app, &session).await["setup"]["otpauth_url"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let confirmed = app
+        .put("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({ "code": code_now(&otpauth_url) }))
+        .await;
+    confirmed.assert_ok();
+    let recovery_codes = confirmed.json()["recovery_codes"].as_array().map_or_default(|codes| {
+        codes
+            .iter()
+            .filter_map(|code| code.as_str().map(str::to_owned))
+            .collect()
+    });
+    app.travel(30.seconds());
+
+    Ok(Enabled {
+        session: confirmed,
+        otpauth_url,
+        recovery_codes,
+    })
+}
+
+/// The right password, for the step before the code.
+async fn password_step(app: &Application, email: &str) -> TestResponse {
+    let response = app
+        .post("/login")
+        .json(json!({ "email": email, "password": PASSWORD }))
+        .await;
+    response.assert_ok();
+    assert_eq!(response.json(), json!({ "two_factor": true }));
+    response
+}
+
+async fn challenge(app: &Application, waiting: &TestResponse, code: &str) -> TestResponse {
+    app.post("/two-factor-challenge")
+        .with_cookies_from(waiting)
+        .json(json!({ "code": code }))
+        .await
+}
+
+fn assert_refused(response: &TestResponse, message: &str) {
+    response.assert_unprocessable();
+    assert_eq!(response.json()["errors"]["code"][0], message);
+}
+
+async fn column(user: &User, name: &str) -> laravel::Result<Option<i64>> {
+    db::table(TABLE)
+        .filter(col("user_id").eq(user.id))
+        .value::<i64>(name)
+        .await
+}
+
+async fn logged(kind: Kind) -> laravel::Result<u64> {
+    SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(kind))
+        .count()
+        .await
+}
+
+async fn recovery_codes_left(user: &User) -> laravel::Result<u64> {
+    db::table("authentication_recovery_codes")
+        .filter(col("user_id").eq(user.id))
+        .count()
+        .await
+}
+
+fn is_recovery_code(code: &str) -> bool {
+    let groups: Vec<&str> = code.split('-').collect();
+
+    groups.len() == 3
+        && groups.iter().all(|group| {
+            group.len() == 6
+                && group
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || (c.is_ascii_uppercase() && !"ILOU".contains(c)))
+        })
+}
+
+#[laravel::test(app = common::create)]
+async fn guests_and_sessions_without_sudo_set_up_nothing(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    app.get("/profile/two-factor")
+        .json(json!({}))
+        .await
+        .assert_unauthorized();
+    app.post("/profile/two-factor")
+        .json(json!({}))
+        .await
+        .assert_unauthorized();
+    app.post("/two-factor-challenge")
+        .json(json!({ "code": "123456" }))
+        .await
+        .assert_unprocessable();
+    let session = signed_in(&app, "ada@example.com").await;
+    app.post("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_status(423);
+    app.delete("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_status(423);
+    assert_eq!(status(&app, &session).await["state"], "off");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_secret_shows_until_a_code_from_the_app_confirms_it(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    app.put("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({ "code": "123456" }))
+        .await
+        .assert_unprocessable();
+
+    app.post("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_created();
+
+    let pending = status(&app, &session).await;
+    assert_eq!(pending["state"], "pending");
+    let url = pending["setup"]["otpauth_url"].as_str().unwrap_or_default().to_owned();
+    let secret = pending["setup"]["secret"].as_str().unwrap_or_default();
+    assert!(
+        url.starts_with("otpauth://totp/") && url.contains("ada%40example.com"),
+        "{url}"
+    );
+    assert!(
+        url.contains(&format!("secret={}", secret.replace(' ', ""))),
+        "the link holds the secret shown"
+    );
+    assert!(
+        secret.split(' ').all(|group| group.len() == 4) && secret.len() == 39,
+        "{secret}"
+    );
+    assert!(pending["setup"]["svg"].as_str().unwrap_or_default().starts_with("<svg"));
+    let stored = db::table(TABLE)
+        .filter(col("user_id").eq(ada.id))
+        .value::<String>("pending_secret")
+        .await?
+        .unwrap_or_default();
+    assert!(
+        !stored.contains(&secret.replace(' ', "")),
+        "the secret is stored encrypted"
+    );
+
+    let wrong = app
+        .put("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({ "code": code_at(&url, laravel::now().timestamp().as_second() - 120) }))
+        .await;
+    assert_refused(&wrong, WRONG_CODE);
+    assert_eq!(status(&app, &session).await["state"], "pending");
+
+    let mail = mail::fake();
+    let events = event::fake();
+    let confirmed = app
+        .put("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({ "code": code_now(&url) }))
+        .await;
+
+    confirmed.assert_ok();
+    let codes = confirmed.json()["recovery_codes"].clone();
+    assert_eq!(codes.as_array().map(Vec::len), Some(8));
+    assert!(
+        codes
+            .as_array()
+            .into_iter()
+            .flatten()
+            .all(|code| is_recovery_code(code.as_str().unwrap_or_default()))
+    );
+    let on = status(&app, &confirmed).await;
+    assert_eq!(on["state"], "on");
+    assert_eq!(on["setup"], Value::Null, "the secret never shows again");
+    assert_eq!(on["recovery_codes_left"], 8);
+    let verifiers = db::table("authentication_recovery_codes")
+        .filter(col("user_id").eq(ada.id))
+        .pluck::<String>("verifier")
+        .await?;
+    assert!(
+        verifiers.iter().all(|verifier| verifier.starts_with("$2")),
+        "kept as bcrypt hashes"
+    );
+    events.assert_dispatched_where::<TwoFactorEnabled>(|event| event.user_id == ada.id);
+    mail.assert_queued_where::<TwoFactorNotice>(|queued| {
+        queued.has_to("ada@example.com") && queued.text().is_some_and(|text| text.contains("security@example.com"))
+    });
+    assert_eq!(logged(Kind::TwoFactorEnabled).await?, 1);
+    app.put("/profile/two-factor")
+        .with_cookies_from(&confirmed)
+        .json(json!({ "code": code_now(&url) }))
+        .await
+        .assert_unprocessable();
+    assert_refused(
+        &app.put("/profile/two-factor")
+            .with_cookies_from(&confirmed)
+            .json(json!({ "code": "123456" }))
+            .await,
+        NOT_PENDING,
+    );
+
+    Ok(())
+}
+
+fn with_database_sessions() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database"), ("SESSION_DRIVER", "database")])
+        .create()
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn switching_it_on_signs_out_every_other_session(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let elsewhere = signed_in(&app, "ada@example.com").await;
+
+    let enabled = enabled(&app, "ada@example.com").await?;
+
+    app.get("/home").with_cookies_from(&enabled.session).await.assert_ok();
+    app.get("/home")
+        .with_cookies_from(&elsewhere)
+        .await
+        .assert_redirect_to("/login");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_password_alone_no_longer_signs_in(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    User::named("Ada").await?;
+    enabled(&app, "ada@example.com").await?;
+    let events = event::fake();
+
+    let waiting = password_step(&app, "ada@example.com").await;
+
+    app.get("/home")
+        .with_cookies_from(&waiting)
+        .await
+        .assert_redirect_to("/login");
+    events.assert_not_dispatched::<SignedIn>();
+    app.post("/login")
+        .form([("email", "ada@example.com"), ("password", PASSWORD)])
+        .await
+        .assert_redirect_to("http://localhost/two-factor-challenge");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_code_from_the_app_signs_in_once_per_time_step(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let events = event::fake();
+    let code = code_now(&enabled.otpauth_url);
+
+    let signed = challenge(&app, &password_step(&app, "ada@example.com").await, &code).await;
+
+    signed.assert_no_content();
+    app.get("/home").with_cookies_from(&signed).await.assert_ok();
+    events.assert_dispatched_where::<SignedIn>(|event| event.user_id == ada.id);
+    let replayed = challenge(&app, &password_step(&app, "ada@example.com").await, &code).await;
+    assert_refused(&replayed, WRONG_CODE);
+
+    app.travel(30.seconds());
+    let waiting = password_step(&app, "ada@example.com").await;
+    let spaced = code_now(&enabled.otpauth_url);
+    challenge(&app, &waiting, &format!("{} {}", &spaced[..3], &spaced[3..]))
+        .await
+        .assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_code_of_the_step_before_or_after_still_works(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let now = laravel::now().timestamp().as_second();
+
+    let late = challenge(
+        &app,
+        &password_step(&app, "ada@example.com").await,
+        &code_at(&enabled.otpauth_url, now + 30),
+    )
+    .await;
+    late.assert_no_content();
+
+    app.travel(90.seconds());
+    let stale = challenge(
+        &app,
+        &password_step(&app, "ada@example.com").await,
+        &code_at(&enabled.otpauth_url, now + 90 - 60),
+    )
+    .await;
+    assert_refused(&stale, WRONG_CODE);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_recovery_code_signs_in_once_and_a_new_one_takes_its_place(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let mail = mail::fake();
+    let events = event::fake();
+    let used = enabled.recovery_codes[0].clone();
+    // Typed in lower case, without dashes, and with O for 0, as Crockford's alphabet reads it...
+    let typed = used.replace('-', "").replace('0', "o").to_lowercase();
+
+    let signed = challenge(&app, &password_step(&app, "ada@example.com").await, &typed).await;
+
+    signed.assert_ok();
+    let new_code = signed.json()["recovery_code"].as_str().unwrap_or_default().to_owned();
+    assert!(is_recovery_code(&new_code) && new_code != used, "{new_code}");
+    app.get("/home").with_cookies_from(&signed).await.assert_ok();
+    assert_eq!(recovery_codes_left(&ada).await?, 8);
+    events.assert_dispatched_where::<RecoveryCodeUsed>(|event| event.user_id == ada.id);
+    mail.assert_queued_where::<TwoFactorNotice>(move |queued| {
+        queued
+            .text()
+            .is_some_and(|text| text.contains("recovery code") && !text.contains(&new_code))
+    });
+    assert_eq!(logged(Kind::RecoveryCodeUsed).await?, 1);
+
+    let again = challenge(&app, &password_step(&app, "ada@example.com").await, &used).await;
+    assert_refused(&again, WRONG_CODE);
+    let replacement = signed.json()["recovery_code"].as_str().unwrap_or_default().to_owned();
+    challenge(&app, &password_step(&app, "ada@example.com").await, &replacement)
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_browser_sees_the_new_recovery_code_on_the_next_page(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let waiting = app
+        .post("/login")
+        .form([("email", "ada@example.com"), ("password", PASSWORD)])
+        .await;
+
+    let signed = app
+        .post("/two-factor-challenge")
+        .with_cookies_from(&waiting)
+        .form([("code", enabled.recovery_codes[1].as_str())])
+        .await;
+
+    signed.assert_redirect();
+    let shown = app.get("/recovery-code").with_cookies_from(&signed).await;
+    assert!(is_recovery_code(&shown.text()), "{}", shown.text());
+    let later = app.get("/recovery-code").with_cookies_from(&shown).await;
+    assert_eq!(later.text(), "", "shown once");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_code_waits_five_minutes_and_only_after_the_password(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+
+    let unasked = app
+        .post("/two-factor-challenge")
+        .json(json!({ "code": code_now(&enabled.otpauth_url) }))
+        .await;
+    assert_refused(&unasked, EXPIRED);
+
+    let waiting = password_step(&app, "ada@example.com").await;
+    app.travel(6.minutes());
+    let late = challenge(&app, &waiting, &code_now(&enabled.otpauth_url)).await;
+    assert_refused(&late, EXPIRED);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn wrong_codes_are_counted_per_account_before_they_are_checked(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+
+    for _ in 0..5 {
+        let waiting = password_step(&app, "ada@example.com").await;
+        assert_refused(&challenge(&app, &waiting, "000000").await, WRONG_CODE);
+    }
+    let waiting = password_step(&app, "ada@example.com").await;
+    challenge(&app, &waiting, &code_now(&enabled.otpauth_url))
+        .await
+        .assert_status(429);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn five_wrong_codes_in_a_row_warn_the_owner_once_an_hour(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    enabled(&app, "ada@example.com").await?;
+    db::table(TABLE)
+        .filter(col("user_id").eq(ada.id))
+        .update(values! { totp_failures: 3 })
+        .await?;
+    let mail = mail::fake();
+    let events = event::fake();
+
+    challenge(&app, &password_step(&app, "ada@example.com").await, "000000").await;
+    assert!(
+        mail.queued::<TwoFactorNotice>().is_empty(),
+        "four in a row are no warning yet"
+    );
+    for _ in 0..2 {
+        challenge(&app, &password_step(&app, "ada@example.com").await, "000000").await;
+    }
+
+    assert_eq!(mail.queued::<TwoFactorNotice>().len(), 1, "one warning an hour");
+    events.assert_dispatched_where::<SecondFactorFailed>(|event| event.consecutive == 6);
+    assert_eq!(logged(Kind::SecondFactorFailed).await?, 3);
+    app.travel(61.minutes());
+    challenge(&app, &password_step(&app, "ada@example.com").await, "000000").await;
+    assert_eq!(mail.queued::<TwoFactorNotice>().len(), 2);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_hundred_wrong_app_codes_spend_its_secret_but_not_the_recovery_codes(
+    app: Application,
+) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    db::table(TABLE)
+        .filter(col("user_id").eq(ada.id))
+        .update(values! { totp_failures: 99 })
+        .await?;
+    let events = event::fake();
+
+    challenge(&app, &password_step(&app, "ada@example.com").await, "000000").await;
+
+    events.assert_dispatched_where::<SecondFactorSpent>(|event| event.user_id == ada.id);
+    assert_eq!(logged(Kind::SecondFactorSpent).await?, 1);
+    let right = challenge(
+        &app,
+        &password_step(&app, "ada@example.com").await,
+        &code_now(&enabled.otpauth_url),
+    )
+    .await;
+    assert_refused(&right, WRONG_CODE);
+    challenge(
+        &app,
+        &password_step(&app, "ada@example.com").await,
+        &enabled.recovery_codes[0],
+    )
+    .await
+    .assert_ok();
+    let spent = status(&app, &enabled.session).await;
+    assert_eq!(spent["app_spent"], true);
+    app.post("/profile/two-factor")
+        .with_cookies_from(&enabled.session)
+        .json(json!({}))
+        .await
+        .assert_created();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_hundred_wrong_recovery_codes_delete_them(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    db::table(TABLE)
+        .filter(col("user_id").eq(ada.id))
+        .update(values! { recovery_failures: 99 })
+        .await?;
+
+    challenge(
+        &app,
+        &password_step(&app, "ada@example.com").await,
+        "AAAA-AAAAAA-AAAAAAAA",
+    )
+    .await;
+
+    assert_eq!(recovery_codes_left(&ada).await?, 0);
+    challenge(
+        &app,
+        &password_step(&app, "ada@example.com").await,
+        &enabled.recovery_codes[0],
+    )
+    .await
+    .assert_unprocessable();
+    challenge(
+        &app,
+        &password_step(&app, "ada@example.com").await,
+        &code_now(&enabled.otpauth_url),
+    )
+    .await
+    .assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn only_a_code_of_the_same_kind_starts_its_count_anew(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    db::table(TABLE)
+        .filter(col("user_id").eq(ada.id))
+        .update(values! { totp_failures: 50, recovery_failures: 50 })
+        .await?;
+
+    challenge(
+        &app,
+        &password_step(&app, "ada@example.com").await,
+        &code_now(&enabled.otpauth_url),
+    )
+    .await
+    .assert_no_content();
+
+    assert_eq!(column(&ada, "totp_failures").await?, Some(0));
+    assert_eq!(column(&ada, "recovery_failures").await?, Some(50));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn switching_it_off_takes_everything_away(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let mail = mail::fake();
+    let events = event::fake();
+
+    app.delete("/profile/two-factor")
+        .with_cookies_from(&enabled.session)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    assert_eq!(column(&ada, "id").await?, None);
+    assert_eq!(recovery_codes_left(&ada).await?, 0);
+    events.assert_dispatched_where::<TwoFactorDisabled>(|event| event.user_id == ada.id);
+    mail.assert_queued::<TwoFactorNotice>();
+    assert_eq!(logged(Kind::TwoFactorDisabled).await?, 1);
+    signed_in(&app, "ada@example.com").await;
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_second_factor_the_account_must_have_stays_on(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let mut ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    update!(ada { is_admin: true }).await?;
+
+    let refused = app
+        .delete("/profile/two-factor")
+        .with_cookies_from(&enabled.session)
+        .json(json!({}))
+        .await;
+
+    assert_refused(&refused, REQUIRED_HERE);
+    assert!(column(&ada, "id").await?.is_some());
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn new_recovery_codes_replace_the_old_ones(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let mail = mail::fake();
+
+    let renewed = app
+        .post("/profile/two-factor/recovery-codes")
+        .with_cookies_from(&enabled.session)
+        .json(json!({}))
+        .await;
+
+    renewed.assert_ok();
+    assert_eq!(renewed.json()["recovery_codes"].as_array().map(Vec::len), Some(8));
+    assert_eq!(recovery_codes_left(&ada).await?, 8);
+    mail.assert_queued::<TwoFactorNotice>();
+    let old = challenge(
+        &app,
+        &password_step(&app, "ada@example.com").await,
+        &enabled.recovery_codes[0],
+    )
+    .await;
+    assert_refused(&old, WRONG_CODE);
+    let new = renewed.json()["recovery_codes"][0]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    challenge(&app, &password_step(&app, "ada@example.com").await, &new)
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn nobody_sets_it_up_while_the_settings_offer_none(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    app.scope(laravel_rust_authentication::Methods::current).await?;
+    db::table("features")
+        .filter(col("name").eq("authentication_methods"))
+        .update(values! { value: json!({ "two_factor": "off" }).to_string() })
+        .await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+
+    app.post("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn sudo_asks_an_account_with_a_second_factor_for_a_code(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let session = challenge(
+        &app,
+        &password_step(&app, "ada@example.com").await,
+        &code_now(&enabled.otpauth_url),
+    )
+    .await;
+    app.travel(30.seconds());
+    let confirm = |session: &TestResponse, code: Option<String>| {
+        app.post("/profile/confirm-password")
+            .with_cookies_from(session)
+            .json(json!({ "password": PASSWORD, "code": code }))
+    };
+
+    assert_refused(&confirm(&session, None).await, CODE_REQUIRED);
+    assert_refused(&confirm(&session, Some("000000".to_owned())).await, WRONG_CODE);
+    assert_eq!(
+        column(&ada, "totp_failures").await?,
+        Some(1),
+        "counted as on the sign-in"
+    );
+    let confirmed = confirm(&session, Some(code_now(&enabled.otpauth_url))).await;
+    confirmed.assert_no_content();
+    let with_recovery_code = confirm(&confirmed, Some(enabled.recovery_codes[0].clone())).await;
+    with_recovery_code.assert_ok();
+    assert!(is_recovery_code(
+        with_recovery_code.json()["recovery_code"].as_str().unwrap_or_default()
+    ));
+    assert_eq!(recovery_codes_left(&ada).await?, 8);
+
+    Ok(())
+}

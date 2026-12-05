@@ -46,6 +46,20 @@ pub(crate) async fn end_sessions(user_id: i64) -> laravel::Result<u64> {
         .await
 }
 
+/// Deletes the stored sessions of the account but the one of `session`, which stays signed in.
+pub(crate) async fn end_other_sessions(user_id: i64, session: &laravel::session::Session) -> laravel::Result<u64> {
+    let config = laravel::config();
+    if !matches!(config.session.driver, Driver::Database) {
+        return Ok(0);
+    }
+
+    db::table(config.session.table.as_str())
+        .filter(col("user_id").eq(user_id))
+        .filter(col("id").ne(session.id()))
+        .delete()
+        .await
+}
+
 /// Drops the account's link to reset its password, if one waits: for a password set some other way, or an account that
 /// is shut. The framework keeps its token under this key.
 pub(crate) async fn drop_reset_link(user_id: i64) -> laravel::Result<()> {

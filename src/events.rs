@@ -71,3 +71,53 @@ pub struct Registered {
     /// The new account.
     pub user_id: i64,
 }
+
+/// Two-factor sign-in was switched on for an account.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct TwoFactorEnabled {
+    /// The account.
+    pub user_id: i64,
+}
+
+/// Two-factor sign-in was switched off for an account, by its owner or by whoever looks after accounts.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct TwoFactorDisabled {
+    /// The account.
+    pub user_id: i64,
+}
+
+/// An account got new recovery codes in place of the old ones.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct RecoveryCodesRegenerated {
+    /// The account.
+    pub user_id: i64,
+}
+
+/// An account signed in with a recovery code.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct RecoveryCodeUsed {
+    /// The account.
+    pub user_id: i64,
+}
+
+/// A wrong code from the app or a wrong recovery code for an account whose password was right.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct SecondFactorFailed {
+    /// The account.
+    pub user_id: i64,
+    /// Wrong codes of this kind in a row.
+    pub consecutive: i64,
+}
+
+/// 100 wrong codes in a row spent an account's app secret or its recovery codes.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct SecondFactorSpent {
+    /// The account.
+    pub user_id: i64,
+}

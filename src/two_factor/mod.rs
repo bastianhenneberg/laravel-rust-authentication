@@ -1,0 +1,545 @@
+//! Two-factor sign-in: codes from an authenticator app (TOTP, RFC 6238) and recovery codes for when the phone is gone.
+//!
+//! The secret is 160 random bits, kept encrypted with `APP_KEY` (RFC 4226 §4 R6), and works only once a first code
+//! confirmed it. Each time step counts once (RFC 6238 §5.2). Wrong codes count per account, five a minute and twenty an
+//! hour, and in a row in the database: from five the owner hears of it, at 100 the app's secret or the recovery codes
+//! are spent (NIST SP 800-63B §3.2.2) and only a new setup brings them back. Changing anything asks for sudo, which
+//! for an account with a second factor holds a code too.
+
+pub mod challenge;
+mod codes;
+mod failures;
+mod qr;
+
+use laravel::crypt;
+use laravel::db::{self, col, values};
+use laravel::mail;
+use laravel::prelude::*;
+use laravel::rate_limit::{self, Limit};
+use laravel::time::Timestamp;
+use laravel::validation::{ValidRequest, invalid};
+use serde::Serialize;
+use totp_rs::{Builder, Secret, Totp};
+
+pub use codes::RecoveryCodes;
+
+use crate::events::{RecoveryCodesRegenerated, TwoFactorDisabled, TwoFactorEnabled};
+use crate::mail::{SecurityContact, TwoFactorNews, TwoFactorNotice};
+use crate::revoke;
+use crate::security_log::{self, Kind, Origin};
+use crate::sudo::{self, Sudo};
+use crate::throttle::{self, Throttled};
+use crate::{AuthenticationUser, Methods, TwoFactor};
+
+/// The message for a code that doesn't work.
+pub const WRONG_CODE: &str = "The code is invalid.";
+
+/// The message for a change that needs a code, without one.
+pub const CODE_REQUIRED: &str = "Enter a code from your authenticator app or a recovery code.";
+
+/// The message for setting up while two-factor sign-in is on and works.
+pub const ALREADY_ON: &str = "Two-factor sign-in is on already.";
+
+/// The message for confirming without a setup that waits.
+pub const NOT_PENDING: &str = "Start setting up two-factor sign-in first.";
+
+/// The message for a change to two-factor sign-in while it is off.
+pub const NOT_ON: &str = "Two-factor sign-in is off.";
+
+/// The message for switching off a second factor the account has to have.
+pub const REQUIRED_HERE: &str = "This account has to sign in with a second factor, so it can't be switched off.";
+
+const TABLE: &str = "authentication_two_factor";
+
+/// Wrong codes an account may type, counted before each is checked so parallel guesses can't all slip through.
+const CODES_PER_ACCOUNT: [(&str, Limit); 2] = [("minute", Limit::per_minute(5)), ("hour", Limit::per_hour(20))];
+
+/// Where an account's two-factor sign-in stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum State {
+    /// Off.
+    Off,
+    /// A secret waits for the first code from the app; until then nothing asks for one.
+    Pending,
+    /// On: signing in asks for a code.
+    On,
+}
+
+/// What the account's two-factor sign-in looks like now: `GET /two-factor`.
+#[derive(Debug, Serialize)]
+pub struct Status {
+    state: State,
+    /// Whether 100 wrong codes spent the app's secret: set it up again.
+    app_spent: bool,
+    recovery_codes_left: u64,
+    /// Only while a setup waits for its first code.
+    setup: Option<Setup>,
+}
+
+/// What the authenticator app needs while setting up: a QR code, the link to open it in an app on this device, and
+/// the secret to type, in groups of four.
+#[derive(Serialize)]
+pub struct Setup {
+    svg: String,
+    otpauth_url: String,
+    secret: String,
+}
+
+impl std::fmt::Debug for Setup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Setup(hidden)")
+    }
+}
+
+/// The account's row, as far as signing in needs it.
+#[derive(Debug, Default)]
+struct Record {
+    secret: Option<String>,
+    pending_secret: Option<String>,
+    on: bool,
+    app_spent: bool,
+}
+
+async fn record(user_id: i64) -> laravel::Result<Record> {
+    let row = db::table(TABLE)
+        .filter(col("user_id").eq(user_id))
+        .select(["secret", "pending_secret", "confirmed_at", "totp_spent_at"])
+        .first::<(Option<String>, Option<String>, Option<Timestamp>, Option<Timestamp>)>()
+        .await?;
+
+    Ok(
+        row.map_or_default(|(secret, pending_secret, confirmed_at, spent_at)| Record {
+            secret,
+            pending_secret,
+            on: confirmed_at.is_some(),
+            app_spent: spent_at.is_some(),
+        }),
+    )
+}
+
+/// Whether signing in to the account asks for a second factor.
+pub(crate) async fn is_on(user_id: i64) -> laravel::Result<bool> {
+    Ok(record(user_id).await?.on)
+}
+
+/// Whether the account has to have a second factor: everyone has while the settings require it, and whoever manages
+/// accounts while the managers' rule is on.
+///
+/// # Errors
+///
+/// Fails when the settings or the account's permissions can't be read.
+pub async fn required_for<U: AuthenticationUser>(user: &U) -> laravel::Result<bool> {
+    let methods = Methods::current().await?;
+    if methods.two_factor() == TwoFactor::Required {
+        return Ok(true);
+    }
+
+    Ok(methods.managers_need_second_factor() && user.manages_accounts().await?)
+}
+
+/// What a code proved, if anything.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Checked {
+    /// A code from the app.
+    App,
+    /// A recovery code, now used up.
+    Recovery,
+    /// Nothing.
+    Wrong,
+    /// Too many wrong codes for now.
+    Throttled(Throttled),
+}
+
+/// Checks `code` against the account's second factor: six digits against the app, anything else as a recovery code.
+/// Counts it within the account's limits, and a wrong one in a row toward spending that kind.
+pub(crate) async fn check<U: AuthenticationUser>(user: &U, code: &str, origin: &Origin) -> laravel::Result<Checked> {
+    let user_id = user.auth_id();
+    for (per, limit) in CODES_PER_ACCOUNT {
+        if let Some(throttled) = throttle::take(&format!("authentication:code-{per}:{user_id}"), limit).await? {
+            return Ok(Checked::Throttled(throttled));
+        }
+    }
+
+    let checked = match app_code(code) {
+        Some(digits) => {
+            if accept_app_code(user, &digits).await? {
+                failures::succeeded(user_id, failures::Kind::App).await?;
+                Checked::App
+            } else {
+                failures::failed(user, failures::Kind::App, origin).await?;
+                Checked::Wrong
+            }
+        }
+        None => {
+            if codes::redeem(user_id, code).await? {
+                failures::succeeded(user_id, failures::Kind::Recovery).await?;
+                Checked::Recovery
+            } else {
+                failures::failed(user, failures::Kind::Recovery, origin).await?;
+                Checked::Wrong
+            }
+        }
+    };
+    if checked != Checked::Wrong {
+        for (per, _) in CODES_PER_ACCOUNT {
+            rate_limit::clear(&format!("authentication:code-{per}:{user_id}")).await?;
+        }
+    }
+
+    Ok(checked)
+}
+
+/// The six digits of a code from the app, typed with or without spaces; `None` for anything else.
+fn app_code(code: &str) -> Option<String> {
+    let digits: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+
+    (digits.len() == 6 && digits.chars().all(|c| c.is_ascii_digit())).then_some(digits)
+}
+
+/// Whether `digits` is a code of the account's confirmed secret, for a time step later than the last one accepted;
+/// decided in the update, so two requests can't both use one. A spent secret takes none.
+async fn accept_app_code<U: AuthenticationUser>(user: &U, digits: &str) -> laravel::Result<bool> {
+    let record = record(user.auth_id()).await?;
+    let (true, false, Some(secret)) = (record.on, record.app_spent, record.secret) else {
+        return Ok(false);
+    };
+    let Some(step) = step_of(user, &crypt::decrypt_string(&secret)?, digits)? else {
+        return Ok(false);
+    };
+    let user_id = user.auth_id();
+    let accepted = db::query!(
+        "UPDATE authentication_two_factor SET last_step = {step}
+            WHERE user_id = {user_id} AND (last_step IS NULL OR last_step < {step})"
+    )
+    .update()
+    .await?;
+
+    Ok(accepted > 0)
+}
+
+/// The time step a code of `secret` belongs to, accepting the one before and after for clocks that drift.
+fn step_of<U: AuthenticationUser>(user: &U, secret: &str, digits: &str) -> laravel::Result<Option<i64>> {
+    let now = u64::try_from(laravel::now().timestamp().as_second()).unwrap_or_default();
+
+    Ok(totp(user, secret)?
+        .check(digits, now)
+        .and_then(|step| i64::try_from(step).ok()))
+}
+
+fn totp<U: AuthenticationUser>(user: &U, secret: &str) -> laravel::Result<Totp> {
+    let secret = Secret::try_from_base32(secret)?;
+
+    Builder::new()
+        .with_secret(secret)
+        .with_issuer(Some(laravel::config().app.name.replace(':', "")))
+        .with_account_name(user.email())
+        .build()
+        .map_err(laravel::Error::from)
+}
+
+/// 160 random bits in base32, as authenticator apps take them.
+fn new_secret() -> laravel::Result<String> {
+    let mut bytes = [0_u8; 20];
+    getrandom::fill(&mut bytes)?;
+
+    Ok(Secret::from(bytes).to_base32())
+}
+
+/// The code to confirm the setup with, or to change two-factor sign-in.
+#[derive(Debug)]
+#[laravel::input]
+#[validate(anyone)]
+pub struct Code {
+    #[validate(required)]
+    code: String,
+}
+
+/// `GET /two-factor`, among the account's routes: where its two-factor sign-in stands.
+///
+/// While a setup waits, it holds the QR code, the `otpauth://` link and the secret. Once confirmed, the secret never
+/// leaves the server again.
+///
+/// # Errors
+///
+/// Fails when the account's row can't be read or the secret decrypted.
+pub async fn show<U: AuthenticationUser>(user: Authenticated<U>) -> laravel::Result<Json<Status>> {
+    let record = record(user.auth_id()).await?;
+    let setup = match &record.pending_secret {
+        Some(secret) => Some(setup(&*user, &crypt::decrypt_string(secret)?)?),
+        None => None,
+    };
+    let state = match (record.on, setup.is_some()) {
+        (_, true) => State::Pending,
+        (true, false) => State::On,
+        (false, false) => State::Off,
+    };
+
+    Ok(Json(Status {
+        state,
+        app_spent: record.app_spent,
+        recovery_codes_left: codes::left(user.auth_id()).await?,
+        setup,
+    }))
+}
+
+fn setup<U: AuthenticationUser>(user: &U, secret: &str) -> laravel::Result<Setup> {
+    let otpauth_url = totp(user, secret)?.to_url()?;
+    let grouped = secret
+        .as_bytes()
+        .chunks(4)
+        .map(|group| String::from_utf8_lossy(group).into_owned())
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    Ok(Setup {
+        svg: qr::svg(&otpauth_url)?,
+        otpauth_url,
+        secret: grouped,
+    })
+}
+
+/// `POST /two-factor`: starts setting up with a new secret.
+///
+/// It asks for sudo, so a stranger at an open screen can't put their own phone in. Starting again replaces a secret that waits. While the app's secret is spent, this sets it up anew; the
+/// spent one stays until the new one works.
+///
+/// A JSON client gets `201`, a browser goes back.
+///
+/// # Errors
+///
+/// `404` while the settings offer no two-factor sign-in; [`ALREADY_ON`] while it is on and works; `423` without sudo.
+pub async fn store<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    session: Session,
+    request: Request,
+) -> laravel::Result<Response> {
+    laravel::abort_if(Methods::current().await?.two_factor() == TwoFactor::Off, 404)?;
+    let Some(_sudo) = Sudo::current(&session, &*user) else {
+        return sudo::required(&request);
+    };
+    let current = record(user.auth_id()).await?;
+    if current.on && !current.app_spent {
+        invalid!(code => ALREADY_ON);
+    }
+
+    let pending = crypt::encrypt_string(&new_secret()?)?;
+    let now = Timestamp::from(laravel::now());
+    db::table(TABLE)
+        .upsert(
+            values! { user_id: user.auth_id(), pending_secret: &pending, created_at: now, updated_at: now },
+            ["user_id"],
+            values! { pending_secret: &pending, updated_at: now },
+        )
+        .await?;
+
+    if request.wants_json() {
+        return Ok(StatusCode::CREATED.into_response());
+    }
+
+    Ok(Redirect::back().into_response())
+}
+
+/// Recovery codes in plain text, only in this answer.
+#[derive(Debug, Serialize)]
+pub struct Confirmed {
+    recovery_codes: RecoveryCodes,
+}
+
+/// `PUT /two-factor`: switches two-factor sign-in on once a code shows the app holds the waiting secret.
+///
+/// It answers with eight recovery codes, in plain text only here. Every other session of the account ends, so none that someone
+/// else had outlasts the second factor; the owner gets a mail.
+///
+/// # Errors
+///
+/// [`NOT_PENDING`] without a waiting setup, [`WRONG_CODE`] for a code that doesn't fit it; `423` without sudo.
+pub async fn update<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    session: Session,
+    input: ValidRequest<Code>,
+) -> laravel::Result<Response> {
+    let request = input.request();
+    let Some(_sudo) = Sudo::current(&session, &*user) else {
+        return sudo::required(request);
+    };
+    let user_id = user.auth_id();
+    let Some(pending) = record(user_id).await?.pending_secret else {
+        invalid!(code => NOT_PENDING);
+    };
+    for (per, limit) in CODES_PER_ACCOUNT {
+        if let Some(throttled) = throttle::take(&format!("authentication:code-{per}:{user_id}"), limit).await? {
+            return throttle::refuse(request, "code", throttled);
+        }
+    }
+    let Some(digits) = app_code(&input.code) else {
+        invalid!(code => WRONG_CODE);
+    };
+    let Some(step) = step_of(&*user, &crypt::decrypt_string(&pending)?, &digits)? else {
+        invalid!(code => WRONG_CODE);
+    };
+
+    let recovery_codes = db::transaction(async |_| {
+        // Exactly the secret the code was checked against: a setup started meanwhile replaced it...
+        let now = Timestamp::from(laravel::now());
+        let confirmed = db::table(TABLE)
+            .filter(col("user_id").eq(user_id))
+            .filter(col("pending_secret").eq(&pending))
+            .update(values! {
+                secret: &pending,
+                pending_secret: None::<String>,
+                confirmed_at: now,
+                last_step: step,
+                totp_failures: 0,
+                totp_spent_at: None::<Timestamp>,
+                recovery_failures: 0,
+                recovery_spent_at: None::<Timestamp>,
+                updated_at: now,
+            })
+            .await?;
+        if confirmed == 0 {
+            invalid!(code => NOT_PENDING);
+        }
+        codes::replace(user_id).await
+    })
+    .await?;
+    for (per, _) in CODES_PER_ACCOUNT {
+        rate_limit::clear(&format!("authentication:code-{per}:{user_id}")).await?;
+    }
+
+    revoke::end_other_sessions(user_id, &session).await?;
+    changed(
+        &*user,
+        TwoFactorNews::Enabled,
+        Kind::TwoFactorEnabled,
+        &Origin::of(request),
+    )
+    .await?;
+    TwoFactorEnabled { user_id }.dispatch().await?;
+
+    Ok(Json(Confirmed { recovery_codes }).into_response())
+}
+
+/// `DELETE /two-factor`: switches two-factor sign-in off.
+///
+/// It asks for sudo, which for this account held a code. The secret, a waiting one and every recovery code go, every other session ends, and the owner gets a mail.
+///
+/// # Errors
+///
+/// [`NOT_ON`] while it is off; [`REQUIRED_HERE`] for an account that has to have a second factor; `423` without sudo.
+pub async fn destroy<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    session: Session,
+    request: Request,
+) -> laravel::Result<Response> {
+    let Some(_sudo) = Sudo::current(&session, &*user) else {
+        return sudo::required(&request);
+    };
+    let user_id = user.auth_id();
+    if !is_on(user_id).await? {
+        invalid!(code => NOT_ON);
+    }
+    if required_for(&*user).await? {
+        invalid!(code => REQUIRED_HERE);
+    }
+
+    forget(user_id).await?;
+    revoke::end_other_sessions(user_id, &session).await?;
+    changed(
+        &*user,
+        TwoFactorNews::Disabled,
+        Kind::TwoFactorDisabled,
+        &Origin::of(&request),
+    )
+    .await?;
+    TwoFactorDisabled { user_id }.dispatch().await?;
+
+    if request.wants_json() {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+
+    Ok(Redirect::back().into_response())
+}
+
+/// `POST /two-factor/recovery-codes`: eight new recovery codes in place of the old ones, after sudo, which for this
+/// account held a code. In plain text only in this answer; the owner gets a mail.
+///
+/// # Errors
+///
+/// [`NOT_ON`] while two-factor sign-in is off; `423` without sudo.
+pub async fn regenerate<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    session: Session,
+    request: Request,
+) -> laravel::Result<Response> {
+    let Some(_sudo) = Sudo::current(&session, &*user) else {
+        return sudo::required(&request);
+    };
+    let user_id = user.auth_id();
+    if !is_on(user_id).await? {
+        invalid!(code => NOT_ON);
+    }
+
+    let recovery_codes = db::transaction(async |_| {
+        // New codes are a new authenticator: their count starts anew...
+        db::table(TABLE)
+            .filter(col("user_id").eq(user_id))
+            .update(values! { recovery_failures: 0, recovery_spent_at: None::<Timestamp> })
+            .await?;
+        codes::replace(user_id).await
+    })
+    .await?;
+    changed(
+        &*user,
+        TwoFactorNews::NewRecoveryCodes,
+        Kind::RecoveryCodesRegenerated,
+        &Origin::of(&request),
+    )
+    .await?;
+    RecoveryCodesRegenerated { user_id }.dispatch().await?;
+
+    Ok(Json(Confirmed { recovery_codes }).into_response())
+}
+
+/// Takes the secret, a waiting one and every recovery code away.
+pub(crate) async fn forget(user_id: i64) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        db::table(TABLE).filter(col("user_id").eq(user_id)).delete().await?;
+        codes::forget(user_id).await
+    })
+    .await
+}
+
+/// Logs the change and mails the owner.
+async fn changed<U: AuthenticationUser>(
+    user: &U,
+    news: TwoFactorNews,
+    kind: Kind,
+    origin: &Origin,
+) -> laravel::Result<()> {
+    security_log::record(user.auth_id(), kind, origin).await?;
+    notify(user, news).await
+}
+
+pub(crate) async fn notify<U: AuthenticationUser>(user: &U, news: TwoFactorNews) -> laravel::Result<()> {
+    let contact = laravel::resolve::<SecurityContact>().await?;
+
+    mail::to(user.email())
+        .queue(TwoFactorNotice::new(user.mail_locale(), news, (*contact).clone()))
+        .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::app_code;
+
+    #[test]
+    fn six_digits_are_a_code_of_the_app_with_or_without_spaces() {
+        assert_eq!(app_code("123 456").as_deref(), Some("123456"));
+        assert_eq!(app_code(" 123456 ").as_deref(), Some("123456"));
+        assert_eq!(app_code("12345"), None);
+        assert_eq!(app_code("1234567"), None);
+        assert_eq!(app_code("ABCDEF"), None);
+    }
+}

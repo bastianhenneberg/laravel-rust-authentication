@@ -46,6 +46,20 @@ pub enum Kind {
     PasswordChanged,
     /// The account was made from a confirmed sign-up.
     Registered,
+    /// Two-factor sign-in was switched on.
+    TwoFactorEnabled,
+    /// Two-factor sign-in was switched off.
+    TwoFactorDisabled,
+    /// Two-factor sign-in was switched off by whoever looks after accounts.
+    TwoFactorReset,
+    /// The account got new recovery codes in place of the old ones.
+    RecoveryCodesRegenerated,
+    /// It signed in with a recovery code and got a new one in its place.
+    RecoveryCodeUsed,
+    /// A wrong code from the app or a wrong recovery code.
+    SecondFactorFailed,
+    /// 100 wrong codes in a row spent the app's secret or the recovery codes.
+    SecondFactorSpent,
 }
 
 /// One entry of the log.
