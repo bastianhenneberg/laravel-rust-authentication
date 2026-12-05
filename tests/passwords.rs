@@ -349,3 +349,24 @@ async fn rehash_keeps_tokens(app: Application) -> laravel::Result<()> {
 
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn a_mailbox_gets_at_most_four_reset_links_an_hour(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    for minute in 0..60u8 {
+        app.post("/forgot-password")
+            .with_ip([203, 0, 113, minute])
+            .json(json!({ "email": "ada@example.com" }))
+            .await
+            .assert_status(202);
+        app.travel(1.minutes());
+    }
+    mailed::mailed::<ResetPasswordLink>(&mail, 4).await;
+    laravel::task::sleep(200.milliseconds()).await;
+
+    mail.assert_queued_times::<ResetPasswordLink>(4);
+
+    Ok(())
+}

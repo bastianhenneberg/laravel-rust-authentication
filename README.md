@@ -36,13 +36,14 @@ magic links besides. [Deutsch](README.de.md)
   10 by default), passkeys, and a mail on sign-in from a new device. A setting that can't be read is taken in its safe
   direction. `Methods::loosens` names each change that opens something.
 - **A forgotten password.** `POST /forgot-password` mails a link, the same answer for every address and as fast: the
-  account is looked up and the mail queued after the answer went out; `PUT
-  /reset-password` sets the new password with it. The link carries its token and the address in the fragment
-  (`/reset-password#token=…&email=…`), which no browser sends to a server, so no log sees them; it is built from
-  `APP_URL`, never from the request's host. It works once, for 60 minutes; a new one replaces it at the earliest 15
-  minutes after it went out, so whoever asks for links for someone else's address can't spoil theirs right away. A reset ends every session, makes every
-  other device new, lifts the lock on new devices and mails the owner; it signs nobody in, so it never skips a second
-  factor. The event `PasswordChanged` lets the application end what the old password let in, such as API tokens.
+  account is looked up and the mail queued after the answer went out; `PUT /reset-password` sets the new password with
+  it. The link carries its token and the address in the fragment (`/reset-password#token=…&email=…`), which no browser
+  sends to a server, so no log sees them; it is built from `APP_URL`, never from the request's host. It works once, for
+  60 minutes; a new one replaces it at the earliest 15 minutes after it went out, so whoever asks for links for someone
+  else's address can't spoil theirs right away, and a mailbox gets at most four an hour. A reset ends every session,
+  makes every other device new, lifts the lock on new devices and mails the owner; it signs nobody in, so it never skips
+  a second factor. The event `PasswordChanged` lets the application end what the old password let in, such as API
+  tokens.
 - **Passwords as NIST asks.** At least 15 characters whatever the second factor's setting, no composition rules,
   at most 72 bytes (bcrypt's limit, refused rather than cut). That is 72 letters of plain ASCII, but fewer with
   umlauts or other scripts, which take two to four bytes each: a long passphrase full of them can hit it before NIST's

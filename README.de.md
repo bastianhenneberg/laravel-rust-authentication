@@ -40,15 +40,14 @@ Anmelde-Links per Mail. [English](README.md)
   Einstellung, die sich nicht lesen lässt, gilt in ihrer sicheren Richtung. `Methods::loosens` nennt jede Änderung,
   die etwas öffnet.
 - **Ein vergessenes Passwort.** `POST /forgot-password` schickt einen Link, mit derselben Antwort für jede Adresse und
-  ebenso schnell: Das Konto wird erst nach der Antwort gesucht und die Mail dann eingereiht;
-  `PUT /reset-password` setzt damit das neue Passwort. Der Link trägt Token und Adresse im Fragment
-  (`/reset-password#token=…&email=…`), das kein Browser an einen Server schickt, also sieht sie kein Log; gebaut wird
-  er aus `APP_URL`, nie aus dem Host der Anfrage. Er gilt einmal, 60 Minuten lang; ein neuer ersetzt ihn frühestens 15
-  Minuten nach dem Versand, so kann wer Links für eine fremde Adresse anfordert den des Besitzers nicht sofort
-  verderben. Ein Zurücksetzen beendet jede
-  Sitzung, macht jedes andere Gerät neu, hebt die Sperre für neue Geräte auf und schreibt dem Besitzer; es meldet
-  niemanden an, umgeht also nie einen zweiten Faktor. Mit dem Ereignis `PasswordChanged` beendet die Anwendung, was
-  das alte Passwort öffnete, etwa API-Tokens.
+  ebenso schnell: Das Konto wird erst nach der Antwort gesucht und die Mail dann eingereiht; `PUT /reset-password` setzt
+  damit das neue Passwort. Der Link trägt Token und Adresse im Fragment (`/reset-password#token=…&email=…`), das kein
+  Browser an einen Server schickt, also sieht sie kein Log; gebaut wird er aus `APP_URL`, nie aus dem Host der Anfrage.
+  Er gilt einmal, 60 Minuten lang; ein neuer ersetzt ihn frühestens 15 Minuten nach dem Versand, so kann wer Links für
+  eine fremde Adresse anfordert den des Besitzers nicht sofort verderben, und ein Postfach bekommt höchstens vier je
+  Stunde. Ein Zurücksetzen beendet jede Sitzung, macht jedes andere Gerät neu, hebt die Sperre für neue Geräte auf und
+  schreibt dem Besitzer; es meldet niemanden an, umgeht also nie einen zweiten Faktor. Mit dem Ereignis
+  `PasswordChanged` beendet die Anwendung, was das alte Passwort öffnete, etwa API-Tokens.
 - **Passwörter, wie NIST es verlangt.** Mindestens 15 Zeichen, gleich wie der zweite Faktor eingestellt ist, keine
   Zusammensetzungsregeln, höchstens 72 Byte (Grenze von bcrypt, abgelehnt statt gekürzt). Das sind 72 Zeichen in
   einfachem ASCII, aber weniger mit Umlauten oder anderen Schriften, die zwei bis vier Byte je Zeichen brauchen: Eine
