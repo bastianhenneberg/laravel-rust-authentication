@@ -1,6 +1,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize};
+use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
 /// An email address as the package compares and stores it: without surrounding spaces and in lower case, so
 /// `Ada@Example.com ` and `ada@example.com` are one account.
@@ -24,24 +25,45 @@ pub struct EmailAddress(String);
 pub struct InvalidEmail;
 
 impl EmailAddress {
-    /// The address in `text`, trimmed and in lower case.
+    /// The address in `text`, trimmed, in lower case and with its domain in ASCII (`xn--…` for an international one),
+    /// so each mailbox has one way of writing it.
     ///
-    /// It checks only what keeps one account from having two addresses and an address from adding a line to a mail's
-    /// headers. Whether a mailbox exists, the framework's `email` rule on the form and the confirmation mail tell.
+    /// It takes what the framework sends mail to (the `email` rule's check, which a mail runs again before it goes
+    /// out) and refuses besides what would let one mailbox have two accounts or hide what an address is: a quoted
+    /// local part, a domain ending in a dot, and invisible characters such as zero-width spaces, soft hyphens and
+    /// direction marks. Whether the mailbox exists, the confirmation mail tells.
     ///
     /// # Errors
     ///
-    /// [`InvalidEmail`] when `text` holds no address.
+    /// [`InvalidEmail`] when `text` holds no address, or more than one.
     pub fn parse(text: &str) -> Result<Self, InvalidEmail> {
-        let address = text.trim().to_lowercase();
-        let Some((local, domain)) = address.rsplit_once('@') else {
+        let text = text.trim();
+        if text
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || is_invisible(c))
+        {
+            return Err(InvalidEmail);
+        }
+        let Some((local, domain)) = text.rsplit_once('@') else {
             return Err(InvalidEmail);
         };
-        if local.is_empty() || domain.is_empty() || address.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        if local.is_empty() || local.starts_with('"') {
+            return Err(InvalidEmail);
+        }
+        let Ok(domain) = idna::domain_to_ascii_strict(domain) else {
+            return Err(InvalidEmail);
+        };
+        let local = local.to_lowercase();
+        // As the framework checks it: non-ASCII letters are allowed (RFC 6531) and stand in as one ASCII letter...
+        let checked: String = local.chars().map(|c| if c.is_ascii() { c } else { 'a' }).collect();
+        if local.len() > 64
+            || local.len() + 1 + domain.len() > 254
+            || !email_address::EmailAddress::is_valid_local_part(&checked)
+        {
             return Err(InvalidEmail);
         }
 
-        Ok(Self(address))
+        Ok(Self(format!("{local}@{domain}")))
     }
 
     /// The address, as stored.
@@ -49,6 +71,12 @@ impl EmailAddress {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+/// A character of Unicode's category Format, which shows nothing or turns the text around it: two addresses that look
+/// alike would be two mailboxes.
+fn is_invisible(c: char) -> bool {
+    c.general_category() == GeneralCategory::Format
 }
 
 impl fmt::Display for EmailAddress {

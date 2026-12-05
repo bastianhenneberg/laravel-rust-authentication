@@ -26,6 +26,13 @@ laravel-rust = { version = "0.2.0", default-features = false, features = ["datab
 # Both come with the framework already: the stored settings and the session's marker.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The framework checks a mail's addresses with these before sending (idna, email_address: MIT/Apache-2.0, both in its
+# tree already); `EmailAddress` takes exactly what it sends to. Its check isn't public in laravel-rust 0.2.
+email_address = "0.2"
+idna = "1"
+# Unicode's general category (MIT/Apache-2.0, in the framework's tree already), to refuse invisible characters in an
+# address; std has none.
+unicode-properties = "0.1"
 # The framework logs through tracing (MIT) and brings it along: a warning when a stored setting can't be read, or a
 # session signed in around the package is ended.
 tracing = "0.1"

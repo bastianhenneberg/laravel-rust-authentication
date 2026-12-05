@@ -13,4 +13,5 @@ All notable changes to this crate are documented here. The format follows
   process.
 - The switch `pages` (`authentication`) and the settings `Methods` (`authentication_methods`), read setting by setting
   and in the safe direction when a setting can't be read; `Methods::loosens` names the changes that open something.
-- `EmailAddress`, an address trimmed and in lower case.
+- `EmailAddress`, an address trimmed, in lower case and with its domain in ASCII, taking only what the framework sends
+  mail to and refusing invisible characters, so each mailbox has one account.

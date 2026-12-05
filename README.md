@@ -17,7 +17,9 @@ magic links besides. [Deutsch](README.de.md)
   default), magic links (off, only for accounts with a second factor, everyone) and how long they work (5–15 minutes,
   10 by default), passkeys, and a mail on sign-in from a new device. A setting that can't be read is taken in its safe
   direction. `Methods::loosens` names each change that opens something.
-- **One address per account.** `EmailAddress` trims and lowercases what it is given.
+- **One address per account.** `EmailAddress` trims and lowercases what it is given and writes an international domain
+  in ASCII, so one mailbox has one way of writing it. It takes only addresses the framework sends mail to, and
+  refuses lists, quoted local parts and invisible characters such as zero-width spaces or direction marks.
 - **A start that refuses a cache it can't work with.** The application doesn't start on a cache store that keeps
   nothing or, outside a developer's machine and tests, lives in one process: a password reset link sent by one process
   must be checked by another.
