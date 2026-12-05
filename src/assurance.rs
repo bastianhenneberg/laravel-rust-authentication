@@ -8,8 +8,10 @@ use laravel::time::{Span, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::AuthenticationUser;
 use crate::login::Factor;
+use crate::remember::{self, Restored};
+use crate::security_log::{self, Kind, Origin};
+use crate::{AuthenticationUser, sessions, two_factor};
 
 /// Where the framework's session guard keeps the ID of the user it signed in. The framework names it
 /// `laravel::auth::USER_ID_KEY` but doesn't export it in 0.2; a test signs a user in around the package, so a change to
@@ -82,7 +84,27 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
         }
 
         let request = Request::from_http(laravel::axum::http::Request::from_parts(parts, body));
-        Ok(next.run(request).await)
+        // A browser that stays signed in gets a new session here, also one whose session just ended; not on the way
+        // to signing in anew, which replaces what it remembered...
+        let mut renewed = None;
+        if !signs_in::<U>(&request)
+            && !auth.check().await?
+            && let Restored::User { user, cookie } = remember::restore::<U>(&request).await?
+        {
+            auth.login(&user).await?;
+            session.put(
+                Assurance::KEY,
+                Assurance::new(user.auth_id(), vec![Factor::RememberedDevice]),
+            );
+            security_log::record(user.auth_id(), Kind::Remembered, &Origin::of(&request)).await?;
+            renewed = cookie;
+        }
+
+        let response = next.run(request).await;
+        Ok(match renewed {
+            Some(cookie) => response.with_cookie(cookie),
+            None => response,
+        })
     }
 }
 
@@ -102,4 +124,9 @@ impl<U: AuthenticationUser> RequireAssurance<U> {
 
         None
     }
+}
+
+/// Whether the request goes to one of the package's routes that sign in.
+fn signs_in<U: AuthenticationUser>(request: &Request) -> bool {
+    request.route_is(sessions::store::<U>) || request.route_is(two_factor::challenge::store::<U>)
 }

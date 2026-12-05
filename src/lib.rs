@@ -17,6 +17,7 @@ mod assurance;
 mod breaches;
 mod commands;
 mod device;
+pub mod devices;
 mod email;
 pub mod events;
 mod lockout;
@@ -27,6 +28,7 @@ mod methods;
 pub mod password_rules;
 pub mod passwords;
 pub mod registration;
+mod remember;
 mod revoke;
 pub mod security_log;
 pub mod sessions;
@@ -50,7 +52,7 @@ use breaches::BreachCheck;
 pub use email::{EmailAddress, InvalidEmail};
 pub use mail::{
     AlreadyRegistered, ConfirmSignUp, ForgottenDevice, KnownPasswordLink, NewDeviceSignIn, NewDevicesLockedOut,
-    PasswordChangedNotice, ResetPasswordLink, SecurityContact, TwoFactorNews, TwoFactorNotice,
+    PasswordChangedNotice, ResetPasswordLink, SecurityContact, StolenRememberCookie, TwoFactorNews, TwoFactorNotice,
 };
 pub use manage::ManageProof;
 pub use methods::{LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
@@ -83,6 +85,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_two_factor_required", two_factor::REQUIRED_HERE),
     ("authentication_sign_in_again", two_factor::challenge::EXPIRED),
     ("authentication_set_up_two_factor", two_factor::SET_UP_FIRST),
+    ("authentication_this_device", devices::THIS_DEVICE),
 ];
 
 /// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.
@@ -265,6 +268,10 @@ pub fn account_routes<U: AuthenticationUser>(route: &mut Router) {
     route.post("/confirm-password", sudo::store::<U>);
     route.put("/password", passwords::change::<U>);
     route.get("/security-log", security_log::mine::<U>);
+    route.get("/devices", devices::index::<U>);
+    route.delete("/devices", devices::destroy_others::<U>);
+    route.delete("/devices/{key}", devices::destroy::<U>);
+    route.delete("/remembered-devices/{id}", devices::forget::<U>);
     route.get("/two-factor", two_factor::show::<U>);
     route.post("/two-factor", two_factor::store::<U>);
     route.put("/two-factor", two_factor::update::<U>);

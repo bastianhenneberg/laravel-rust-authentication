@@ -124,6 +124,7 @@ pub(crate) async fn forget_all<U: AuthenticationUser>(user: &U) -> laravel::Resu
 /// Makes every device of the account new; a lock stays.
 pub(crate) async fn renew<U: AuthenticationUser>(user: &U) -> laravel::Result<()> {
     new_key(user).await?;
+    crate::remember::forget_all(user.auth_id()).await?;
 
     Ok(())
 }
@@ -131,7 +132,7 @@ pub(crate) async fn renew<U: AuthenticationUser>(user: &U) -> laravel::Result<()
 /// The account's current device key. A password set around the package, such as by an administrator, shows as another
 /// digest and counts as new: every device turns new and the lock lifts. An account without a key yet gets one, and a
 /// lock it has stays.
-async fn key_of<U: AuthenticationUser>(user: &U) -> laravel::Result<String> {
+pub(crate) async fn key_of<U: AuthenticationUser>(user: &U) -> laravel::Result<String> {
     let stored = db::table(TABLE)
         .filter(col("user_id").eq(user.auth_id()))
         .select(["device_key", "password_digest"])
@@ -174,6 +175,6 @@ pub(crate) fn digest<U: AuthenticationUser>(user: &U) -> String {
 }
 
 /// The SHA-256 of `text` in hex.
-fn hex_of(text: &str) -> String {
+pub(crate) fn hex_of(text: &str) -> String {
     hex(&Sha256::digest(text.as_bytes()))
 }

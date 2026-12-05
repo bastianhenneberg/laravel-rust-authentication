@@ -60,6 +60,12 @@ pub enum Kind {
     SecondFactorFailed,
     /// 100 wrong codes in a row spent the app's secret or the recovery codes.
     SecondFactorSpent,
+    /// A browser stayed signed in with its remember cookie.
+    Remembered,
+    /// An old remember cookie came back: every remembered browser was ended.
+    RememberCookieStolen,
+    /// Its owner ended one of its devices, or every other one.
+    DevicesEnded,
 }
 
 /// One entry of the log.

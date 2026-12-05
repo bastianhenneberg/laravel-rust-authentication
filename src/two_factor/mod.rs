@@ -28,11 +28,11 @@ pub use required::{RequireSecondFactor, SET_UP_FIRST};
 
 use crate::events::{RecoveryCodesRegenerated, TwoFactorDisabled, TwoFactorEnabled};
 use crate::mail::{SecurityContact, TwoFactorNews, TwoFactorNotice};
-use crate::revoke;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
 use crate::throttle::{self, Throttled};
 use crate::{AuthenticationUser, Methods, TwoFactor};
+use crate::{remember, revoke};
 
 /// The message for a code that doesn't work.
 pub const WRONG_CODE: &str = "The code is invalid.";
@@ -412,6 +412,8 @@ pub async fn update<U: AuthenticationUser>(
     }
 
     revoke::end_other_sessions(user_id, &session).await?;
+    // A browser that stays signed in signed in without the new factor...
+    remember::forget_all(user_id).await?;
     changed(
         &*user,
         TwoFactorNews::Enabled,

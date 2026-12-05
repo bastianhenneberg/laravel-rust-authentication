@@ -27,6 +27,19 @@ magic links besides. [Deutsch](README.de.md)
   `SignInRefused` fires, because someone knows the password.
 - **Sessions that end.** 12 hours after signing in, however busy (`sessions_last`), and on the next request once
   `may_sign_in` says no, such as for a deactivated account. A session idle longer than `SESSION_LIFETIME` ends before.
+- **Staying signed in, per browser.** With `"remember": true` at `POST /login` (also through the code step), the
+  browser stays signed in for 30 days from then, never longer (OWASP ASVS 7.3.2). Its cookie holds a selector and a
+  verifier the database keeps only as SHA-256; each use renews the verifier. An old verifier that comes back means the
+  cookie was copied: every remembered browser of the account ends, the owner gets a mail (`StolenRememberCookie`) and
+  the event `RememberedDeviceStolen` fires; one used within a minute after the renewal still counts, for requests that
+  crossed. A remembered browser signs in only while `may_sign_in` says yes and the password is the one it was
+  remembered with; a new password, switching on a second factor and a sign-in as anyone in that browser end it.
+  Signing out ends only this browser. The framework's remember cookie, one token for all browsers of an account, is
+  never used.
+- **The account's devices.** Among `account_routes`, `GET /devices` lists the browsers signed in now (browser, IP,
+  last activity, under a key that isn't the session ID) and the remembered ones. `DELETE /devices/{key}`, `DELETE
+  /remembered-devices/{id}` and `DELETE /devices` (every other one) end them, only after sudo, so whoever took over a
+  session can't throw the owner out (OWASP ASVS 7.5.2).
 - **A session check.** `Auth::login` is public framework API: application code, another package or the framework's
   remember cookie can sign a user in without the package. The service provider adds a check to the `web` group that
   ends such a session at its next request. A test request signed in with `acting_as` passes.

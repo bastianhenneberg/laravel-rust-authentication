@@ -11,8 +11,9 @@ pub(crate) fn problem(config: &Config) -> Option<String> {
 fn session_problem(config: &Config) -> Option<String> {
     let on_a_server = !matches!(config.app.env, Environment::Local | Environment::Testing);
     (on_a_server && config.session.driver != Driver::Database).then(|| {
-        "Sessions are kept outside the database, so a session can't be ended from elsewhere: not when its device is \
-         signed out, not when the password changes, not by `authentication:end-sessions`. Set SESSION_DRIVER=database."
+        "Sessions are kept outside the database, so a session can't be listed or ended from elsewhere: not in the \
+         list of devices, not when the password changes, not by `authentication:end-sessions`. Set \
+         SESSION_DRIVER=database."
             .to_owned()
     })
 }

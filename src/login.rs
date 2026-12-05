@@ -17,6 +17,7 @@ use crate::events::{DeviceForgotten, LockedOut, SignInFailed, SignInRefused, Sig
 use crate::lockout::{self, Failure};
 use crate::mail::{ForgottenDevice, NewDeviceSignIn, NewDevicesLockedOut, SecurityContact};
 use crate::password_rules;
+use crate::remember;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::Attempt;
 use crate::two_factor;
@@ -34,6 +35,8 @@ pub enum Factor {
     AuthenticatorApp,
     /// One of its recovery codes.
     RecoveryCode,
+    /// A browser that stayed signed in after signing in with every factor.
+    RememberedDevice,
 }
 
 /// How a try at signing in with a password ended.
@@ -83,6 +86,7 @@ pub struct Verified<U> {
     factors: Vec<Factor>,
     device: Option<KnownDevice>,
     origin: Origin,
+    stay: bool,
 }
 
 impl<U> std::fmt::Debug for Verified<U> {
@@ -103,6 +107,9 @@ pub struct LoggedIn<U> {
     pub user: U,
     /// Send it with the response.
     pub device: Cookie,
+    /// The cookie that keeps the browser signed in, if it is to stay: send it with the response, or take an earlier
+    /// one off the browser.
+    pub remember: Option<Cookie>,
 }
 
 /// Checks `email` and `password` from `request`, counting the try before the password is hashed.
@@ -259,7 +266,14 @@ impl<U: AuthenticationUser> Verified<U> {
             factors,
             device,
             origin,
+            stay: false,
         }
+    }
+
+    /// Keeps this browser signed in for 30 days from now, as the box "Stay signed in" asks, instead of 12 hours.
+    pub const fn stay_signed_in(mut self, stay: bool) -> Self {
+        self.stay = stay;
+        self
     }
 
     /// The account that proved who it is.
@@ -291,8 +305,15 @@ impl<U: AuthenticationUser> Verified<U> {
             tell_of_new_device(&self.user, &self.origin).await?;
         }
 
+        let remember = if self.stay {
+            Some(remember::remember(&self.user, &self.origin).await?)
+        } else {
+            None
+        };
+
         Ok(LoggedIn {
             device: device::remember(&self.user).await?,
+            remember,
             user: self.user,
         })
     }

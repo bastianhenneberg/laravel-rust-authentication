@@ -121,3 +121,12 @@ pub struct SecondFactorSpent {
     /// The account.
     pub user_id: i64,
 }
+
+/// An old remember cookie of an account came back, so two browsers held it: every remembered browser of the account
+/// was ended.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct RememberedDeviceStolen {
+    /// The account.
+    pub user_id: i64,
+}

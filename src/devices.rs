@@ -1,0 +1,218 @@
+//! The account's devices: the browsers signed in now and those that stay signed in.
+//!
+//! Each is ended on its own, or all but this one (OWASP ASVS 7.5.2). Ending one asks for sudo, so whoever took over a
+//! session can't throw the owner out.
+//!
+//! Sessions are found with `SESSION_DRIVER=database`, which the package requires outside development.
+
+use laravel::config::session::Driver;
+use laravel::db::{self, col};
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use laravel::validation::invalid;
+use serde::Serialize;
+
+use crate::device::hex_of;
+use crate::mail::describe;
+use crate::security_log::{self, Kind, Origin};
+use crate::sudo::{self, Sudo};
+use crate::{AuthenticationUser, remember, revoke};
+
+/// The message for ending this browser's own session here instead of signing out.
+pub const THIS_DEVICE: &str = "Sign out to end the session of this browser.";
+
+const REMEMBERED: &str = "authentication_remembered_devices";
+
+/// The account's devices: `GET /devices`.
+#[derive(Debug, Serialize)]
+pub struct Devices {
+    sessions: Vec<SignedIn>,
+    remembered: Vec<Remembered>,
+}
+
+/// A browser signed in now. Its key names it for ending it; it is no session ID.
+#[derive(Debug, Serialize)]
+struct SignedIn {
+    key: String,
+    browser: String,
+    ip: Option<String>,
+    last_active_at: Timestamp,
+    this_browser: bool,
+}
+
+/// A browser that stays signed in.
+#[derive(Debug, Serialize)]
+struct Remembered {
+    id: i64,
+    browser: String,
+    ip: Option<String>,
+    last_used_at: Option<Timestamp>,
+    expires_at: Timestamp,
+    this_browser: bool,
+}
+
+/// `GET /devices`, among the account's routes: the browsers signed in now, the latest first, and those that stay
+/// signed in, with browser, IP and when they were last used.
+///
+/// # Errors
+///
+/// Fails when the sessions can't be read.
+pub async fn index<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    session: Session,
+    request: Request,
+) -> laravel::Result<Json<Devices>> {
+    let this_session = hex_of(&session.id());
+    let sessions = sessions(user.auth_id())
+        .await?
+        .into_iter()
+        .map(|(id, ip, user_agent, last_active_at)| {
+            let key = hex_of(&id);
+            SignedIn {
+                this_browser: key == this_session,
+                key,
+                browser: describe(user_agent.as_deref()),
+                ip,
+                last_active_at,
+            }
+        })
+        .collect();
+
+    let this_remembered = remember::selector_of(&request);
+    let remembered = db::table(REMEMBERED)
+        .filter(col("user_id").eq(user.auth_id()))
+        .filter(col("expires_at").gt(Timestamp::from(laravel::now())))
+        .order_by(col("created_at").desc())
+        .select(["id", "selector", "user_agent", "ip", "last_used_at", "expires_at"])
+        .get::<(
+            i64,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<Timestamp>,
+            Timestamp,
+        )>()
+        .await?
+        .into_iter()
+        .map(|(id, selector, user_agent, ip, last_used_at, expires_at)| Remembered {
+            id,
+            browser: describe(user_agent.as_deref()),
+            ip,
+            last_used_at,
+            expires_at,
+            this_browser: this_remembered.as_deref() == Some(selector.as_str()),
+        })
+        .collect();
+
+    Ok(Json(Devices { sessions, remembered }))
+}
+
+/// The stored sessions of the account: ID, IP, browser and last activity.
+async fn sessions(user_id: i64) -> laravel::Result<Vec<(String, Option<String>, Option<String>, Timestamp)>> {
+    let config = laravel::config();
+    if !matches!(config.session.driver, Driver::Database) {
+        return Ok(Vec::new());
+    }
+
+    db::table(config.session.table.as_str())
+        .filter(col("user_id").eq(user_id))
+        .order_by(col("last_activity").desc())
+        .select(["id", "ip_address", "user_agent", "last_activity"])
+        .get()
+        .await
+}
+
+/// `DELETE /devices/{key}`: signs out the browser whose session has this key, after sudo. A JSON client gets `204`, a
+/// browser goes back.
+///
+/// # Errors
+///
+/// [`THIS_DEVICE`] for this browser's own session; `404` for no session of the account; `423` without sudo.
+pub async fn destroy<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    session: Session,
+    Params(key): Params<String>,
+    request: Request,
+) -> laravel::Result<Response> {
+    let Some(_sudo) = Sudo::current(&session, &*user) else {
+        return sudo::required(&request);
+    };
+    if key == hex_of(&session.id()) {
+        invalid!(key => THIS_DEVICE);
+    }
+    let Some((id, ..)) = sessions(user.auth_id())
+        .await?
+        .into_iter()
+        .find(|(id, ..)| hex_of(id) == key)
+    else {
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
+    };
+
+    let config = laravel::config();
+    db::table(config.session.table.as_str())
+        .filter(col("id").eq(id))
+        .delete()
+        .await?;
+    ended(user.auth_id(), &request).await
+}
+
+/// `DELETE /remembered-devices/{id}`: ends a browser that stays signed in, after sudo; a session it has now stays,
+/// for 12 hours at most. A JSON client gets `204`, a browser goes back.
+///
+/// # Errors
+///
+/// `404` for no such browser of the account; `423` without sudo.
+pub async fn forget<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    session: Session,
+    Params(id): Params<i64>,
+    request: Request,
+) -> laravel::Result<Response> {
+    let Some(_sudo) = Sudo::current(&session, &*user) else {
+        return sudo::required(&request);
+    };
+    let deleted = db::table(REMEMBERED)
+        .filter(col("id").eq(id))
+        .filter(col("user_id").eq(user.auth_id()))
+        .delete()
+        .await?;
+    if deleted == 0 {
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
+    }
+
+    ended(user.auth_id(), &request).await
+}
+
+/// `DELETE /devices`: signs out every other browser of the account and ends every other one that stays signed in,
+/// after sudo; this one stays as it is. A JSON client gets `204`, a browser goes back.
+///
+/// # Errors
+///
+/// `423` without sudo.
+pub async fn destroy_others<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    session: Session,
+    request: Request,
+) -> laravel::Result<Response> {
+    let Some(_sudo) = Sudo::current(&session, &*user) else {
+        return sudo::required(&request);
+    };
+    revoke::end_other_sessions(user.auth_id(), &session).await?;
+    let mut others = db::table(REMEMBERED).filter(col("user_id").eq(user.auth_id()));
+    if let Some(selector) = remember::selector_of(&request) {
+        others = others.filter(col("selector").ne(selector));
+    }
+    others.delete().await?;
+
+    ended(user.auth_id(), &request).await
+}
+
+async fn ended(user_id: i64, request: &Request) -> laravel::Result<Response> {
+    security_log::record(user_id, Kind::DevicesEnded, &Origin::of(request)).await?;
+
+    if request.wants_json() {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+
+    Ok(Redirect::back().into_response())
+}

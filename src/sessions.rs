@@ -1,6 +1,7 @@
 //! `POST /login` and `POST /logout`: signing in with a password and signing out.
 
 use laravel::auth::{Auth, Passwords};
+use laravel::cookie::Cookie;
 use laravel::hash::Password;
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
@@ -10,7 +11,7 @@ use crate::login::{self, Attempted};
 use crate::mail::KnownPasswordLink;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::{self, Throttled};
-use crate::{AuthenticationUser, EmailAddress, Home, SecurityContact, passwords, two_factor};
+use crate::{AuthenticationUser, EmailAddress, Home, SecurityContact, passwords, remember, two_factor};
 
 /// The message for every failed sign-in, whatever the reason.
 pub const FAILED: &str = "These credentials do not match our records.";
@@ -30,6 +31,9 @@ pub struct Login {
     email: EmailAddress,
     #[validate(required)]
     password: Password,
+    /// The box "Stay signed in".
+    #[serde(default)]
+    remember: bool,
 }
 
 /// `POST /login`: signs in with an address and a password.
@@ -67,7 +71,7 @@ pub async fn store<U: AuthenticationUser>(
             invalid!(email => FAILED);
         }
         Attempted::SecondFactor(needed) => {
-            needed.ask(&session)?;
+            needed.ask(&session, login.remember)?;
             if request.wants_json() {
                 return Ok(Json(serde_json::json!({ "two_factor": true })).into_response());
             }
@@ -76,7 +80,15 @@ pub async fn store<U: AuthenticationUser>(
         Attempted::Throttled { seconds } => return throttle::refuse(request, "email", Throttled { seconds }),
     };
 
-    signed_in(verified, &auth, &session, &home, request, None).await
+    signed_in(
+        verified.stay_signed_in(login.remember),
+        &auth,
+        &session,
+        &home,
+        request,
+        None,
+    )
+    .await
 }
 
 /// Signs `verified` in: a JSON client gets `204`, a browser goes on to the page it was sent to the login from, if it
@@ -93,13 +105,15 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
     let wants_json = request.wants_json();
     let origin = request.origin();
 
+    // A fresh sign-in replaces what this browser remembered, also for another account...
+    remember::forget_this(request).await?;
     let logged_in = verified.login(auth, session).await?;
     if wants_json {
         let answer = match new_recovery_code {
             Some(code) => Json(serde_json::json!({ "recovery_code": code })).into_response(),
             None => StatusCode::NO_CONTENT.into_response(),
         };
-        return Ok(answer.with_cookie(logged_in.device));
+        return Ok(remembered(answer.with_cookie(logged_in.device), logged_in.remember));
     }
     if let Some(code) = new_recovery_code {
         two_factor::challenge::flash_recovery_code(session, code);
@@ -110,7 +124,16 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
         .and_then(|url| own_page(&origin, &url))
         .map_or_else(|| home.url(), Ok)?;
 
-    Ok(Redirect::to(to).with_cookie(logged_in.device).into_response())
+    let answer = Redirect::to(to).with_cookie(logged_in.device).into_response();
+    Ok(remembered(answer, logged_in.remember))
+}
+
+/// `answer` with the cookie that keeps the browser signed in, or without an earlier one.
+fn remembered(answer: Response, cookie: Option<Cookie>) -> Response {
+    match cookie {
+        Some(cookie) => answer.with_cookie(cookie),
+        None => answer.without_cookie(remember::COOKIE),
+    }
 }
 
 /// `POST /logout`: signs out this browser. A browser goes to `/`, a JSON client gets `204`.
@@ -123,13 +146,15 @@ pub async fn destroy<U: AuthenticationUser>(auth: Auth<U>, request: Request) -> 
         security_log::record(user_id, Kind::SignedOut, &Origin::of(&request)).await?;
         SignedOut { user_id }.dispatch().await?;
     }
+    // Only this browser: others stay signed in, also those that stay signed in...
+    remember::forget_this(&request).await?;
     auth.logout().await?;
 
     if request.wants_json() {
-        return Ok(StatusCode::NO_CONTENT.into_response());
+        return Ok(StatusCode::NO_CONTENT.into_response().without_cookie(remember::COOKIE));
     }
 
-    Ok(Redirect::to("/").into_response())
+    Ok(Redirect::to("/").without_cookie(remember::COOKIE).into_response())
 }
 
 /// `url` when it is a page of this application, on `origin`: never another site, also not one written so a browser

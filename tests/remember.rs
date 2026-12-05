@@ -1,0 +1,532 @@
+//! Staying signed in, per browser, and the account's list of devices.
+
+mod common;
+
+use common::{PASSWORD, User};
+use laravel::db::{self, col};
+use laravel::model::update;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use laravel::{event, mail};
+use laravel_rust_authentication::StolenRememberCookie;
+use laravel_rust_authentication::devices::THIS_DEVICE;
+use laravel_rust_authentication::events::RememberedDeviceStolen;
+use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use serde_json::{Value, json};
+
+const REMEMBER: &str = "authentication_remember";
+
+const REMEMBERED: &str = "authentication_remembered_devices";
+
+fn with_database_sessions() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database"), ("SESSION_DRIVER", "database")])
+        .create()
+}
+
+async fn sign_in(app: &Application, email: &str, remember: bool) -> TestResponse {
+    let response = app
+        .post("/login")
+        .json(json!({ "email": email, "password": PASSWORD, "remember": remember }))
+        .await;
+    response.assert_no_content();
+    response
+}
+
+/// Signs `email` in on a new browser that stays signed in; the plain value of its remember cookie.
+async fn remembered(app: &Application, email: &str) -> String {
+    sign_in(app, email, true).await.cookie(REMEMBER).unwrap_or_default()
+}
+
+/// A request of a browser that has nothing but its remember cookie, such as after the browser was closed.
+async fn come_back(app: &Application, cookie: &str) -> TestResponse {
+    app.get("/home").cookie(REMEMBER, cookie).await
+}
+
+async fn remembered_rows(user_id: i64) -> laravel::Result<u64> {
+    db::table(REMEMBERED).filter(col("user_id").eq(user_id)).count().await
+}
+
+async fn with_sudo(app: &Application, session: &TestResponse) -> TestResponse {
+    let confirmed = app
+        .post("/profile/confirm-password")
+        .with_cookies_from(session)
+        .json(json!({ "password": PASSWORD }))
+        .await;
+    confirmed.assert_no_content();
+    confirmed
+}
+
+async fn devices(app: &Application, session: &TestResponse) -> Value {
+    let response = app
+        .get("/profile/devices")
+        .with_cookies_from(session)
+        .json(json!({}))
+        .await;
+    response.assert_ok();
+    response.json()
+}
+
+#[laravel::test(app = common::create)]
+async fn a_remembered_browser_comes_back_signed_in(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let cookie = remembered(&app, "ada@example.com").await;
+
+    let back = come_back(&app, &cookie).await;
+
+    back.assert_ok().assert_see("Ada");
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::Remembered))
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(logged, 1);
+    // From then on the session carries it, without asking the cookie again...
+    app.get("/home").with_cookies_from(&back).await.assert_ok();
+    assert_eq!(
+        SecurityEvent::query()
+            .filter(SecurityEvent::kind.eq(Kind::Remembered))
+            .count()
+            .await?,
+        1
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn without_the_box_nothing_is_remembered(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+
+    let signed_in = sign_in(&app, "ada@example.com", false).await;
+
+    signed_in.assert_cookie_expired(REMEMBER);
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn remember_ends_after_30_days(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let mut cookie = remembered(&app, "ada@example.com").await;
+
+    // Used every few days, it still ends 30 days after signing in...
+    for _ in 0..5 {
+        app.travel(5.days());
+        let back = come_back(&app, &cookie).await;
+        back.assert_ok();
+        cookie = back.cookie(REMEMBER).unwrap_or_default();
+    }
+    app.travel(5.days());
+    app.travel(1.minutes());
+
+    come_back(&app, &cookie)
+        .await
+        .assert_redirect_to("/login")
+        .assert_guest();
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn remember_rotates_its_verifier(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let first = remembered(&app, "ada@example.com").await;
+
+    let back = come_back(&app, &first).await;
+    back.assert_ok();
+    let second = back.cookie(REMEMBER).unwrap_or_default();
+
+    assert_ne!(second, first);
+    assert_eq!(second.split(':').next(), first.split(':').next());
+    app.travel(5.minutes());
+    come_back(&app, &second).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn requests_that_crossed_keep_the_browser_signed_in(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let cookie = remembered(&app, "ada@example.com").await;
+    let mail = mail::fake();
+
+    come_back(&app, &cookie).await.assert_ok();
+    app.travel(30.seconds());
+    let crossed = come_back(&app, &cookie).await;
+
+    crossed.assert_ok();
+    assert_eq!(crossed.cookie(REMEMBER), None);
+    assert_eq!(remembered_rows(ada.id).await?, 1);
+    mail.assert_not_sent::<StolenRememberCookie>();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_stolen_remember_cookie_ends_every_remembered_device(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let stolen = remembered(&app, "ada@example.com").await;
+    let laptop = remembered(&app, "ada@example.com").await;
+    let mail = mail::fake();
+    let events = event::fake();
+
+    // The owner's browser comes back first and gets a new verifier; the thief's copy is the old one...
+    come_back(&app, &stolen).await.assert_ok();
+    app.travel(2.minutes());
+    come_back(&app, &stolen)
+        .await
+        .assert_redirect_to("/login")
+        .assert_guest();
+
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+    come_back(&app, &laptop).await.assert_redirect_to("/login");
+    mail.assert_queued_times::<StolenRememberCookie>(1);
+    mail.assert_queued_where::<StolenRememberCookie>(|queued| {
+        queued.has_to("ada@example.com") && queued.text().is_some_and(|text| text.contains("security@example.com"))
+    });
+    events.assert_dispatched_times::<RememberedDeviceStolen>(1);
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::RememberCookieStolen))
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(logged, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_made_up_cookie_signs_nobody_in(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    remembered(&app, "ada@example.com").await;
+    let mail = mail::fake();
+
+    come_back(&app, "unknown:verifier").await.assert_redirect_to("/login");
+    come_back(&app, "no colon").await.assert_redirect_to("/login");
+
+    assert_eq!(remembered_rows(ada.id).await?, 1);
+    mail.assert_not_sent::<StolenRememberCookie>();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn remember_checks_may_sign_in_and_password(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    let mut bob = User::named("Bob").await?;
+    let ada_cookie = remembered(&app, "ada@example.com").await;
+    let bob_cookie = remembered(&app, "bob@example.com").await;
+
+    update!(ada { is_active: false }).await?;
+    // A password set around the package, such as by an administrator...
+    update!(bob {
+        password: "another long enough password"
+    })
+    .await?;
+
+    come_back(&app, &ada_cookie)
+        .await
+        .assert_redirect_to("/login")
+        .assert_guest();
+    come_back(&app, &bob_cookie)
+        .await
+        .assert_redirect_to("/login")
+        .assert_guest();
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+    assert_eq!(remembered_rows(bob.id).await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_new_password_ends_every_remembered_browser(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let elsewhere = remembered(&app, "ada@example.com").await;
+    let session = with_sudo(&app, &sign_in(&app, "ada@example.com", false).await).await;
+
+    app.put("/profile/password")
+        .with_cookies_from(&session)
+        .json(json!({
+            "password": "a brand new long password",
+            "password_confirmation": "a brand new long password",
+        }))
+        .await
+        .assert_successful();
+
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+    come_back(&app, &elsewhere).await.assert_redirect_to("/login");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn logout_here_keeps_remember_elsewhere(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let here = sign_in(&app, "ada@example.com", true).await;
+    let here_cookie = here.cookie(REMEMBER).unwrap_or_default();
+    let elsewhere = remembered(&app, "ada@example.com").await;
+
+    let out = app.post("/logout").with_cookies_from(&here).json(json!({})).await;
+
+    out.assert_no_content().assert_cookie_expired(REMEMBER);
+    come_back(&app, &here_cookie).await.assert_redirect_to("/login");
+    come_back(&app, &elsewhere).await.assert_ok();
+    assert_eq!(remembered_rows(ada.id).await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn signing_in_again_drops_what_the_browser_remembered(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    let ada_cookie = remembered(&app, "ada@example.com").await;
+
+    let as_bob = app
+        .post("/login")
+        .cookie(REMEMBER, &ada_cookie)
+        .json(json!({ "email": "bob@example.com", "password": PASSWORD }))
+        .await;
+
+    as_bob.assert_no_content().assert_cookie_expired(REMEMBER);
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+    assert_eq!(remembered_rows(bob.id).await?, 0);
+    come_back(&app, &ada_cookie).await.assert_redirect_to("/login");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_remembered_session_ends_like_any_other_after_twelve_hours_and_comes_back(
+    app: Application,
+) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let signed_in = sign_in(&app, "ada@example.com", true).await;
+
+    // Busy all along: the absolute limit ends the session, the cookie, kept by the browser, starts a new one...
+    let mut cookie = signed_in.cookie(REMEMBER).unwrap_or_default();
+    let mut last = signed_in;
+    for _ in 0..13 {
+        app.travel(1.hours());
+        let next = app
+            .get("/home")
+            .with_cookies_from(&last)
+            .cookie(REMEMBER, &cookie)
+            .await;
+        next.assert_ok();
+        cookie = next.cookie(REMEMBER).unwrap_or(cookie);
+        last = next;
+    }
+
+    assert_eq!(
+        SecurityEvent::query()
+            .filter(SecurityEvent::kind.eq(Kind::Remembered))
+            .count()
+            .await?,
+        1
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn the_device_list_shows_sessions_and_remembered_browsers(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    User::named("Bob").await?;
+    let here = sign_in(&app, "ada@example.com", true).await;
+    sign_in(&app, "ada@example.com", false).await;
+    sign_in(&app, "bob@example.com", true).await;
+
+    let list = devices(&app, &here).await;
+
+    let sessions = list["sessions"].as_array().cloned().unwrap_or_default();
+    assert_eq!(sessions.len(), 2);
+    assert_eq!(
+        sessions.iter().filter(|device| device["this_browser"] == true).count(),
+        1
+    );
+    let remembered = list["remembered"].as_array().cloned().unwrap_or_default();
+    assert_eq!(remembered.len(), 1);
+    assert_eq!(remembered[0]["this_browser"], true);
+    assert_eq!(remembered_rows(ada.id).await?, 1);
+    // A key names a session without giving its ID away...
+    let session_ids: Vec<String> = db::table("sessions").select(["id"]).get().await?;
+    assert!(sessions.iter().all(|device| {
+        let key = device["key"].as_str().unwrap_or_default();
+        key.len() == 64 && !session_ids.iter().any(|id| id == key)
+    }));
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn ending_a_device_needs_sudo(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let elsewhere = sign_in(&app, "ada@example.com", false).await;
+    let here = sign_in(&app, "ada@example.com", false).await;
+    let key = other_key(&devices(&app, &here).await);
+
+    app.delete(format!("/profile/devices/{key}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_status(423);
+    app.delete("/profile/devices")
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_status(423);
+
+    app.get("/home").with_cookies_from(&elsewhere).await.assert_ok();
+
+    Ok(())
+}
+
+fn other_key(list: &Value) -> String {
+    list["sessions"]
+        .as_array()
+        .and_then(|sessions| sessions.iter().find(|device| device["this_browser"] == false))
+        .and_then(|device| device["key"].as_str())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn ending_one_device_keeps_the_others(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    User::named("Bob").await?;
+    let first = sign_in(&app, "ada@example.com", false).await;
+    let here = with_sudo(&app, &sign_in(&app, "ada@example.com", false).await).await;
+    let list = devices(&app, &here).await;
+    let key = other_key(&list);
+    let third = sign_in(&app, "ada@example.com", false).await;
+    let bob = sign_in(&app, "bob@example.com", false).await;
+
+    app.delete(format!("/profile/devices/{key}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    app.get("/home")
+        .with_cookies_from(&first)
+        .await
+        .assert_redirect_to("/login");
+    app.get("/home").with_cookies_from(&third).await.assert_ok();
+    app.get("/home").with_cookies_from(&here).await.assert_ok();
+    app.get("/home").with_cookies_from(&bob).await.assert_ok();
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::DevicesEnded))
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(logged, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn nobody_ends_another_accounts_session_or_their_own_here(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    User::named("Bob").await?;
+    let bob = sign_in(&app, "bob@example.com", false).await;
+    let bob_key = devices(&app, &bob).await["sessions"][0]["key"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let here = with_sudo(&app, &sign_in(&app, "ada@example.com", false).await).await;
+    let own_key = devices(&app, &here).await["sessions"][0]["key"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+
+    app.delete(format!("/profile/devices/{bob_key}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_not_found();
+    let own = app
+        .delete(format!("/profile/devices/{own_key}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await;
+    own.assert_unprocessable();
+    assert_eq!(own.json()["errors"]["key"][0], THIS_DEVICE);
+
+    app.get("/home").with_cookies_from(&bob).await.assert_ok();
+    app.get("/home").with_cookies_from(&here).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn ending_every_other_device_keeps_this_one(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let other = sign_in(&app, "ada@example.com", false).await;
+    let other_cookie = remembered(&app, "ada@example.com").await;
+    let here = sign_in(&app, "ada@example.com", true).await;
+    let here_cookie = here.cookie(REMEMBER).unwrap_or_default();
+    let here = with_sudo(&app, &here).await;
+
+    app.delete("/profile/devices")
+        .with_cookies_from(&here)
+        .cookie(REMEMBER, &here_cookie)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    app.get("/home")
+        .with_cookies_from(&other)
+        .await
+        .assert_redirect_to("/login");
+    come_back(&app, &other_cookie).await.assert_redirect_to("/login");
+    app.get("/home").with_cookies_from(&here).await.assert_ok();
+    come_back(&app, &here_cookie).await.assert_ok();
+    assert_eq!(remembered_rows(ada.id).await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn forgetting_a_remembered_browser(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    User::named("Bob").await?;
+    let laptop = remembered(&app, "ada@example.com").await;
+    sign_in(&app, "bob@example.com", true).await;
+    let here = sign_in(&app, "ada@example.com", false).await;
+    let id = devices(&app, &here).await["remembered"][0]["id"]
+        .as_i64()
+        .unwrap_or_default();
+    let bobs: i64 = db::table(REMEMBERED)
+        .filter(col("user_id").ne(ada.id))
+        .select(["id"])
+        .first()
+        .await?
+        .unwrap_or_default();
+
+    app.delete(format!("/profile/remembered-devices/{id}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_status(423);
+    let here = with_sudo(&app, &here).await;
+    app.delete(format!("/profile/remembered-devices/{bobs}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_not_found();
+    app.delete(format!("/profile/remembered-devices/{id}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    come_back(&app, &laptop).await.assert_redirect_to("/login");
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+    assert_eq!(db::table(REMEMBERED).count().await?, 1);
+
+    Ok(())
+}

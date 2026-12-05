@@ -1,0 +1,221 @@
+//! Staying signed in, per browser: for 30 days from signing in, never longer, each browser on its own and ended on its
+//! own (OWASP ASVS 7.3.2).
+//!
+//! The cookie holds a selector, which finds the browser's row, and a verifier, which the database keeps only as its
+//! SHA-256. Each time the cookie signs in, the verifier is renewed. An old verifier that comes back means two browsers
+//! hold the cookie, one of them a thief's: every remembered browser of the account is ended and the owner hears of it.
+//! The one before stays good for a minute, so requests that crossed don't count as a theft.
+//!
+//! A remembered browser signs in only while the account may and its password is the one it was remembered with. The
+//! framework's own remember cookie, one token for every browser of an account, is never used.
+
+use laravel::cookie::Cookie;
+use laravel::db::{self, col, values};
+use laravel::mail;
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+
+use crate::AuthenticationUser;
+use crate::device::{hex_of, key_of};
+use crate::events::RememberedDeviceStolen;
+use crate::mail::{SecurityContact, StolenRememberCookie};
+use crate::security_log::{self, Kind, Origin};
+
+/// Encrypted and signed like every cookie of the `web` group.
+pub(crate) const COOKIE: &str = "authentication_remember";
+
+const TABLE: &str = "authentication_remembered_devices";
+
+/// How long a browser stays signed in, counted from signing in, not from its last use.
+const LASTS_DAYS: i64 = 30;
+
+/// How long the verifier before the last renewal still signs in, for requests that crossed.
+const CROSSING_SECONDS: i64 = 60;
+
+/// Remembers this browser for `user`, for 30 days, and returns the cookie for the answer.
+pub(crate) async fn remember<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<Cookie> {
+    let selector = laravel::str::random(40);
+    let verifier = laravel::str::random(64);
+    let now = Timestamp::from(laravel::now());
+    let expires_at = Timestamp::from(laravel::now() + LASTS_DAYS.days());
+    db::table(TABLE)
+        .insert(values! {
+            user_id: user.auth_id(),
+            selector: &selector,
+            verifier_hash: hex_of(&verifier),
+            password_key: key_of(user).await?,
+            user_agent: origin.user_agent(),
+            ip: origin.ip(),
+            expires_at: expires_at,
+            created_at: now,
+            updated_at: now,
+        })
+        .await?;
+
+    Ok(cookie(&selector, &verifier, expires_at))
+}
+
+fn cookie(selector: &str, verifier: &str, expires_at: Timestamp) -> Cookie {
+    Cookie::new(COOKIE, format!("{selector}:{verifier}")).expires(expires_at)
+}
+
+/// What the browser's remember cookie came to.
+#[derive(Debug)]
+pub(crate) enum Restored<U> {
+    /// No cookie, or one that no longer signs in.
+    Nobody,
+    /// It signs `user` in; send `cookie`, the renewed one, with the answer, if there is one.
+    User { user: U, cookie: Option<Cookie> },
+}
+
+#[derive(Debug)]
+struct Row {
+    id: i64,
+    user_id: i64,
+    verifier_hash: String,
+    previous_verifier_hash: Option<String>,
+    renewed_at: Option<Timestamp>,
+    password_key: String,
+    expires_at: Timestamp,
+}
+
+/// Signs the browser of `request` in with its remember cookie, if it has a good one.
+pub(crate) async fn restore<U: AuthenticationUser>(request: &Request) -> laravel::Result<Restored<U>> {
+    let Some((selector, verifier)) = request.cookie(COOKIE).and_then(|value| split(&value)) else {
+        return Ok(Restored::Nobody);
+    };
+    let Some(row) = find(&selector).await? else {
+        return Ok(Restored::Nobody);
+    };
+    let now = Timestamp::from(laravel::now());
+    if row.expires_at <= now {
+        delete(row.id).await?;
+        return Ok(Restored::Nobody);
+    }
+
+    // Hashes of 64 random characters: the time a comparison takes tells nothing of use...
+    let presented = hex_of(&verifier);
+    let crossed = row.previous_verifier_hash.as_deref() == Some(presented.as_str())
+        && row
+            .renewed_at
+            .is_some_and(|renewed| renewed >= Timestamp::from(laravel::now() - CROSSING_SECONDS.seconds()));
+    if presented != row.verifier_hash && !crossed {
+        stolen::<U>(row.user_id, &Origin::of(request)).await?;
+        return Ok(Restored::Nobody);
+    }
+
+    let Some(user) = U::find_by_id(row.user_id).await? else {
+        return Ok(Restored::Nobody);
+    };
+    if !user.may_sign_in() || key_of(&user).await? != row.password_key {
+        delete(row.id).await?;
+        return Ok(Restored::Nobody);
+    }
+    if crossed {
+        return Ok(Restored::User { user, cookie: None });
+    }
+
+    let renewed = laravel::str::random(64);
+    // Only one of two requests with the same cookie renews it; the other signs in with the verifier before...
+    let won = db::table(TABLE)
+        .filter(col("id").eq(row.id))
+        .filter(col("verifier_hash").eq(&presented))
+        .update(values! {
+            verifier_hash: hex_of(&renewed),
+            previous_verifier_hash: &presented,
+            renewed_at: now,
+            last_used_at: now,
+            updated_at: now,
+        })
+        .await?;
+    let cookie = (won > 0).then(|| cookie(&selector, &renewed, row.expires_at));
+
+    Ok(Restored::User { user, cookie })
+}
+
+fn split(value: &str) -> Option<(String, String)> {
+    let (selector, verifier) = value.split_once(':')?;
+
+    Some((selector.to_owned(), verifier.to_owned()))
+}
+
+async fn find(selector: &str) -> laravel::Result<Option<Row>> {
+    let row = db::table(TABLE)
+        .filter(col("selector").eq(selector))
+        .select([
+            "id",
+            "user_id",
+            "verifier_hash",
+            "previous_verifier_hash",
+            "renewed_at",
+            "password_key",
+            "expires_at",
+        ])
+        .first::<(i64, i64, String, Option<String>, Option<Timestamp>, String, Timestamp)>()
+        .await?;
+
+    Ok(row.map(
+        |(id, user_id, verifier_hash, previous_verifier_hash, renewed_at, password_key, expires_at)| Row {
+            id,
+            user_id,
+            verifier_hash,
+            previous_verifier_hash,
+            renewed_at,
+            password_key,
+            expires_at,
+        },
+    ))
+}
+
+async fn delete(id: i64) -> laravel::Result<()> {
+    db::table(TABLE).filter(col("id").eq(id)).delete().await?;
+
+    Ok(())
+}
+
+/// Ends every remembered browser of the account whose old cookie came back, and tells the owner.
+async fn stolen<U: AuthenticationUser>(user_id: i64, origin: &Origin) -> laravel::Result<()> {
+    tracing::warn!(
+        user = user_id,
+        "An old remember cookie came back; every remembered browser was ended."
+    );
+    forget_all(user_id).await?;
+    security_log::record(user_id, Kind::RememberCookieStolen, origin).await?;
+    RememberedDeviceStolen { user_id }.dispatch().await?;
+
+    let Some(user) = U::find_by_id(user_id).await? else {
+        return Ok(());
+    };
+    let contact = laravel::resolve::<SecurityContact>().await?;
+    mail::to(user.email())
+        .queue(StolenRememberCookie::new(
+            user.mail_locale(),
+            origin,
+            (*contact).clone(),
+        ))
+        .await
+}
+
+/// Ends every remembered browser of the account: for a new password, a new second factor, or a stolen cookie.
+pub(crate) async fn forget_all(user_id: i64) -> laravel::Result<()> {
+    db::table(TABLE).filter(col("user_id").eq(user_id)).delete().await?;
+
+    Ok(())
+}
+
+/// Ends the remembered browser of `request`, if it has one: for signing out here.
+pub(crate) async fn forget_this(request: &Request) -> laravel::Result<()> {
+    if let Some((selector, _)) = request.cookie(COOKIE).and_then(|value| split(&value)) {
+        db::table(TABLE).filter(col("selector").eq(selector)).delete().await?;
+    }
+
+    Ok(())
+}
+
+/// The selector of the remembered browser of `request`, if it has a cookie.
+pub(crate) fn selector_of(request: &Request) -> Option<String> {
+    request
+        .cookie(COOKIE)
+        .and_then(|value| split(&value))
+        .map(|(selector, _)| selector)
+}

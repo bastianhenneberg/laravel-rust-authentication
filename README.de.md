@@ -29,6 +29,19 @@ Anmelde-Links per Mail. [English](README.md)
 - **Sitzungen, die enden.** 12 Stunden nach der Anmeldung, egal wie aktiv (`sessions_last`), und bei der nächsten
   Anfrage, sobald `may_sign_in` nein sagt, etwa bei einem deaktivierten Konto. Länger als `SESSION_LIFETIME` untätig
   endet sie schon vorher.
+- **Angemeldet bleiben, je Browser.** Mit `"remember": true` bei `POST /login` (auch über den Code-Schritt) bleibt der
+  Browser 30 Tage ab dann angemeldet, nie länger (OWASP ASVS 7.3.2). Sein Cookie enthält einen Selektor und einen
+  Prüfteil, den die Datenbank nur als SHA-256 kennt; jede Benutzung erneuert den Prüfteil. Kommt ein alter Prüfteil
+  zurück, wurde das Cookie kopiert: Jeder gemerkte Browser des Kontos endet, der Besitzer bekommt eine Mail
+  (`StolenRememberCookie`), und das Ereignis `RememberedDeviceStolen` wird ausgelöst; einer, der innerhalb einer Minute
+  nach dem Erneuern kommt, gilt noch, für Anfragen, die sich gekreuzt haben. Ein gemerkter Browser meldet nur an,
+  solange `may_sign_in` ja sagt und das Passwort dasselbe ist wie beim Merken; ein neues Passwort, das Einschalten
+  eines zweiten Faktors und eine Anmeldung als irgendwer in diesem Browser beenden ihn. Abmelden beendet nur diesen
+  Browser. Das Remember-Cookie des Frameworks, ein Token für alle Browser eines Kontos, wird nie benutzt.
+- **Die Geräte des Kontos.** Unter `account_routes` listet `GET /devices` die gerade angemeldeten Browser (Browser,
+  IP, letzte Aktivität, unter einem Schlüssel, der nicht die Sitzungs-ID ist) und die gemerkten. `DELETE
+  /devices/{key}`, `DELETE /remembered-devices/{id}` und `DELETE /devices` (alle anderen) beenden sie, nur nach Sudo,
+  damit wer eine Sitzung übernommen hat, den Besitzer nicht hinauswirft (OWASP ASVS 7.5.2).
 - **Eine Prüfung der Sitzung.** `Auth::login` ist öffentliche Framework-API: Code der Anwendung, ein anderes Paket
   oder das Remember-Cookie des Frameworks können jemanden ohne das Paket anmelden. Der Service Provider hängt an die
   `web`-Gruppe eine Prüfung, die eine solche Sitzung bei der nächsten Anfrage beendet. Eine Test-Anfrage mit

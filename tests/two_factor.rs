@@ -966,3 +966,51 @@ async fn the_console_resets_a_second_factor(app: Application) -> laravel::Result
 
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn enabling_two_factor_forgets_remembered_devices(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let remembered = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD, "remember": true }))
+        .await
+        .cookie("authentication_remember")
+        .unwrap_or_default();
+
+    enabled(&app, "ada@example.com").await?;
+
+    app.get("/home")
+        .cookie("authentication_remember", &remembered)
+        .await
+        .assert_redirect_to("/login");
+    let left = db::table("authentication_remembered_devices")
+        .filter(col("user_id").eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(left, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn staying_signed_in_waits_for_the_code(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let waiting = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD, "remember": true }))
+        .await;
+    waiting.assert_ok();
+    assert_eq!(waiting.cookie("authentication_remember"), None);
+
+    let signed_in = challenge(&app, &waiting, &code_now(&enabled.otpauth_url)).await;
+
+    signed_in.assert_no_content();
+    let remembered = signed_in.cookie("authentication_remember").unwrap_or_default();
+    app.get("/home")
+        .cookie("authentication_remember", &remembered)
+        .await
+        .assert_ok();
+
+    Ok(())
+}

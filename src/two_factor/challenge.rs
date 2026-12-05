@@ -34,6 +34,7 @@ struct Waiting {
     user: i64,
     email: EmailAddress,
     until: Timestamp,
+    remember: bool,
 }
 
 /// An account whose password was right and that signs in only with its second factor too.
@@ -48,18 +49,20 @@ impl<U: AuthenticationUser> SecondFactor<U> {
         Self { user }
     }
 
-    /// Notes in `session` that the account waits for its code, for five minutes, and gives the session a new ID.
+    /// Notes in `session` that the account waits for its code, for five minutes, and whether the browser is to stay
+    /// signed in once it has; gives the session a new ID.
     ///
     /// # Errors
     ///
     /// Fails when the session can't be regenerated.
-    pub fn ask(self, session: &Session) -> laravel::Result<()> {
+    pub fn ask(self, session: &Session, stay_signed_in: bool) -> laravel::Result<()> {
         session.put(
             KEY,
             Waiting {
                 user: self.user.auth_id(),
                 email: EmailAddress::parse(self.user.email())?,
                 until: Timestamp::from(laravel::now() + LASTS_MINUTES.minutes()),
+                remember: stay_signed_in,
             },
         );
 
@@ -102,7 +105,7 @@ pub async fn store<U: AuthenticationUser>(
     input: ValidRequest<Code>,
 ) -> laravel::Result<Response> {
     let request = input.request();
-    let Some(user) = waiting::<U>(&session).await? else {
+    let Some((user, stay)) = waiting::<U>(&session).await? else {
         session.forget(KEY);
         invalid!(code => EXPIRED);
     };
@@ -122,13 +125,14 @@ pub async fn store<U: AuthenticationUser>(
         None
     };
     let device = device::known(request, Some(&user)).await?;
-    let verified = Verified::new(user, vec![Factor::Password, factor], device, origin);
+    let verified = Verified::new(user, vec![Factor::Password, factor], device, origin).stay_signed_in(stay);
 
     sessions::signed_in(verified, &auth, &session, &home, request, new_recovery_code).await
 }
 
-/// The account that waits for its code in `session`, if it still may sign in with one.
-async fn waiting<U: AuthenticationUser>(session: &Session) -> laravel::Result<Option<U>> {
+/// The account that waits for its code in `session`, if it still may sign in with one, and whether the browser is to
+/// stay signed in.
+async fn waiting<U: AuthenticationUser>(session: &Session) -> laravel::Result<Option<(U, bool)>> {
     let Some(waiting) = session.get::<Waiting>(KEY) else {
         return Ok(None);
     };
@@ -140,7 +144,7 @@ async fn waiting<U: AuthenticationUser>(session: &Session) -> laravel::Result<Op
     };
     let still = user.auth_id() == waiting.user && user.may_sign_in() && is_on(waiting.user).await?;
 
-    Ok(still.then_some(user))
+    Ok(still.then_some((user, waiting.remember)))
 }
 
 /// Gives the account a new recovery code for the one it used, logs it and tells the owner, without the code.

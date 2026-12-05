@@ -419,7 +419,7 @@ impl Mailable for AlreadyRegistered {
 }
 
 /// The browser and system a user agent names, such as "Firefox on Linux", for a person to recognise.
-fn describe(user_agent: Option<&str>) -> String {
+pub(crate) fn describe(user_agent: Option<&str>) -> String {
     let Some(agent) = user_agent else {
         return "?".to_owned();
     };
@@ -621,5 +621,65 @@ impl Mailable for TwoFactorNotice {
         Ok(Message::new()
             .subject(subject)
             .text(format!("{text}\n\n{unexpected}\n\n{}", self.contact.line(self.locale))))
+    }
+}
+
+/// An old remember cookie of the account came back: someone copied it. Every browser that stayed signed in is signed
+/// out.
+#[derive(Debug)]
+pub struct StolenRememberCookie {
+    locale: Locale,
+    at: Timestamp,
+    browser: String,
+    ip: String,
+    contact: SecurityContact,
+}
+
+impl StolenRememberCookie {
+    pub(crate) fn new(locale: Locale, origin: &Origin, contact: SecurityContact) -> Self {
+        Self {
+            locale,
+            at: laravel::now().into(),
+            browser: describe(origin.user_agent()),
+            ip: origin.ip().unwrap_or("?").to_owned(),
+            contact,
+        }
+    }
+}
+
+impl Mailable for StolenRememberCookie {
+    fn build(&self) -> laravel::Result<Message> {
+        let at = self.at.strftime("%Y-%m-%d %H:%M UTC");
+        let (subject, text) = match self.locale {
+            Locale::German => (
+                "Ein Anmelde-Cookie deines Kontos wurde kopiert",
+                format!(
+                    "Ein Browser hat sich mit einem alten Cookie von „Angemeldet bleiben“ gemeldet. Das heißt: \
+                     Jemand hat das Cookie eines deiner Browser kopiert. Wir haben jeden Browser abgemeldet, der \
+                     angemeldet bleiben sollte.\n\n\
+                     Wann: {at}\nGerät: {}\nIP-Adresse: {}\n\n\
+                     Melde dich neu an und wähle über „Passwort vergessen“ ein neues Passwort. Prüfe den Browser, \
+                     dem du nicht traust, und melde dich:\n\n{}",
+                    self.browser,
+                    self.ip,
+                    self.contact.line(self.locale)
+                ),
+            ),
+            Locale::English => (
+                "A sign-in cookie of your account was copied",
+                format!(
+                    "A browser came with an old \"stay signed in\" cookie. That means someone copied the cookie of \
+                     one of your browsers. We signed out every browser that was to stay signed in.\n\n\
+                     When: {at}\nDevice: {}\nIP address: {}\n\n\
+                     Sign in again and choose a new password with \"Forgot password\". Check the browser you don't \
+                     trust, and let someone know:\n\n{}",
+                    self.browser,
+                    self.ip,
+                    self.contact.line(self.locale)
+                ),
+            ),
+        };
+
+        Ok(Message::new().subject(subject).text(text))
     }
 }
