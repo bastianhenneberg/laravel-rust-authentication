@@ -23,9 +23,11 @@ Anmelde-Links per Mail. [English](README.md)
   Domain in ASCII, damit ein Postfach nur eine Schreibweise hat. Es nimmt nur Adressen, an die das Framework Mail
   schickt, und lehnt Listen, lokale Teile in Anführungszeichen und unsichtbare Zeichen wie Nullbreite oder
   Richtungszeichen ab.
-- **Ein Start, der einen ungeeigneten Cache ablehnt.** Die Anwendung startet nicht mit einem Cache, der nichts
+- **Ein Start, der eine ungeeignete Einrichtung ablehnt.** Die Anwendung startet nicht mit einem Cache, der nichts
   behält, oder, außer auf dem Rechner eines Entwicklers und in Tests, mit einem, der nur in einem Prozess lebt: Einen
-  Link zum Zurücksetzen, den ein Prozess verschickt, muss auch ein anderer prüfen können.
+  Link zum Zurücksetzen, den ein Prozess verschickt, muss auch ein anderer prüfen können. Außer auf dem Rechner eines
+  Entwicklers und in Tests braucht sie auch `SESSION_DRIVER=database`: Nur eine Sitzung in der Datenbank lässt sich
+  von anderswo beenden.
 
 ## Voraussetzungen
 

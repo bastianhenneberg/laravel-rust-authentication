@@ -45,7 +45,11 @@ async fn boot_checks_the_first_store_of_a_failover() -> laravel::Result<()> {
     );
 
     let app = common::application()
-        .with_envs([("APP_ENV", "production"), ("CACHE_STORE", "failover")])
+        .with_envs([
+            ("APP_ENV", "production"),
+            ("CACHE_STORE", "failover"),
+            ("SESSION_DRIVER", "database"),
+        ])
         .create();
     app.boot().await?;
 
@@ -62,10 +66,42 @@ async fn a_memory_cache_is_fine_on_a_developers_machine_and_in_tests() -> larave
     }
 
     let app = common::application()
-        .with_envs([("APP_ENV", "production"), ("CACHE_STORE", "database")])
+        .with_envs([
+            ("APP_ENV", "production"),
+            ("CACHE_STORE", "database"),
+            ("SESSION_DRIVER", "database"),
+        ])
         .create();
     app.boot().await?;
     common::create().boot().await?;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn boot_refuses_sessions_outside_the_database_on_a_server() -> laravel::Result<()> {
+    for driver in ["file", "cookie"] {
+        let app = common::application()
+            .with_envs([
+                ("APP_ENV", "production"),
+                ("CACHE_STORE", "database"),
+                ("SESSION_DRIVER", driver),
+            ])
+            .create();
+
+        let error = app.boot().await.expect_err("sessions outside the database don't start");
+        assert!(
+            error.to_string().contains("SESSION_DRIVER=database"),
+            "{driver}: {error}"
+        );
+    }
+
+    for env in ["local", "testing"] {
+        let app = common::application()
+            .with_envs([("APP_ENV", env), ("SESSION_DRIVER", "file")])
+            .create();
+        app.boot().await?;
+    }
 
     Ok(())
 }

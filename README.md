@@ -20,9 +20,10 @@ magic links besides. [Deutsch](README.de.md)
 - **One address per account.** `EmailAddress` trims and lowercases what it is given and writes an international domain
   in ASCII, so one mailbox has one way of writing it. It takes only addresses the framework sends mail to, and
   refuses lists, quoted local parts and invisible characters such as zero-width spaces or direction marks.
-- **A start that refuses a cache it can't work with.** The application doesn't start on a cache store that keeps
+- **A start that refuses a setup it can't work with.** The application doesn't start on a cache store that keeps
   nothing or, outside a developer's machine and tests, lives in one process: a password reset link sent by one process
-  must be checked by another.
+  must be checked by another. Outside a developer's machine and tests it needs `SESSION_DRIVER=database` too: only a
+  session in the database can be ended from elsewhere.
 
 ## Requirements
 
