@@ -37,6 +37,10 @@ magic links besides. [Deutsch](README.de.md)
   `APP_URL`, never from the request's host. It works once, for 60 minutes. A reset ends every session, makes every
   other device new, lifts the lock on new devices and mails the owner; it signs nobody in, so it never skips a second
   factor. The event `PasswordChanged` lets the application end what the old password let in, such as API tokens.
+- **Sudo and a new password.** Among `account_routes`, `POST /confirm-password` asks for the password again before a
+  change to what protects the account; it lasts 15 minutes, gives the session a new ID, and counts a wrong password
+  toward the lock. `Sudo` is bound to the account it was confirmed for. `PUT /password` sets a new password after it,
+  signs out every other session and keeps this browser signed in and known (`423` without sudo, as in Laravel).
 - **A security log** of sign-ins, failures, locks and sign-outs with IP and browser, kept 90 days and pruned every
   day (`authentication:prune`). `account_routes` lists the owner's own entries, `admin_routes` everyone's; the events
   `SignedIn`, `SignInFailed`, `LockedOut` and `SignedOut` are there for the application's listeners.

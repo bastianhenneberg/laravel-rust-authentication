@@ -26,6 +26,7 @@ pub mod passwords;
 pub mod security_log;
 pub mod sessions;
 mod startup;
+pub mod sudo;
 mod switch;
 mod throttle;
 
@@ -42,6 +43,7 @@ pub use account::{AuthenticationUser, Locale};
 pub use email::{EmailAddress, InvalidEmail};
 pub use mail::{NewDeviceSignIn, NewDevicesLockedOut, PasswordChangedNotice, ResetPasswordLink, SecurityContact};
 pub use methods::{LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
+pub use sudo::Sudo;
 pub use switch::pages;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
@@ -55,6 +57,8 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_failed", sessions::FAILED),
     ("authentication_throttled", sessions::THROTTLED),
     ("authentication_invalid_link", passwords::INVALID_LINK),
+    ("authentication_wrong_password", sudo::WRONG_PASSWORD),
+    ("authentication_confirm_first", sudo::REQUIRED),
 ];
 
 /// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.
@@ -167,7 +171,8 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
     }
 }
 
-/// The account's own routes: `GET /security-log`, its entries in the security log.
+/// The account's own routes: `POST /confirm-password` (sudo for 15 minutes), `PUT /password` (a new password, after
+/// sudo) and `GET /security-log`, its entries in the security log.
 ///
 /// Mount them among the application's web routes, under the prefix of its account pages and behind `Authenticate`.
 ///
@@ -180,6 +185,8 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
 /// });
 /// ```
 pub fn account_routes<U: AuthenticationUser>(route: &mut Router) {
+    route.post("/confirm-password", sudo::store::<U>);
+    route.put("/password", passwords::change::<U>);
     route.get("/security-log", security_log::mine::<U>);
 }
 

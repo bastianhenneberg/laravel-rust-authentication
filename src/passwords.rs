@@ -1,11 +1,12 @@
-//! A forgotten password: `POST /forgot-password` mails a link, `PUT /reset-password` sets the new password with it.
+//! A new password: chosen by the signed-in owner with `PUT /password`, or after forgetting it, where
+//! `POST /forgot-password` mails a link and `PUT /reset-password` sets the new password with it.
 //!
 //! The link carries its token and the address in the fragment, `/reset-password#token=…&email=…`, which no browser
 //! sends to a server: neither request logs nor proxies see it, and the page sends both in the body. It is built from
 //! `APP_URL`, never from the request's host. A reset signs nobody in, so it can't skip a second factor; it makes the
 //! browser it happened in a known device, because whoever reads the mail is the owner.
 
-use laravel::auth::Passwords;
+use laravel::auth::{Auth, Passwords};
 use laravel::db;
 use laravel::hash::Password;
 use laravel::mail;
@@ -15,6 +16,7 @@ use laravel::validation::{InvalidInput, ValidRequest, invalid};
 use crate::events::PasswordChanged;
 use crate::mail::{PasswordChangedNotice, ResetPasswordLink};
 use crate::security_log::{self, Kind, Origin};
+use crate::sudo::{self, Sudo};
 use crate::{AuthenticationUser, EmailAddress, Methods, SecurityContact, device, throttle};
 
 /// The message for a link that doesn't work: wrong, used, replaced, older than 60 minutes, or for another address.
@@ -40,6 +42,72 @@ pub struct NewPassword {
     email: EmailAddress,
     #[validate(required, password(min = 15), confirmed)]
     password: Password,
+}
+
+/// A new password for the signed-in account.
+#[derive(Debug)]
+#[laravel::input]
+#[validate(anyone)]
+pub struct ChangedPassword {
+    #[validate(required, password(min = 15), confirmed)]
+    password: Password,
+}
+
+/// `PUT /password`, among the account's routes: sets a new password for the signed-in account, after it confirmed its
+/// password in the last 15 minutes.
+///
+/// Signs out every other session and makes every other device new; this browser stays signed in and known. Mails the
+/// owner. A JSON client gets `204`, a browser goes back.
+///
+/// # Errors
+///
+/// Without a confirmation, `423` for a JSON client, or [`sudo::REQUIRED`] on `password`.
+pub async fn change<U: AuthenticationUser>(
+    auth: Auth<U>,
+    session: Session,
+    contact: Inject<SecurityContact>,
+    chosen: ValidRequest<ChangedPassword>,
+) -> laravel::Result<Response> {
+    let request = chosen.request();
+    let Some(user) = auth.user().await? else {
+        return Err(laravel::abort(401));
+    };
+    let Some(sudo) = Sudo::current(&session, &user) else {
+        return sudo::required(request);
+    };
+
+    let origin = Origin::of(request);
+    let changed = db::transaction(async |_| {
+        auth.update_password(&chosen.password).await?;
+        let Some(changed) = auth.user().await? else {
+            return Err(laravel::abort(401));
+        };
+        device::forget_all(&changed).await?;
+        security_log::record(sudo.user().auth_id(), Kind::PasswordChanged, &origin).await?;
+        PasswordChanged {
+            user_id: changed.auth_id(),
+        }
+        .dispatch()
+        .await?;
+
+        Ok(changed)
+    })
+    .await?;
+
+    mail::to(changed.email())
+        .queue(PasswordChangedNotice::new(
+            changed.mail_locale(),
+            &origin,
+            (*contact).clone(),
+        ))
+        .await?;
+    let known = device::remember(&changed).await?;
+
+    if request.wants_json() {
+        return Ok(StatusCode::NO_CONTENT.into_response().with_cookie(known));
+    }
+
+    Ok(Redirect::back().with_cookie(known).into_response())
 }
 
 /// `POST /forgot-password`: mails a link to choose a new password, if an account that may sign in has the address.

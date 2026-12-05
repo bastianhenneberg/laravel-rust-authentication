@@ -42,6 +42,11 @@ Anmelde-Links per Mail. [English](README.md)
   Sitzung, macht jedes andere Gerät neu, hebt die Sperre für neue Geräte auf und schreibt dem Besitzer; es meldet
   niemanden an, umgeht also nie einen zweiten Faktor. Mit dem Ereignis `PasswordChanged` beendet die Anwendung, was
   das alte Passwort öffnete, etwa API-Tokens.
+- **Sudo und ein neues Passwort.** Unter `account_routes` fragt `POST /confirm-password` vor einer Änderung an dem,
+  was das Konto schützt, das Passwort noch einmal ab; das gilt 15 Minuten, gibt der Sitzung eine neue ID und zählt
+  ein falsches Passwort zur Sperre. `Sudo` gilt nur für das Konto, für das es bestätigt wurde. `PUT /password` setzt
+  danach ein neues Passwort, meldet jede andere Sitzung ab und lässt diesen Browser angemeldet und bekannt (`423`
+  ohne Sudo, wie in Laravel).
 - **Ein Sicherheitsprotokoll** mit Anmeldungen, Fehlversuchen, Sperren und Abmeldungen samt IP und Browser, 90 Tage
   aufbewahrt und täglich bereinigt (`authentication:prune`). `account_routes` zeigt dem Besitzer seine Einträge,
   `admin_routes` alle; die Ereignisse `SignedIn`, `SignInFailed`, `LockedOut` und `SignedOut` sind für Listener der

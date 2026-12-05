@@ -132,7 +132,7 @@ pub async fn attempt<U: AuthenticationUser>(
 }
 
 /// Logs a wrong password for `user`, and from a new device counts it toward the lock; the 100th tells the owner.
-async fn failed<U: AuthenticationUser>(user: &U, new_device: bool, origin: &Origin) -> laravel::Result<()> {
+pub(crate) async fn failed<U: AuthenticationUser>(user: &U, new_device: bool, origin: &Origin) -> laravel::Result<()> {
     let user_id = user.auth_id();
     security_log::record(user_id, Kind::SignInFailed, origin).await?;
     SignInFailed { user_id }.dispatch().await?;

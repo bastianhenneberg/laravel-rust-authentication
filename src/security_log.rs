@@ -32,6 +32,8 @@ pub enum Kind {
     SessionsEnded,
     /// Its password was reset with a link from its mail.
     PasswordReset,
+    /// Its owner changed its password.
+    PasswordChanged,
 }
 
 /// One entry of the log.
