@@ -62,7 +62,7 @@ pub async fn end_sessions(
         return Err(laravel::abort(1));
     };
 
-    let ended = sessions.filter(col("user_id").eq(user_id)).delete().await?;
+    let ended = crate::revoke::end_sessions(user_id).await?;
     security_log::record(user_id, Kind::SessionsEnded, &Origin::default()).await?;
     console.success(format!("Ended {ended} sessions of {email}."));
 

@@ -229,11 +229,12 @@ impl Mailable for PasswordChangedNotice {
 pub struct ConfirmSignUp {
     locale: Locale,
     url: String,
+    contact: SecurityContact,
 }
 
 impl ConfirmSignUp {
-    pub(crate) fn new(locale: Locale, url: String) -> Self {
-        Self { locale, url }
+    pub(crate) fn new(locale: Locale, url: String, contact: SecurityContact) -> Self {
+        Self { locale, url, contact }
     }
 }
 
@@ -245,8 +246,9 @@ impl Mailable for ConfirmSignUp {
                 format!(
                     "Mit dieser Adresse hat sich jemand angemeldet. Warst du das, bestätige es innerhalb von 60 Minuten \
                      mit diesem Link und dem Passwort, das du gewählt hast:\n\n{}\n\n\
-                     Warst du es nicht, ist nichts zu tun: Ohne Bestätigung entsteht kein Konto.",
-                    self.url
+                     Warst du es nicht, ist nichts zu tun: Ohne Bestätigung entsteht kein Konto.\n\n{}",
+                    self.url,
+                    self.contact.line(self.locale)
                 ),
             ),
             Locale::English => (
@@ -254,8 +256,9 @@ impl Mailable for ConfirmSignUp {
                 format!(
                     "Someone signed up with this address. If it was you, confirm it within 60 minutes with this link \
                      and the password you chose:\n\n{}\n\n\
-                     If it wasn't you, there is nothing to do: without a confirmation, no account comes about.",
-                    self.url
+                     If it wasn't you, there is nothing to do: without a confirmation, no account comes about.\n\n{}",
+                    self.url,
+                    self.contact.line(self.locale)
                 ),
             ),
         };

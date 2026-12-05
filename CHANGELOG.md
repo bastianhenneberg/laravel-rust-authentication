@@ -26,6 +26,8 @@ All notable changes to this crate are documented here. The format follows
 - Registration (`POST /register`, `PUT /register/confirmation`, `AuthenticationUser::register`, `SignUp`, the event
   `Registered`), confirmed with the mailed link and the chosen password; `authentication:prune` also deletes sign-ups
   nobody confirmed for 7 days.
+- `revoke_everything` for an account that is deactivated or deleted; a new password also drops a waiting reset link.
+  Every security mail names the contact, the sign-up confirmation too.
 - Sudo (`POST /confirm-password`, `Sudo`) and a new password chosen by the owner (`PUT /password`).
 - The security log (`account_routes`, `admin_routes`, `authentication:prune` every day), the events `SignedIn`,
   `SignInFailed`, `LockedOut` and `SignedOut`, mails on a sign-in from a new device and on the lock

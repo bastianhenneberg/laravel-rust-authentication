@@ -48,6 +48,10 @@ Anmelde-Links per Mail. [English](README.md)
   jemand anderes eingetippt hat, bekommt nie ein Konto, jede Adresse bekommt dieselbe Antwort, eine mit Konto statt
   des Links eine Erinnerung, und an eine Adresse geht höchstens eine Mail je Minute. Unbestätigte Anmeldungen gehen
   nach 7 Tagen.
+- **Ein Konto schließen.** `revoke_everything(&user)` beim Deaktivieren oder Löschen eines Kontos aufrufen, in
+  derselben Transaktion: beendet jede Sitzung, macht jedes Gerät neu (eine Sperre bleibt) und verwirft einen
+  wartenden Link zum Zurücksetzen. Ein neues Passwort verwirft diesen Link auch; ein beim Anmelden nur neu gehashtes
+  Passwort ändert nichts.
 - **Sudo und ein neues Passwort.** Unter `account_routes` fragt `POST /confirm-password` vor einer Änderung an dem,
   was das Konto schützt, das Passwort noch einmal ab; das gilt 15 Minuten, gibt der Sitzung eine neue ID und zählt
   ein falsches Passwort zur Sperre. `Sudo` gilt nur für das Konto, für das es bestätigt wurde. `PUT /password` setzt

@@ -24,6 +24,7 @@ mod mail;
 mod methods;
 pub mod passwords;
 pub mod registration;
+mod revoke;
 pub mod security_log;
 pub mod sessions;
 mod startup;
@@ -47,6 +48,7 @@ pub use mail::{
     SecurityContact,
 };
 pub use methods::{LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
+pub use revoke::revoke_everything;
 pub use sudo::Sudo;
 pub use switch::pages;
 

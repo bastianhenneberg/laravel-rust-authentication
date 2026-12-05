@@ -9,7 +9,9 @@ use laravel::{event, mail};
 use laravel_rust_authentication::events::Registered;
 use laravel_rust_authentication::registration::NOT_CONFIRMED;
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
-use laravel_rust_authentication::{AlreadyRegistered, ConfirmSignUp, Methods};
+use laravel_rust_authentication::{
+    AlreadyRegistered, ConfirmSignUp, Methods, PasswordChangedNotice, ResetPasswordLink,
+};
 use serde_json::json;
 
 const CHOSEN: &str = "the password Grace chose";
@@ -285,6 +287,47 @@ async fn six_confirmations_a_minute_from_one_client(app: Application) -> laravel
     }
     confirm(&app, &link, CHOSEN).await.assert_status(429);
     assert_eq!(users().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = open_registration)]
+async fn security_mails_name_the_contact(app: Application) -> laravel::Result<()> {
+    open(&app).await?;
+    let mut ada = User::named("Ada").await?;
+    laravel::model::update!(ada { locale: "de" }).await?;
+    let contact = "Bei Fragen erreichst du security@example.com.";
+    let mail = mail::fake();
+
+    app.post("/forgot-password")
+        .json(json!({ "email": "ada@example.com" }))
+        .await;
+    let reset = mail.queued::<ResetPasswordLink>();
+    let text = reset.last().and_then(|queued| queued.text()).unwrap_or_default();
+    let token = text
+        .split("#token=")
+        .nth(1)
+        .unwrap_or_default()
+        .split('&')
+        .next()
+        .unwrap_or_default();
+    app.put("/reset-password")
+        .json(
+            json!({ "token": token, "email": "ada@example.com", "password": CHOSEN, "password_confirmation": CHOSEN }),
+        )
+        .await
+        .assert_no_content();
+    register(&app, "ada@example.com", CHOSEN).await;
+    app.post("/register")
+        .header("accept-language", "de")
+        .json(json!({ "name": "Grace", "email": "grace@example.com", "password": CHOSEN, "password_confirmation": CHOSEN }))
+        .await;
+
+    let names_it = |text: Option<&str>| text.is_some_and(|text| text.contains(contact));
+    mail.assert_queued_where::<ResetPasswordLink>(|queued| names_it(queued.text()));
+    mail.assert_queued_where::<PasswordChangedNotice>(|queued| names_it(queued.text()));
+    mail.assert_queued_where::<AlreadyRegistered>(|queued| names_it(queued.text()));
+    mail.assert_queued_where::<ConfirmSignUp>(|queued| names_it(queued.text()));
 
     Ok(())
 }

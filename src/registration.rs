@@ -102,7 +102,9 @@ pub async fn store<U: AuthenticationUser>(
         if let Some(token) = token {
             let page = on_app_url(&laravel::url::route(update::<U>, ())?);
             let url = format!("{page}#token={token}");
-            mail::to(email.as_str()).queue(ConfirmSignUp::new(locale, url)).await?;
+            mail::to(email.as_str())
+                .queue(ConfirmSignUp::new(locale, url, (*contact).clone()))
+                .await?;
         }
     }
 

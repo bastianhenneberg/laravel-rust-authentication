@@ -6,10 +6,11 @@ use common::{PASSWORD, User};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::{event, mail};
-use laravel_rust_authentication::PasswordChangedNotice;
 use laravel_rust_authentication::events::{PasswordChanged, SignedIn};
+use laravel_rust_authentication::passwords::INVALID_LINK;
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::sudo::{REQUIRED, WRONG_PASSWORD};
+use laravel_rust_authentication::{PasswordChangedNotice, ResetPasswordLink};
 use serde_json::json;
 
 const NEW_PASSWORD: &str = "a new and long enough password";
@@ -220,4 +221,35 @@ async fn guests_confirm_and_change_nothing(app: Application) -> laravel::Result<
         .assert_unauthorized();
 
     Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_new_password_ends_a_waiting_reset_link(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let mail = mail::fake();
+    app.post("/forgot-password")
+        .json(json!({ "email": "ada@example.com" }))
+        .await
+        .assert_status(202);
+    let token = reset_token(&mail);
+    let session = signed_in(&app, "ada@example.com", 1).await;
+    let confirmed = confirm(&app, &session, PASSWORD).await;
+
+    change(&app, &confirmed, NEW_PASSWORD).await.assert_no_content();
+
+    app.put("/reset-password")
+        .json(json!({ "token": token, "email": "ada@example.com", "password": PASSWORD, "password_confirmation": PASSWORD }))
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+
+    Ok(())
+}
+
+/// The token in the link of the last reset mail.
+fn reset_token(mail: &mail::MailFake) -> String {
+    let queued = mail.queued::<ResetPasswordLink>();
+    let text = queued.last().and_then(|queued| queued.text()).unwrap_or_default();
+    let token = text.split("#token=").nth(1).unwrap_or_default();
+
+    token.split('&').next().unwrap_or_default().to_owned()
 }

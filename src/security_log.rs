@@ -30,6 +30,8 @@ pub enum Kind {
     SignedOut,
     /// Its sessions were ended from the console.
     SessionsEnded,
+    /// It was shut: its sessions, devices and reset link ended.
+    Revoked,
     /// Its password was reset with a link from its mail.
     PasswordReset,
     /// Its owner changed its password.

@@ -42,6 +42,9 @@ magic links besides. [Deutsch](README.de.md)
   the chosen password does `PUT /register/confirmation` call `AuthenticationUser::register`. An address someone else
   typed never holds an account, every address gets the same answer, one with an account gets a reminder instead,
   and an address gets at most one mail a minute. Unconfirmed sign-ups go after 7 days.
+- **Shutting an account.** Call `revoke_everything(&user)` when you deactivate or delete an account, in the same
+  transaction: it ends every session, makes every device new (a lock stays) and drops a waiting reset link. A new
+  password drops that link too; a password only hashed anew at sign-in changes nothing.
 - **Sudo and a new password.** Among `account_routes`, `POST /confirm-password` asks for the password again before a
   change to what protects the account; it lasts 15 minutes, gives the session a new ID, and counts a wrong password
   toward the lock. `Sudo` is bound to the account it was confirmed for. `PUT /password` sets a new password after it,

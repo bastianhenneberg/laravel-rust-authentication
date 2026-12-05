@@ -297,3 +297,38 @@ fn no_route_takes_a_token_in_its_path() {
         assert!(!route.uri.contains("token"), "{} takes a token in its path", route.uri);
     }
 }
+
+const WEAKER_HASH: &str = "$2y$04$4uDjo5U7hIFbY7OyL9jgnOdMcqzkK0wo5Ld2GPdm1b4o34l0ON5Ti";
+
+fn stronger_hashing() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database"), ("BCRYPT_ROUNDS", "5")])
+        .create()
+}
+
+#[laravel::test(app = stronger_hashing)]
+async fn rehash_keeps_tokens(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada {
+        password: laravel::hash::PasswordHash::from(WEAKER_HASH.to_owned())
+    })
+    .await?;
+    let mail = mail::fake();
+    forgot(&app, "ada@example.com").await.assert_status(202);
+    let (token, email) = fragment(&mail);
+    let events = event::fake();
+
+    app.post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await
+        .assert_no_content();
+    let rehashed = User::find(ada.id)
+        .await?
+        .map_or_default(|user| user.password.as_str().to_owned());
+    assert!(rehashed.starts_with("$2y$05$"), "hashed anew: {rehashed}");
+    events.assert_not_dispatched::<PasswordChanged>();
+
+    reset(&app, &token, &email, NEW_PASSWORD).await.assert_no_content();
+
+    Ok(())
+}

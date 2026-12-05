@@ -83,6 +83,7 @@ pub async fn change<U: AuthenticationUser>(
             return Err(laravel::abort(401));
         };
         device::forget_all(&changed).await?;
+        crate::revoke::drop_reset_link(changed.auth_id()).await?;
         security_log::record(sudo.user().auth_id(), Kind::PasswordChanged, &origin).await?;
         PasswordChanged {
             user_id: changed.auth_id(),

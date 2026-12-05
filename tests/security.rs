@@ -8,8 +8,9 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::{event, mail};
 use laravel_rust_authentication::events::{LockedOut, SignInFailed, SignedIn, SignedOut};
+use laravel_rust_authentication::passwords::INVALID_LINK;
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
-use laravel_rust_authentication::{NewDeviceSignIn, NewDevicesLockedOut};
+use laravel_rust_authentication::{NewDeviceSignIn, NewDevicesLockedOut, ResetPasswordLink, revoke_everything};
 use serde_json::json;
 
 const FIREFOX: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
@@ -258,7 +259,9 @@ async fn the_hundredth_wrong_password_mails_the_owner_once(app: Application) -> 
 
     mail.assert_queued_times::<NewDevicesLockedOut>(1);
     mail.assert_queued_where::<NewDevicesLockedOut>(|queued| {
-        queued.has_to("ada@example.com") && queued.subject() == "Sign-in from new devices locked"
+        queued.has_to("ada@example.com")
+            && queued.subject() == "Sign-in from new devices locked"
+            && queued.text().is_some_and(|text| text.contains("security@example.com"))
     });
     events.assert_dispatched_times::<LockedOut>(1);
     assert_eq!(
@@ -333,6 +336,86 @@ async fn end_sessions_needs_database_sessions(app: Application) -> laravel::Resu
         .await
         .assert_failed()
         .assert_error_output_contains("SESSION_DRIVER=database");
+
+    Ok(())
+}
+
+const DEVICE: &str = "authentication_device";
+
+async fn log_in_from(app: &Application, address: u8, device: Option<&str>) -> TestResponse {
+    let mut request = app.post("/login").with_ip([198, 51, 100, address]);
+    if let Some(device) = device {
+        request = request.cookie(DEVICE, device);
+    }
+    let response = request
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await;
+    response.assert_no_content();
+    response
+}
+
+/// The token in the link of the last reset mail.
+fn reset_token(mail: &mail::MailFake) -> String {
+    let queued = mail.queued::<ResetPasswordLink>();
+    let text = queued.last().and_then(|queued| queued.text()).unwrap_or_default();
+    let token = text.split("#token=").nth(1).unwrap_or_default();
+
+    token.split('&').next().unwrap_or_default().to_owned()
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn revoking_ends_every_session_and_the_reset_link(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let first = log_in_from(&app, 1, None).await;
+    let second = log_in_from(&app, 2, None).await;
+    let mail = mail::fake();
+    app.post("/forgot-password")
+        .json(json!({ "email": "ada@example.com" }))
+        .await;
+    let token = reset_token(&mail);
+
+    app.scope(|| revoke_everything(&ada)).await?;
+
+    for session in [&first, &second] {
+        app.get("/home")
+            .with_cookies_from(session)
+            .await
+            .assert_redirect_to("/login");
+    }
+    app.put("/reset-password")
+        .json(json!({ "token": token, "email": "ada@example.com", "password": PASSWORD, "password_confirmation": PASSWORD }))
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::Revoked))
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(logged, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn revoking_makes_every_device_new_and_keeps_a_lock(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let device = log_in_from(&app, 1, None).await.cookie(DEVICE).unwrap_or_default();
+    app.scope(|| revoke_everything(&ada)).await?;
+    let events = event::fake();
+
+    log_in_from(&app, 2, Some(&device)).await;
+    events.assert_dispatched_where::<SignedIn>(|event| event.new_device);
+
+    laravel::db::query!("UPDATE authentication_accounts SET password_failures = 100, password_locked_at = now() WHERE user_id = {ada.id}")
+        .update()
+        .await?;
+    app.scope(|| revoke_everything(&ada)).await?;
+    let locked = laravel::db::query!(
+        "SELECT count(*) FROM authentication_accounts WHERE user_id = {ada.id} AND password_locked_at IS NOT NULL"
+    )
+    .scalar::<i64>()
+    .await?;
+    assert_eq!(locked, Some(1), "the lock stays");
 
     Ok(())
 }
