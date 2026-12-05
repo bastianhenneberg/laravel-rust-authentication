@@ -1,9 +1,9 @@
-//! How often a password may be guessed (OWASP ASVS 6.3.1, NIST SP 800-63B §3.2.2), counted before it is checked, so
-//! parallel guesses can't all slip through while the first one is still hashing.
+//! How often a password or a code of the second factor may be guessed (OWASP ASVS 6.3.1, NIST SP 800-63B §3.2.2),
+//! counted before it is checked, so parallel guesses can't all slip through while the first one is still hashing.
 //!
-//! Three budgets: per address and IP, so one client can't hammer an account; per address over every IP, so a guesser
-//! who changes addresses still runs out; and per known device, so a stranger who spends the address's budget, even
-//! from the owner's own IP, holds up new devices only.
+//! Three budgets: per address (for a code, per account) and IP, so one client can't hammer an account; per address
+//! over every IP, so a guesser who changes addresses still runs out; and per known device, so a stranger who spends
+//! the address's budget, even from the owner's own IP, holds up new devices only.
 
 use std::time::Duration;
 
@@ -30,7 +30,7 @@ pub(crate) struct Throttled {
     pub(crate) seconds: u64,
 }
 
-/// One try at a password for an address, from this request.
+/// One try at a password for an address, or at a code for an account, from this request.
 #[derive(Debug)]
 pub(crate) struct Attempt {
     client: String,
@@ -45,16 +45,26 @@ enum Budget {
 
 impl Attempt {
     pub(crate) fn new(request: &Request, email: &EmailAddress, device: Option<&KnownDevice>) -> Self {
+        Self::of("login", "address", email.as_str(), request, device)
+    }
+
+    /// A code of the second factor for the account `user_id`: a stranger who knows the password spends the budget of
+    /// new devices, never the one of the owner's known device.
+    pub(crate) fn code(request: &Request, user_id: i64, device: Option<&KnownDevice>) -> Self {
+        Self::of("code", "account", &user_id.to_string(), request, device)
+    }
+
+    fn of(what: &str, whose: &str, subject: &str, request: &Request, device: Option<&KnownDevice>) -> Self {
         match device {
             // Counted by the device alone, so a stranger behind the same IP (an office, a shared Wi-Fi) can't hold it
             // up, and a thief with the cookie gains nothing by changing addresses...
             Some(device) => Self {
-                client: format!("authentication:login:{}", device.name()),
-                budget: Budget::Device(format!("authentication:login-device:{}", device.name())),
+                client: format!("authentication:{what}:{}", device.name()),
+                budget: Budget::Device(format!("authentication:{what}-device:{}", device.name())),
             },
             None => Self {
-                client: format!("authentication:login:{email}|{}", request.ip()),
-                budget: Budget::Address(format!("authentication:login-address:{email}")),
+                client: format!("authentication:{what}:{subject}|{}", request.ip()),
+                budget: Budget::Address(format!("authentication:{what}-{whose}:{subject}")),
             },
         }
     }

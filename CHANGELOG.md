@@ -57,6 +57,14 @@ All notable changes to this crate are documented here. The format follows
 - Resetting another account's second factor: `DELETE /users/{user}/two-factor` among `admin_routes`, after the
   manager's sudo and with a `ManageProof` (`AuthenticationUser::may_manage`), and `authentication:reset-two-factor`.
   `AuthenticationUser::find_by_id` is new and required.
+- Codes of the second factor are counted like passwords, per known device or, for new devices, per IP and over all of
+  them; only new devices count toward spending a kind, a known device's wrong codes count toward forgetting it. A right
+  password no longer starts a device's wrong tries anew while its account still asks for a code.
+  `SecondFactorFailed::consecutive` is an `Option`.
+- `GET /two-factor` shows a waiting secret only to a session with sudo; the recovery code a browser sees on its next
+  page is kept encrypted.
+- `Methods::save`, after sudo, logs each change that opens something (`SettingLoosened`); `Methods::save_without_sudo`
+  refuses one with `403` (`LOOSENING_NEEDS_SUDO`).
 - Staying signed in, per browser (`"remember"` at `POST /login`, `Verified::stay_signed_in`, `LoggedIn::remember`,
   `Factor::RememberedDevice`): 30 days from signing in, a verifier renewed at each use, every remembered browser ended
   when an old one comes back (`StolenRememberCookie`, `RememberedDeviceStolen`), and ended by a new password, a new

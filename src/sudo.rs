@@ -100,7 +100,7 @@ pub async fn store<U: AuthenticationUser>(
         let Some(code) = confirm.code.as_deref().filter(|code| !code.trim().is_empty()) else {
             invalid!(code => CODE_REQUIRED);
         };
-        match two_factor::check(&*user, code, &origin).await? {
+        match two_factor::check(&*user, code, request).await? {
             Checked::App => {}
             Checked::Recovery => {
                 new_recovery_code = Some(two_factor::challenge::replace_recovery_code(&*user, &origin).await?);
@@ -126,7 +126,7 @@ pub async fn store<U: AuthenticationUser>(
         });
     }
     if let Some(code) = new_recovery_code {
-        two_factor::challenge::flash_recovery_code(&session, code);
+        two_factor::challenge::flash_recovery_code(&session, &code)?;
     }
 
     Ok(Redirect::back().into_response())

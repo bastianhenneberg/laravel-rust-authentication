@@ -8,13 +8,13 @@ use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::{event, mail};
-use laravel_rust_authentication::TwoFactorNotice;
 use laravel_rust_authentication::events::{
     RecoveryCodeUsed, SecondFactorFailed, SecondFactorSpent, SignedIn, TwoFactorDisabled, TwoFactorEnabled,
 };
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::two_factor::challenge::EXPIRED;
 use laravel_rust_authentication::two_factor::{CODE_REQUIRED, NOT_PENDING, REQUIRED_HERE, SET_UP_FIRST, WRONG_CODE};
+use laravel_rust_authentication::{ForgottenDevice, TwoFactorNotice};
 use serde_json::{Value, json};
 use totp_rs::Totp;
 
@@ -421,7 +421,7 @@ async fn a_recovery_code_signs_in_once_and_a_new_one_takes_its_place(app: Applic
     Ok(())
 }
 
-#[laravel::test(app = common::create)]
+#[laravel::test(app = with_database_sessions)]
 async fn a_browser_sees_the_new_recovery_code_on_the_next_page(app: Application) -> laravel::Result<()> {
     app.freeze_second();
     User::named("Ada").await?;
@@ -438,8 +438,13 @@ async fn a_browser_sees_the_new_recovery_code_on_the_next_page(app: Application)
         .await;
 
     signed.assert_redirect();
+    let payloads: Vec<String> = db::table("sessions").select(["payload"]).get().await?;
     let shown = app.get("/recovery-code").with_cookies_from(&signed).await;
     assert!(is_recovery_code(&shown.text()), "{}", shown.text());
+    assert!(
+        payloads.iter().all(|payload| !payload.contains(&shown.text())),
+        "the session table never holds it in plain text"
+    );
     let later = app.get("/recovery-code").with_cookies_from(&shown).await;
     assert_eq!(later.text(), "", "shown once");
 
@@ -506,7 +511,7 @@ async fn five_wrong_codes_in_a_row_warn_the_owner_once_an_hour(app: Application)
     }
 
     assert_eq!(mail.queued::<TwoFactorNotice>().len(), 1, "one warning an hour");
-    events.assert_dispatched_where::<SecondFactorFailed>(|event| event.consecutive == 6);
+    events.assert_dispatched_where::<SecondFactorFailed>(|event| event.consecutive == Some(6));
     assert_eq!(logged(Kind::SecondFactorFailed).await?, 3);
     app.travel(61.minutes());
     challenge(&app, &password_step(&app, "ada@example.com").await, "000000").await;
@@ -736,9 +741,15 @@ async fn sudo_asks_an_account_with_a_second_factor_for_a_code(app: Application) 
     assert_refused(&confirm(&session, Some("000000".to_owned())).await, WRONG_CODE);
     assert_eq!(
         column(&ada, "totp_failures").await?,
-        Some(1),
-        "counted as on the sign-in"
+        Some(0),
+        "from the known device, toward forgetting it, not toward spending the app"
     );
+    let on_the_device: i64 = db::table("authentication_devices")
+        .filter(col("user_id").eq(ada.id))
+        .value("failures")
+        .await?
+        .unwrap_or_default();
+    assert_eq!(on_the_device, 1);
     let confirmed = confirm(&session, Some(code_now(&enabled.otpauth_url))).await;
     confirmed.assert_no_content();
     let with_recovery_code = confirm(&confirmed, Some(enabled.recovery_codes[0].clone())).await;
@@ -1011,6 +1022,163 @@ async fn staying_signed_in_waits_for_the_code(app: Application) -> laravel::Resu
         .cookie("authentication_remember", &remembered)
         .await
         .assert_ok();
+
+    Ok(())
+}
+
+const DEVICE: &str = "authentication_device";
+
+/// Signs `email` in once on a browser, which then is a known device; the plain value of its device cookie.
+async fn known_device(app: &Application, email: &str) -> String {
+    signed_in(app, email).await.cookie(DEVICE).unwrap_or_default()
+}
+
+/// The right password and then `code`, from the browser that holds `device`, or a new one at `ip`.
+async fn sign_in_with_code(app: &Application, device: Option<&str>, ip: [u8; 4], code: &str) -> TestResponse {
+    let mut password = app.post("/login").with_ip(ip);
+    if let Some(device) = device {
+        password = password.cookie(DEVICE, device);
+    }
+    let waiting = password
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await;
+    waiting.assert_ok();
+
+    let mut challenge = app
+        .post("/two-factor-challenge")
+        .with_cookies_from(&waiting)
+        .with_ip(ip);
+    if let Some(device) = device {
+        challenge = challenge.cookie(DEVICE, device);
+    }
+    challenge.json(json!({ "code": code })).await
+}
+
+#[laravel::test(app = common::create)]
+async fn a_stranger_with_the_password_cant_hold_the_owner_back(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let device = known_device(&app, "ada@example.com").await;
+    let enabled = enabled(&app, "ada@example.com").await?;
+
+    // One right password, then wrong codes from ever new addresses, until the budget of new devices is spent...
+    let waiting = password_step(&app, "ada@example.com").await;
+    let mut refused = 0;
+    for stranger in 1..=30 {
+        let wrong = app
+            .post("/two-factor-challenge")
+            .with_cookies_from(&waiting)
+            .with_ip([203, 0, 113, stranger])
+            .json(json!({ "code": "000000" }))
+            .await;
+        if wrong.status() == 429 {
+            break;
+        }
+        assert_refused(&wrong, WRONG_CODE);
+        refused += 1;
+    }
+    assert!(refused <= 20, "{refused} wrong codes from new devices in an hour");
+    app.post("/two-factor-challenge")
+        .with_cookies_from(&waiting)
+        .with_ip([203, 0, 113, 99])
+        .json(json!({ "code": "000000" }))
+        .await
+        .assert_status(429);
+
+    sign_in_with_code(&app, Some(&device), [192, 0, 2, 1], &code_now(&enabled.otpauth_url))
+        .await
+        .assert_no_content();
+    assert_eq!(recovery_codes_left(&ada).await?, 8);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn wrong_codes_from_a_known_device_spend_nothing(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let device = known_device(&app, "ada@example.com").await;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    db::table(TABLE)
+        .filter(col("user_id").eq(ada.id))
+        .update(values! { totp_failures: 99, recovery_failures: 99 })
+        .await?;
+    let events = event::fake();
+
+    let wrong = sign_in_with_code(&app, Some(&device), [192, 0, 2, 1], "000000").await;
+    assert_refused(&wrong, WRONG_CODE);
+    let wrong = sign_in_with_code(&app, Some(&device), [192, 0, 2, 1], "AAAAAA-AAAAAA-AAAAAA").await;
+    assert_refused(&wrong, WRONG_CODE);
+
+    events.assert_not_dispatched::<SecondFactorSpent>();
+    events.assert_dispatched_where::<SecondFactorFailed>(|event| event.consecutive.is_none());
+    assert_eq!(column(&ada, "totp_failures").await?, Some(99));
+    assert_eq!(recovery_codes_left(&ada).await?, 8);
+    app.travel(30.seconds());
+    sign_in_with_code(&app, Some(&device), [192, 0, 2, 1], &code_now(&enabled.otpauth_url))
+        .await
+        .assert_no_content();
+
+    // From a new device the hundredth spends it...
+    db::table(TABLE)
+        .filter(col("user_id").eq(ada.id))
+        .update(values! { totp_failures: 99 })
+        .await?;
+    sign_in_with_code(&app, None, [203, 0, 113, 1], "000000").await;
+    events.assert_dispatched::<SecondFactorSpent>();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn ten_wrong_codes_in_a_row_make_a_known_device_new(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let device = known_device(&app, "ada@example.com").await;
+    enabled(&app, "ada@example.com").await?;
+    let mail = mail::fake();
+
+    for round in 0..10 {
+        // Within the device's own budget of five a minute...
+        if round == 5 {
+            app.travel(1.minutes());
+        }
+        assert_refused(
+            &sign_in_with_code(&app, Some(&device), [192, 0, 2, 1], "000000").await,
+            WRONG_CODE,
+        );
+    }
+
+    mail.assert_queued_times::<ForgottenDevice>(1);
+    assert_eq!(logged(Kind::DeviceForgotten).await?, 1);
+    assert_eq!(column(&ada, "totp_failures").await?, Some(0));
+    app.travel(1.minutes());
+    sign_in_with_code(&app, Some(&device), [192, 0, 2, 1], "000000").await;
+    assert_eq!(
+        column(&ada, "totp_failures").await?,
+        Some(1),
+        "a new device from now on"
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn only_a_session_with_sudo_sees_the_waiting_secret(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let other = signed_in(&app, "ada@example.com").await;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    app.post("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_created();
+
+    let seen = status(&app, &other).await;
+
+    assert_eq!(seen["state"], "pending");
+    assert_eq!(seen["setup"], Value::Null);
+    assert!(status(&app, &session).await["setup"]["secret"].is_string());
 
     Ok(())
 }

@@ -1,7 +1,12 @@
 use laravel::feature::{self, flag};
+use laravel::prelude::*;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+use crate::events::SettingLoosened;
+use crate::security_log::{self, Kind, Origin};
+use crate::{AuthenticationUser, Sudo};
 
 /// Whether accounts use a second factor: an authenticator app's codes or a passkey.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +161,9 @@ impl Default for Methods {
         }
     }
 }
+
+/// The message for a change that opens something, saved without sudo, such as with an API token.
+pub const LOOSENING_NEEDS_SUDO: &str = "Opening a sign-in setting needs the password confirmed in the browser.";
 
 impl Methods {
     /// The settings as stored; read from the store once per request however often asked.
@@ -313,6 +321,46 @@ impl Methods {
             new_device_mail: on,
             ..self
         }
+    }
+
+    /// Stores these settings, saved by the person who confirmed who they are with `sudo`. Each change that opens
+    /// something goes into their security log and fires [`SettingLoosened`].
+    ///
+    /// # Errors
+    ///
+    /// When the feature store can't be read or written.
+    pub async fn save<U: AuthenticationUser>(self, sudo: &Sudo<'_, U>, request: &Request) -> laravel::Result<()> {
+        let opened = self.loosens(&Self::current().await?);
+        self.store().await?;
+
+        let by = sudo.user().auth_id();
+        let origin = Origin::of(request);
+        for what in opened {
+            tracing::warn!(by, ?what, "A sign-in setting was opened.");
+            security_log::record(by, Kind::SettingLoosened, &origin).await?;
+            SettingLoosened { what, by }.dispatch().await?;
+        }
+
+        Ok(())
+    }
+
+    /// Stores these settings when nobody confirmed who they are, such as for a request with an API token: only when
+    /// they open nothing (OWASP ASVS 6.1.3). A stolen token can make sign-in stricter, never weaker.
+    ///
+    /// # Errors
+    ///
+    /// `403` with [`LOOSENING_NEEDS_SUDO`] for a change that opens something, and nothing is stored; or when the
+    /// feature store can't be read or written.
+    pub async fn save_without_sudo(self) -> laravel::Result<()> {
+        if !self.loosens(&Self::current().await?).is_empty() {
+            return Err(laravel::abort_with(403, LOOSENING_NEEDS_SUDO));
+        }
+
+        self.store().await
+    }
+
+    async fn store(self) -> laravel::Result<()> {
+        feature::activate_with(methods, serde_json::to_value(self)?).await
     }
 
     /// The changes from `before` to these settings that open something, in the order of [`Loosening`].

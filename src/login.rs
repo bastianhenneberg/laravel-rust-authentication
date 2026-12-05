@@ -184,14 +184,16 @@ pub async fn attempt<U: AuthenticationUser>(
             return Ok(Attempted::KnownToAttackers(KnownPassword { user }));
         }
     }
-    if let Some(device) = &device {
-        device::succeeded(device).await?;
-    }
     attempt.succeeded().await?;
     lockout::succeeded(user.auth_id()).await?;
     let user = rehashed(auth, email, password, user).await?;
+    // The device's wrong tries in a row end only with every factor: the right password alone would start them anew
+    // before each wrong code...
     if two_factor::is_on(user.auth_id()).await? {
         return Ok(Attempted::SecondFactor(SecondFactor::new(user)));
+    }
+    if let Some(device) = &device {
+        device::succeeded(device).await?;
     }
 
     Ok(Attempted::Verified(Verified::new(
@@ -225,7 +227,7 @@ pub(crate) async fn failed<U: AuthenticationUser>(user: &U, new_device: bool, or
 }
 
 /// Tells the owner that a known device of `user` typed ten wrong passwords and counts as new now.
-async fn forgot_device<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<()> {
+pub(crate) async fn forgot_device<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<()> {
     let user_id = user.auth_id();
     tracing::warn!(
         user = user_id,

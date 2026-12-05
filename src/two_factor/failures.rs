@@ -1,17 +1,21 @@
-//! Wrong codes in a row, of the app and of the recovery codes apart (NIST SP 800-63B §3.2.2 counts per authenticator).
-//! From five the owner gets a mail, at most one an hour: someone who knows the password is trying. At 100 that kind is
-//! spent: the app's secret takes no code any more, the recovery codes are deleted. Only a code of the same kind that
-//! works starts the count anew; a new password doesn't, or each reset would bring 100 more tries.
+//! Wrong codes in a row from new devices, of the app and of the recovery codes apart (NIST SP 800-63B §3.2.2 counts per
+//! authenticator). From five the owner gets a mail, at most one an hour: someone who knows the password is trying. At
+//! 100 that kind is spent: the app's secret takes no code any more, the recovery codes are deleted. Only a code of the
+//! same kind that works starts the count anew; a new password doesn't, or each reset would bring 100 more tries.
+//!
+//! A wrong code from a known device counts toward forgetting the device, as a wrong password does, not toward spending:
+//! someone who knows the password can't spend what the owner needs on their own browser.
 
 use laravel::db::{self, col, values};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
 use super::{TABLE, codes, notify};
-use crate::AuthenticationUser;
+use crate::device::{self, KnownDevice};
 use crate::events::{SecondFactorFailed, SecondFactorSpent};
 use crate::mail::TwoFactorNews;
 use crate::security_log::{self, Origin};
+use crate::{AuthenticationUser, login};
 
 /// Wrong codes in a row after which the owner hears of them.
 const WARN_FROM: i64 = 5;
@@ -42,9 +46,29 @@ impl Kind {
     }
 }
 
-/// Counts a wrong code of `kind`; the database adds one at a time, so parallel guesses each count.
-pub(super) async fn failed<U: AuthenticationUser>(user: &U, kind: Kind, origin: &Origin) -> laravel::Result<()> {
+/// Counts a wrong code of `kind` from `device`, or from a new device; the database adds one at a time, so parallel
+/// guesses each count.
+pub(super) async fn failed<U: AuthenticationUser>(
+    user: &U,
+    kind: Kind,
+    device: Option<&KnownDevice>,
+    origin: &Origin,
+) -> laravel::Result<()> {
     let user_id = user.auth_id();
+    if let Some(device) = device {
+        security_log::record(user_id, security_log::Kind::SecondFactorFailed, origin).await?;
+        SecondFactorFailed {
+            user_id,
+            consecutive: None,
+        }
+        .dispatch()
+        .await?;
+        if device::failed(user_id, device).await? {
+            login::forgot_device(user, origin).await?;
+        }
+        return Ok(());
+    }
+
     let failures = kind.failures();
     let now = Timestamp::from(laravel::now());
     let counted = match kind {
@@ -64,7 +88,12 @@ pub(super) async fn failed<U: AuthenticationUser>(user: &U, kind: Kind, origin: 
         .unwrap_or_default();
 
     security_log::record(user_id, security_log::Kind::SecondFactorFailed, origin).await?;
-    SecondFactorFailed { user_id, consecutive }.dispatch().await?;
+    SecondFactorFailed {
+        user_id,
+        consecutive: Some(consecutive),
+    }
+    .dispatch()
+    .await?;
 
     // Only one request sends the warning of the hour, and only one spends...
     let an_hour_ago = Timestamp::from(laravel::now() - 1.hours());

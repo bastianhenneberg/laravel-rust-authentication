@@ -116,7 +116,7 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
         return Ok(remembered(answer.with_cookie(logged_in.device), logged_in.remember));
     }
     if let Some(code) = new_recovery_code {
-        two_factor::challenge::flash_recovery_code(session, code);
+        two_factor::challenge::flash_recovery_code(session, &code)?;
     }
 
     let to = session

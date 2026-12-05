@@ -51,7 +51,9 @@ Anmelde-Links per Mail. [English](README.md)
   anderer Konten standardmäßig Pflicht), Anmelde-Links (aus, nur für Konten mit zweitem Faktor, alle) und wie lange
   sie gelten (5–15 Minuten, standardmäßig 10), Passkeys und eine Mail bei Anmeldung von einem neuen Gerät. Eine
   Einstellung, die sich nicht lesen lässt, gilt in ihrer sicheren Richtung. `Methods::loosens` nennt jede Änderung,
-  die etwas öffnet.
+  die etwas öffnet. `Methods::save` speichert sie nach dem Sudo dessen, der speichert, und protokolliert jede Änderung,
+  die etwas öffnet (`SettingLoosened`); `Methods::save_without_sudo`, für ein API-Token, speichert nur, was nichts
+  öffnet, und lehnt den Rest mit `403` ab (OWASP ASVS 6.1.3).
 - **Ein vergessenes Passwort.** `POST /forgot-password` schickt einen Link, mit derselben Antwort für jede Adresse und
   ebenso schnell: Das Konto wird erst nach der Antwort gesucht und die Mail dann eingereiht; `PUT /reset-password` setzt
   damit das neue Passwort. Der Link trägt Token und Adresse im Fragment (`/reset-password#token=…&email=…`), das kein
@@ -102,35 +104,41 @@ Anmelde-Links per Mail. [English](README.md)
   ohne es zu kennen. Sie zählen ab der Bestätigung und wachsen nicht mit der Nutzung.
 - **Zwei-Faktor-Anmeldung mit einer Authenticator-App.** Unter `account_routes` beginnt `POST /two-factor` nach Sudo
   eine Einrichtung: ein Geheimnis aus 160 Zufallsbits, mit `APP_KEY` verschlüsselt gespeichert, das `GET /two-factor`
-  als QR-Code in SVG, als `otpauth://`-Link und in Vierergruppen zeigt, bis ein Code es mit `PUT /two-factor` bestätigt.
-  Das schaltet sie an, beendet jede andere Sitzung und antwortet mit acht Ersatzcodes, nur dort im Klartext. Nach dem
-  richtigen Passwort meldet `POST /login` niemanden an: Ein JSON-Client bekommt `{ "two_factor": true }`, ein Browser
-  geht zu `GET /two-factor-challenge`, und `POST /two-factor-challenge` meldet innerhalb von fünf Minuten mit einem Code
-  an. Ein Code gilt für seinen 30-Sekunden-Schritt und den davor und danach, jeder Schritt nur einmal, auch wenn zwei
-  Anfragen gleichzeitig kommen (RFC 6238). Falsche Codes zählen je Konto, 5 je Minute und 20 je Stunde; in Folge bekommt
-  der Besitzer ab fünf eine Mail (höchstens eine je Stunde), und bei 100 nimmt das Geheimnis der App keinen Code mehr
-  oder die Ersatzcodes sind gelöscht (NIST SP 800-63B §3.2.2), beide getrennt gezählt. Nur ein Code derselben Art, der
-  passt, setzt seine Zählung zurück; ein neues Passwort nicht.
+  einer Sitzung mit Sudo als QR-Code in SVG, als `otpauth://`-Link und in Vierergruppen zeigt, bis ein Code es mit
+  `PUT /two-factor` bestätigt. Das schaltet sie an, beendet jede andere Sitzung und antwortet mit acht Ersatzcodes,
+  nur dort im Klartext. Nach dem richtigen Passwort meldet `POST /login` niemanden an: Ein JSON-Client bekommt `{
+  "two_factor": true }`, ein Browser geht zu `GET /two-factor-challenge`, und `POST /two-factor-challenge` meldet
+  innerhalb von fünf Minuten mit einem Code an. Ein Code gilt für seinen 30-Sekunden-Schritt und den davor und danach,
+  jeder Schritt nur einmal, auch wenn zwei Anfragen gleichzeitig kommen (RFC 6238). Codes zählen wie Passwörter: 5 je
+  Minute und 20 je Stunde je bekanntem Gerät des Kontos, von neuen Geräten 5 je Minute je IP und 20 je Stunde über
+  alle; wer das Passwort kennt, hält den Besitzer auf dessen eigenem Browser also nie auf. Falsche Codes in Folge von
+  neuen Geräten: ab fünf bekommt der Besitzer eine Mail (höchstens eine je Stunde), und bei 100 nimmt das Geheimnis
+  der App keinen Code mehr oder die Ersatzcodes sind gelöscht (NIST SP 800-63B §3.2.2), beide getrennt gezählt. Nur
+  ein Code derselben Art, der passt, setzt seine Zählung zurück; ein neues Passwort nicht. Falsche Codes von einem
+  bekannten Gerät verbrauchen nichts: Sie zählen mit seinen falschen Passwörtern, und zehn in Folge machen es zu einem
+  neuen Gerät, mit Mail an den Besitzer.
 - **Ersatzcodes** als `XXXXXX-XXXXXX-XXXXXX` in Crockfords Base32: Groß- und Kleinschreibung, Leerzeichen und Striche
-  sind egal, `O` gilt als `0`, `I` und `L` als `1`. Die ersten vier Zeichen finden den Code, die übrigen vierzehn liegen
-  als bcrypt-Hash, und ein unbekannter Code kostet trotzdem einen Hash. Ein Ersatzcode gilt einmal; an seine Stelle
-  tritt ein neuer, einmal gezeigt: einem JSON-Client in der Antwort, einem Browser auf der nächsten Seite über
-  `two_factor::challenge::new_recovery_code`. Der Besitzer bekommt eine Mail ohne ihn. `POST /two-factor/recovery-codes`
-  gibt acht neue, `DELETE /two-factor` schaltet ab und beendet jede andere Sitzung, beides nach Sudo; ein Konto, das
-  einen zweiten Faktor haben muss (die Einstellung `Required`, oder `manages_accounts`, solange
-  `managers_need_second_factor` an ist), kann ihn nicht abschalten. Jede Änderung schickt dem Besitzer eine Mail
-  (`TwoFactorNotice`) und löst ein Ereignis aus.
+  sind egal, `O` gilt als `0`, `I` und `L` als `1`. Die ersten vier Zeichen finden den Code, die übrigen vierzehn
+  liegen als bcrypt-Hash, und ein unbekannter Code kostet trotzdem einen Hash. Ein Ersatzcode gilt einmal; an seine
+  Stelle tritt ein neuer, einmal gezeigt: einem JSON-Client in der Antwort, einem Browser auf der nächsten Seite über
+  `two_factor::challenge::new_recovery_code`, bis dahin mit `APP_KEY` verschlüsselt aufbewahrt. Der Besitzer bekommt
+  eine Mail ohne ihn. `POST /two-factor/recovery-codes` gibt acht neue, `DELETE /two-factor` schaltet ab und beendet
+  jede andere Sitzung, beides nach Sudo; ein Konto, das einen zweiten Faktor haben muss (die Einstellung `Required`,
+  oder `manages_accounts`, solange `managers_need_second_factor` an ist), kann ihn nicht abschalten. Jede Änderung
+  schickt dem Besitzer eine Mail (`TwoFactorNotice`) und löst ein Ereignis aus.
 - **Ein zweiter Faktor, der da sein muss.** Steht die Einstellung auf `Required`, muss jedes Konto einen einrichten; ist
   `managers_need_second_factor` an (die Vorgabe), jedes Konto, dessen `manages_accounts` es sagt, auch wenn ein zweiter
   Faktor für die übrigen nur möglich ist (NIST SP 800-63B §3.1.7). Bis es einen hat, erreicht ein angemeldetes Konto nur
   die Routen des Pakets zum Einrichten, zum Bestätigen des Passworts und zum Abmelden: Ein JSON-Client bekommt `403`,
   ein Browser geht zur Seite, die `two_factor_setup` nennt. Ein Konto, das Verwalter wird, muss ab seiner nächsten
   Anfrage einrichten. Eine Route der Anwendung bleibt mit `without_middleware::<RequireSecondFactor<User>>()` offen.
-- **Den zweiten Faktor eines anderen zurücksetzen**, für einen Besitzer, der Telefon und Ersatzcodes verloren hat. Unter
-  `admin_routes` braucht `DELETE /users/{user}/two-factor` das eigene Sudo des Verwalters und einen `ManageProof`: nie
-  das eigene Konto, nur solange `manages_accounts` es sagt und `may_manage` der Anwendung diesem Verwalter erlaubt,
-  dieses Konto zu schwächen, nach Recht und Rang. Das Protokoll nennt, wer es tat, der Besitzer bekommt eine Mail.
-  `authentication:reset-two-factor {email}` tut dasselbe in der Konsole, auch für den letzten Verwalter.
+- **Den zweiten Faktor eines anderen zurücksetzen**, für einen Besitzer, der Telefon und Ersatzcodes verloren hat.
+  Unter `admin_routes` braucht `DELETE /users/{user}/two-factor` das eigene Sudo des Verwalters und einen
+  `ManageProof`: nie das eigene Konto, nur solange `manages_accounts` es sagt und `may_manage` der Anwendung diesem
+  Verwalter erlaubt, dieses Konto zu schwächen, nach Recht und Rang. Das Protokoll nennt, wer es tat, der Besitzer
+  bekommt eine Mail. Seine Sitzungen bleiben: Er hat ein Telefon verloren, nicht seine Sitzungen; bei einem
+  Zurücksetzen aus Verdacht zusätzlich `revoke_everything` aufrufen. `authentication:reset-two-factor {email}` tut
+  dasselbe in der Konsole, auch für den letzten Verwalter.
 - **Ein Sicherheitsprotokoll** mit Anmeldungen, Fehlversuchen, Sperren und Abmeldungen samt IP und Browser, 90 Tage
   aufbewahrt und täglich bereinigt (`authentication:prune`). `account_routes` zeigt dem Besitzer seine Einträge,
   `admin_routes` alle, nur einem Konto, dessen `manages_accounts` es sagt (`403` für jedes andere); die Ereignisse

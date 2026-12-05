@@ -3,8 +3,11 @@
 
 mod common;
 
+use laravel::event;
 use laravel::testing::prelude::*;
-use laravel_rust_authentication::{LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
+use laravel_rust_authentication::events::SettingLoosened;
+use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::{LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
 use serde_json::{Value, json};
 
 /// The settings as a request reads them: each request reads the store anew.
@@ -228,4 +231,97 @@ fn registration_and_email_verification_change_together() {
 
     let unverified = open.with_email_verification(false);
     assert!(!unverified.registration() && !unverified.email_verification());
+}
+
+async fn signed_in_with_sudo(app: &Application) -> laravel::testing::TestResponse {
+    let signed_in = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": common::PASSWORD }))
+        .await;
+    let confirmed = app
+        .post("/profile/confirm-password")
+        .with_cookies_from(&signed_in)
+        .json(json!({ "password": common::PASSWORD }))
+        .await;
+    confirmed.assert_no_content();
+    confirmed
+}
+
+#[laravel::test(app = common::create)]
+async fn turning_the_manager_rule_off_needs_sudo_and_is_logged(app: Application) -> laravel::Result<()> {
+    let ada = common::User::named("Ada").await?;
+    let signed_in = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": common::PASSWORD }))
+        .await;
+    app.post("/settings/managers-rule-off")
+        .with_cookies_from(&signed_in)
+        .json(json!({}))
+        .await
+        .assert_status(423);
+    assert!(read(&app).await?.managers_need_second_factor());
+    let events = event::fake();
+
+    let saved = app
+        .post("/settings/managers-rule-off")
+        .with_cookies_from(&signed_in_with_sudo(&app).await)
+        .json(json!({}))
+        .await;
+
+    saved.assert_no_content();
+    assert!(!read(&app).await?.managers_need_second_factor());
+    events.assert_dispatched_where::<SettingLoosened>(|event| {
+        event.what == Loosening::ManagersNoLongerNeedSecondFactor && event.by == ada.id
+    });
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::SettingLoosened))
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(logged, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn mcp_cannot_turn_the_manager_rule_off(app: Application) -> laravel::Result<()> {
+    common::User::named("Ada").await?;
+    let session = signed_in_with_sudo(&app).await;
+
+    let refused = app
+        .post("/api-tool/settings/managers-rule-off")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await;
+
+    refused.assert_forbidden().assert_see(LOOSENING_NEEDS_SUDO);
+    assert!(read(&app).await?.managers_need_second_factor());
+    assert_eq!(
+        SecurityEvent::query()
+            .filter(SecurityEvent::kind.eq(Kind::SettingLoosened))
+            .count()
+            .await?,
+        0
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_token_may_make_sign_in_stricter(app: Application) -> laravel::Result<()> {
+    common::User::named("Ada").await?;
+    let session = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": common::PASSWORD }))
+        .await;
+
+    app.post("/api-tool/settings/two-factor-required")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    assert_eq!(read(&app).await?.two_factor(), TwoFactor::Required);
+
+    Ok(())
 }

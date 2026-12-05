@@ -55,7 +55,7 @@ pub use mail::{
     PasswordChangedNotice, ResetPasswordLink, SecurityContact, StolenRememberCookie, TwoFactorNews, TwoFactorNotice,
 };
 pub use manage::ManageProof;
-pub use methods::{LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
+pub use methods::{LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
 pub use revoke::revoke_everything;
 pub use sudo::Sudo;
 pub use switch::pages;
@@ -86,6 +86,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_sign_in_again", two_factor::challenge::EXPIRED),
     ("authentication_set_up_two_factor", two_factor::SET_UP_FIRST),
     ("authentication_this_device", devices::THIS_DEVICE),
+    ("authentication_loosening_needs_sudo", methods::LOOSENING_NEEDS_SUDO),
 ];
 
 /// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.

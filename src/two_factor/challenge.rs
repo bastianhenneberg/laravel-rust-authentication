@@ -5,6 +5,7 @@
 //! without it, so a stranger who used one can't go unnoticed.
 
 use laravel::auth::Auth;
+use laravel::crypt;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
@@ -74,12 +75,17 @@ impl<U: AuthenticationUser> SecondFactor<U> {
 /// it there, once.
 #[must_use]
 pub fn new_recovery_code(session: &Session) -> Option<String> {
-    session.get(NEW_RECOVERY_CODE)
+    session
+        .get::<String>(NEW_RECOVERY_CODE)
+        .and_then(|sealed| crypt::decrypt_string(&sealed).ok())
 }
 
-/// Keeps `code` for the browser's next page.
-pub(crate) fn flash_recovery_code(session: &Session, code: String) {
-    session.flash(NEW_RECOVERY_CODE, code);
+/// Keeps `code` for the browser's next page, encrypted with `APP_KEY`: a session table without `SESSION_ENCRYPT`
+/// doesn't show it.
+pub(crate) fn flash_recovery_code(session: &Session, code: &str) -> laravel::Result<()> {
+    session.flash(NEW_RECOVERY_CODE, crypt::encrypt_string(code)?);
+
+    Ok(())
 }
 
 /// Where a browser goes after the right password of an account with a second factor: the application's page that
@@ -111,7 +117,7 @@ pub async fn store<U: AuthenticationUser>(
     };
     let origin = Origin::of(request);
 
-    let factor = match super::check(&user, &input.code, &origin).await? {
+    let factor = match super::check(&user, &input.code, request).await? {
         Checked::App => Factor::AuthenticatorApp,
         Checked::Recovery => Factor::RecoveryCode,
         Checked::Wrong => invalid!(code => WRONG_CODE),

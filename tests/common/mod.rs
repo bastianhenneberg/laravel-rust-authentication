@@ -5,7 +5,9 @@ use laravel::model::{self, create, model};
 use laravel::testing::prelude::*;
 
 use laravel_rust_authentication::two_factor::RequireSecondFactor;
-use laravel_rust_authentication::{AuthenticationServiceProvider, AuthenticationUser, EmailAddress, Locale, SignUp};
+use laravel_rust_authentication::{
+    AuthenticationServiceProvider, AuthenticationUser, EmailAddress, Locale, Methods, SignUp, Sudo, TwoFactor,
+};
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
 
@@ -172,6 +174,45 @@ async fn overwrite(session: Session) -> &'static str {
 
 /// The package as the test application registers it.
 /// The provider of the test application; it asks no breach service, so no test goes onto the network unfaked.
+/// The settings page of the application: it turns the rule for managers off, after sudo.
+async fn managers_rule_off(
+    user: Authenticated<User>,
+    session: Session,
+    request: Request,
+) -> laravel::Result<StatusCode> {
+    let Some(sudo) = Sudo::current(&session, &*user) else {
+        return Ok(StatusCode::LOCKED);
+    };
+    Methods::current()
+        .await?
+        .with_managers_need_second_factor(false)
+        .save(&sudo, &request)
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// An API tool of the application, as with an MCP token: nobody confirmed who they are.
+async fn managers_rule_off_by_token() -> laravel::Result<StatusCode> {
+    Methods::current()
+        .await?
+        .with_managers_need_second_factor(false)
+        .save_without_sudo()
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn two_factor_required_by_token() -> laravel::Result<StatusCode> {
+    Methods::current()
+        .await?
+        .with_two_factor(TwoFactor::Required)
+        .save_without_sudo()
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub fn provider() -> AuthenticationServiceProvider<User> {
     AuthenticationServiceProvider::<User>::new()
         .home(home)
@@ -214,6 +255,15 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
                     .middleware(Authenticate)
                     .without_middleware::<RequireSecondFactor<User>>();
                 route.get("/home", home).middleware(Authenticate);
+                route
+                    .post("/settings/managers-rule-off", managers_rule_off)
+                    .middleware(Authenticate);
+                route
+                    .post("/api-tool/settings/managers-rule-off", managers_rule_off_by_token)
+                    .middleware(Authenticate);
+                route
+                    .post("/api-tool/settings/two-factor-required", two_factor_required_by_token)
+                    .middleware(Authenticate);
                 route.get("/reports", reports).middleware(Authenticate);
                 route
                     .prefix("/profile")

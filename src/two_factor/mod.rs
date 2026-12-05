@@ -17,7 +17,6 @@ use laravel::crypt;
 use laravel::db::{self, col, values};
 use laravel::mail;
 use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit};
 use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
 use serde::Serialize;
@@ -30,9 +29,9 @@ use crate::events::{RecoveryCodesRegenerated, TwoFactorDisabled, TwoFactorEnable
 use crate::mail::{SecurityContact, TwoFactorNews, TwoFactorNotice};
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
-use crate::throttle::{self, Throttled};
+use crate::throttle::{self, Attempt, Throttled};
 use crate::{AuthenticationUser, Methods, TwoFactor};
-use crate::{remember, revoke};
+use crate::{device, remember, revoke};
 
 /// The message for a code that doesn't work.
 pub const WRONG_CODE: &str = "The code is invalid.";
@@ -54,9 +53,6 @@ pub const REQUIRED_HERE: &str = "This account has to sign in with a second facto
 
 const TABLE: &str = "authentication_two_factor";
 
-/// Wrong codes an account may type, counted before each is checked so parallel guesses can't all slip through.
-const CODES_PER_ACCOUNT: [(&str, Limit); 2] = [("minute", Limit::per_minute(5)), ("hour", Limit::per_hour(20))];
-
 /// Where an account's two-factor sign-in stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,7 +73,7 @@ pub struct Status {
     /// Whether 100 wrong codes spent the app's secret: set it up again.
     app_spent: bool,
     recovery_codes_left: u64,
-    /// Only while a setup waits for its first code.
+    /// Only while a setup waits for its first code, and only for a session with sudo.
     setup: Option<Setup>,
 }
 
@@ -155,43 +151,40 @@ pub(crate) enum Checked {
     Throttled(Throttled),
 }
 
-/// Checks `code` against the account's second factor: six digits against the app, anything else as a recovery code.
-/// Counts it within the account's limits, and a wrong one in a row toward spending that kind.
-pub(crate) async fn check<U: AuthenticationUser>(user: &U, code: &str, origin: &Origin) -> laravel::Result<Checked> {
+/// Checks `code` from `request` against the account's second factor: six digits against the app, anything else as a
+/// recovery code.
+///
+/// Counted like a password: by the known device of the account, or for new devices by IP and over all of them. A
+/// wrong one from a new device counts toward spending that kind; one from a known device counts toward forgetting the
+/// device, so someone who knows the password spends nothing the owner needs on their own browser.
+pub(crate) async fn check<U: AuthenticationUser>(user: &U, code: &str, request: &Request) -> laravel::Result<Checked> {
     let user_id = user.auth_id();
-    for (per, limit) in CODES_PER_ACCOUNT {
-        if let Some(throttled) = throttle::take(&format!("authentication:code-{per}:{user_id}"), limit).await? {
-            return Ok(Checked::Throttled(throttled));
-        }
+    let device = device::known(request, Some(user)).await?;
+    let attempt = Attempt::code(request, user_id, device.as_ref());
+    if let Some(throttled) = attempt.count().await? {
+        return Ok(Checked::Throttled(throttled));
     }
 
-    let checked = match app_code(code) {
-        Some(digits) => {
-            if accept_app_code(user, &digits).await? {
-                failures::succeeded(user_id, failures::Kind::App).await?;
-                Checked::App
-            } else {
-                failures::failed(user, failures::Kind::App, origin).await?;
-                Checked::Wrong
-            }
-        }
-        None => {
-            if codes::redeem(user_id, code).await? {
-                failures::succeeded(user_id, failures::Kind::Recovery).await?;
-                Checked::Recovery
-            } else {
-                failures::failed(user, failures::Kind::Recovery, origin).await?;
-                Checked::Wrong
-            }
-        }
+    let origin = Origin::of(request);
+    let (checked, kind) = match app_code(code) {
+        Some(digits) => (accept_app_code(user, &digits).await?, failures::Kind::App),
+        None => (codes::redeem(user_id, code).await?, failures::Kind::Recovery),
     };
-    if checked != Checked::Wrong {
-        for (per, _) in CODES_PER_ACCOUNT {
-            rate_limit::clear(&format!("authentication:code-{per}:{user_id}")).await?;
-        }
+    if !checked {
+        failures::failed(user, kind, device.as_ref(), &origin).await?;
+        return Ok(Checked::Wrong);
     }
 
-    Ok(checked)
+    failures::succeeded(user_id, kind).await?;
+    attempt.succeeded().await?;
+    if let Some(device) = &device {
+        device::succeeded(device).await?;
+    }
+
+    Ok(match kind {
+        failures::Kind::App => Checked::App,
+        failures::Kind::Recovery => Checked::Recovery,
+    })
 }
 
 /// The six digits of a code from the app, typed with or without spaces; `None` for anything else.
@@ -261,19 +254,19 @@ pub struct Code {
 
 /// `GET /two-factor`, among the account's routes: where its two-factor sign-in stands.
 ///
-/// While a setup waits, it holds the QR code, the `otpauth://` link and the secret. Once confirmed, the secret never
-/// leaves the server again.
+/// While a setup waits, a session with sudo gets the QR code, the `otpauth://` link and the secret; another session of
+/// the account sees only that one waits. Once confirmed, the secret never leaves the server again.
 ///
 /// # Errors
 ///
 /// Fails when the account's row can't be read or the secret decrypted.
-pub async fn show<U: AuthenticationUser>(user: Authenticated<U>) -> laravel::Result<Json<Status>> {
+pub async fn show<U: AuthenticationUser>(user: Authenticated<U>, session: Session) -> laravel::Result<Json<Status>> {
     let record = record(user.auth_id()).await?;
-    let setup = match &record.pending_secret {
-        Some(secret) => Some(setup(&*user, &crypt::decrypt_string(secret)?)?),
-        None => None,
+    let setup = match (&record.pending_secret, Sudo::current(&session, &*user)) {
+        (Some(secret), Some(_sudo)) => Some(setup(&*user, &crypt::decrypt_string(secret)?)?),
+        _ => None,
     };
-    let state = match (record.on, setup.is_some()) {
+    let state = match (record.on, record.pending_secret.is_some()) {
         (_, true) => State::Pending,
         (true, false) => State::On,
         (false, false) => State::Off,
@@ -371,10 +364,10 @@ pub async fn update<U: AuthenticationUser>(
     let Some(pending) = record(user_id).await?.pending_secret else {
         invalid!(code => NOT_PENDING);
     };
-    for (per, limit) in CODES_PER_ACCOUNT {
-        if let Some(throttled) = throttle::take(&format!("authentication:code-{per}:{user_id}"), limit).await? {
-            return throttle::refuse(request, "code", throttled);
-        }
+    let device = device::known(request, Some(&*user)).await?;
+    let attempt = Attempt::code(request, user_id, device.as_ref());
+    if let Some(throttled) = attempt.count().await? {
+        return throttle::refuse(request, "code", throttled);
     }
     let Some(digits) = app_code(&input.code) else {
         invalid!(code => WRONG_CODE);
@@ -407,9 +400,7 @@ pub async fn update<U: AuthenticationUser>(
         codes::replace(user_id).await
     })
     .await?;
-    for (per, _) in CODES_PER_ACCOUNT {
-        rate_limit::clear(&format!("authentication:code-{per}:{user_id}")).await?;
-    }
+    attempt.succeeded().await?;
 
     revoke::end_other_sessions(user_id, &session).await?;
     // A browser that stays signed in signed in without the new factor...

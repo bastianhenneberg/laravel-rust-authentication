@@ -47,7 +47,9 @@ magic links besides. [Deutsch](README.de.md)
   verification, password reset, a second factor (off, optional, required; required of those who manage others by
   default), magic links (off, only for accounts with a second factor, everyone) and how long they work (5–15 minutes,
   10 by default), passkeys, and a mail on sign-in from a new device. A setting that can't be read is taken in its safe
-  direction. `Methods::loosens` names each change that opens something.
+  direction. `Methods::loosens` names each change that opens something. `Methods::save` stores them after the
+  saver's sudo and logs each change that opens something (`SettingLoosened`); `Methods::save_without_sudo`, for an API
+  token, stores only what opens nothing and refuses the rest with `403` (OWASP ASVS 6.1.3).
 - **A forgotten password.** `POST /forgot-password` mails a link, the same answer for every address and as fast: the
   account is looked up and the mail queued after the answer went out; `PUT /reset-password` sets the new password with
   it. The link carries its token and the address in the fragment (`/reset-password#token=…&email=…`), which no browser
@@ -91,23 +93,28 @@ magic links besides. [Deutsch](README.de.md)
   every form: whoever takes over the session within them can change the password without knowing it. They count from the
   confirmation and don't grow with use.
 - **Two-factor sign-in with an authenticator app.** Among `account_routes`, `POST /two-factor` starts a setup after
-  sudo: a secret of 160 random bits, kept encrypted with `APP_KEY`, shown by `GET /two-factor` as a QR code in SVG, an
-  `otpauth://` link and in groups of four, until a code confirms it with `PUT /two-factor`. That switches it on, ends
-  every other session and answers with eight recovery codes, in plain text only there. After the right password, `POST
-  /login` signs nobody in: a JSON client gets `{ "two_factor": true }`, a browser goes to `GET /two-factor-challenge`,
-  and `POST /two-factor-challenge` signs in with a code within five minutes. A code counts for its 30-second step and
-  the ones before and after, and each step only once, also when two requests race (RFC 6238). Wrong codes count per
-  account, 5 a minute and 20 an hour; in a row, from five the owner gets a mail (at most one an hour), and at 100 the
-  app's secret takes no code any more or the recovery codes are deleted (NIST SP 800-63B §3.2.2), each counted apart.
-  Only a code of the same kind that works starts its count anew; a new password doesn't.
+  sudo: a secret of 160 random bits, kept encrypted with `APP_KEY`, shown by `GET /two-factor` to a session with sudo
+  as a QR code in SVG, an `otpauth://` link and in groups of four, until a code confirms it with `PUT /two-factor`.
+  That switches it on, ends every other session and answers with eight recovery codes, in plain text only there. After
+  the right password, `POST /login` signs nobody in: a JSON client gets `{ "two_factor": true }`, a browser goes to
+  `GET /two-factor-challenge`, and `POST /two-factor-challenge` signs in with a code within five minutes. A code
+  counts for its 30-second step and the ones before and after, and each step only once, also when two requests race
+  (RFC 6238). Codes are counted like passwords: 5 a minute and 20 an hour per known device of the account, and from
+  new devices 5 a minute per IP and 20 an hour over all of them, so someone who knows the password never holds the
+  owner back on their own browser. Wrong codes in a row from new devices: from five the owner gets a mail (at most one
+  an hour), and at 100 the app's secret takes no code any more or the recovery codes are deleted (NIST SP 800-63B
+  §3.2.2), each counted apart. Only a code of the same kind that works starts its count anew; a new password doesn't.
+  Wrong codes from a known device spend nothing: they count with its wrong passwords, and ten in a row make it a new
+  device, with a mail to the owner.
 - **Recovery codes** as `XXXXXX-XXXXXX-XXXXXX` in Crockford's base32: case, spaces and dashes don't matter, and `O`
   reads as `0`, `I` and `L` as `1`. The first four characters find the code, the other fourteen are kept as a bcrypt
   hash, and an unknown code costs a hash all the same. A recovery code works once; a new one takes its place, shown
   once: in the answer to a JSON client, and to a browser on the next page through
-  `two_factor::challenge::new_recovery_code`. The owner gets a mail without it. `POST /two-factor/recovery-codes` gives
-  eight new ones, `DELETE /two-factor` switches it off and ends every other session, both after sudo; an account that
-  has to have a second factor (the setting `Required`, or `manages_accounts` while `managers_need_second_factor` is on)
-  can't switch it off. Every change mails the owner (`TwoFactorNotice`) and fires an event.
+  `two_factor::challenge::new_recovery_code`, kept for it encrypted with `APP_KEY`. The owner gets a mail without it.
+  `POST /two-factor/recovery-codes` gives eight new ones, `DELETE /two-factor` switches it off and ends every other
+  session, both after sudo; an account that has to have a second factor (the setting `Required`, or `manages_accounts`
+  while `managers_need_second_factor` is on) can't switch it off. Every change mails the owner (`TwoFactorNotice`) and
+  fires an event.
 - **A second factor that has to be there.** While the setting is `Required`, every account has to set one up; while
   `managers_need_second_factor` is on (the default), every account whose `manages_accounts` says so, also when a second
   factor is only optional for the rest (NIST SP 800-63B §3.1.7). Until it has one, a signed-in account reaches only the
@@ -117,8 +124,9 @@ magic links besides. [Deutsch](README.de.md)
 - **Resetting someone else's second factor**, for an owner who lost their phone and their recovery codes. Among
   `admin_routes`, `DELETE /users/{user}/two-factor` needs the manager's own sudo and a `ManageProof`: never the own
   account, only while `manages_accounts` says so and the application's `may_manage` lets this manager weaken this
-  account, by permission and rank. The log names who did it, the owner gets a mail. `authentication:reset-two-factor
-  {email}` does the same from the console, also for the last manager.
+  account, by permission and rank. The log names who did it, the owner gets a mail. The owner's sessions stay: they
+  lost a phone, not their sessions; for a reset out of suspicion, call `revoke_everything` too.
+  `authentication:reset-two-factor {email}` does the same from the console, also for the last manager.
 - **A security log** of sign-ins, failures, locks and sign-outs with IP and browser, kept 90 days and pruned every
   day (`authentication:prune`). `account_routes` lists the owner's own entries, `admin_routes` everyone's, only to an
   account whose `manages_accounts` says so (`403` for any other); the events `SignedIn`, `SignInFailed`, `LockedOut`,

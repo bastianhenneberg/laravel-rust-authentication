@@ -110,8 +110,8 @@ pub struct RecoveryCodeUsed {
 pub struct SecondFactorFailed {
     /// The account.
     pub user_id: i64,
-    /// Wrong codes of this kind in a row.
-    pub consecutive: i64,
+    /// Wrong codes of this kind in a row from new devices, toward spending it; none for a code from a known device.
+    pub consecutive: Option<i64>,
 }
 
 /// 100 wrong codes in a row spent an account's app secret or its recovery codes.
@@ -129,4 +129,14 @@ pub struct SecondFactorSpent {
 pub struct RememberedDeviceStolen {
     /// The account.
     pub user_id: i64,
+}
+
+/// Someone saved a sign-in setting that opens something, after confirming who they are.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct SettingLoosened {
+    /// What it opens.
+    pub what: crate::Loosening,
+    /// The account that saved it.
+    pub by: i64,
 }

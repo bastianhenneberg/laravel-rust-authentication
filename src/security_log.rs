@@ -66,6 +66,8 @@ pub enum Kind {
     RememberCookieStolen,
     /// Its owner ended one of its devices, or every other one.
     DevicesEnded,
+    /// It saved a sign-in setting that opens something, after confirming who it is.
+    SettingLoosened,
 }
 
 /// One entry of the log.
