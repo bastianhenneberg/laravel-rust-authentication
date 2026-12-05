@@ -23,6 +23,7 @@ pub mod login;
 mod mail;
 mod methods;
 pub mod passwords;
+pub mod registration;
 pub mod security_log;
 pub mod sessions;
 mod startup;
@@ -39,9 +40,12 @@ use laravel::foundation::ServiceProvider;
 use laravel::prelude::*;
 use laravel::time::Span;
 
-pub use account::{AuthenticationUser, Locale};
+pub use account::{AuthenticationUser, Locale, SignUp};
 pub use email::{EmailAddress, InvalidEmail};
-pub use mail::{NewDeviceSignIn, NewDevicesLockedOut, PasswordChangedNotice, ResetPasswordLink, SecurityContact};
+pub use mail::{
+    AlreadyRegistered, ConfirmSignUp, NewDeviceSignIn, NewDevicesLockedOut, PasswordChangedNotice, ResetPasswordLink,
+    SecurityContact,
+};
 pub use methods::{LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
 pub use sudo::Sudo;
 pub use switch::pages;
@@ -59,6 +63,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_invalid_link", passwords::INVALID_LINK),
     ("authentication_wrong_password", sudo::WRONG_PASSWORD),
     ("authentication_confirm_first", sudo::REQUIRED),
+    ("authentication_not_confirmed", registration::NOT_CONFIRMED),
 ];
 
 /// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.
@@ -209,7 +214,8 @@ pub fn admin_routes(route: &mut Router) {
 
 /// The routes for signing in and out and for a forgotten password, for users of type `U`.
 ///
-/// They are `POST /login`, `POST /logout`, `POST /forgot-password` and `PUT /reset-password`. Mount them among the application's web routes;
+/// They are `POST /login`, `POST /logout`, `POST /forgot-password`, `PUT /reset-password`, `POST /register` and
+/// `PUT /register/confirmation`. Mount them among the application's web routes;
 /// with the [switch](pages) off, all but `POST /logout` answer `404`.
 ///
 /// ```ignore
@@ -222,6 +228,8 @@ pub fn routes<U: AuthenticationUser>(route: &mut Router) {
             route.post("/login", sessions::store::<U>);
             route.post("/forgot-password", passwords::store::<U>);
             route.put("/reset-password", passwords::update::<U>);
+            route.post("/register", registration::store::<U>);
+            route.put("/register/confirmation", registration::update::<U>);
         });
     route.post("/logout", sessions::destroy::<U>);
 }

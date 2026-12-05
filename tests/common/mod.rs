@@ -4,7 +4,7 @@ use laravel::hash::PasswordHash;
 use laravel::model::{self, create, model};
 use laravel::testing::prelude::*;
 
-use laravel_rust_authentication::{AuthenticationServiceProvider, AuthenticationUser, EmailAddress, Locale};
+use laravel_rust_authentication::{AuthenticationServiceProvider, AuthenticationUser, EmailAddress, Locale, SignUp};
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
 
@@ -44,6 +44,17 @@ impl AuthenticationUser for User {
 
     async fn find_by_email(email: &EmailAddress) -> laravel::Result<Option<Self>> {
         User::query().filter(User::email.eq(email.as_str())).first().await
+    }
+
+    async fn register(sign_up: SignUp) -> laravel::Result<Self> {
+        create!(User {
+            name: sign_up.name,
+            email: sign_up.email.as_str(),
+            password: sign_up.password,
+            is_active: true,
+            locale: if sign_up.locale == Locale::German { "de" } else { "en" }
+        })
+        .await
     }
 }
 

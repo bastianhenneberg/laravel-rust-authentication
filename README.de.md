@@ -42,6 +42,12 @@ Anmelde-Links per Mail. [English](README.md)
   Sitzung, macht jedes andere Gerät neu, hebt die Sperre für neue Geräte auf und schreibt dem Besitzer; es meldet
   niemanden an, umgeht also nie einen zweiten Faktor. Mit dem Ereignis `PasswordChanged` beendet die Anwendung, was
   das alte Passwort öffnete, etwa API-Tokens.
+- **Registrierung, die erst die Adresse beweist.** Ist die Registrierung offen, legt `POST /register` die Anmeldung in
+  eine eigene Tabelle und schickt einen Link (Token im Fragment, aus `APP_URL`, 60 Minuten); erst mit diesem Link und
+  dem gewählten Passwort ruft `PUT /register/confirmation` `AuthenticationUser::register` auf. Eine Adresse, die
+  jemand anderes eingetippt hat, bekommt nie ein Konto, jede Adresse bekommt dieselbe Antwort, eine mit Konto statt
+  des Links eine Erinnerung, und an eine Adresse geht höchstens eine Mail je Minute. Unbestätigte Anmeldungen gehen
+  nach 7 Tagen.
 - **Sudo und ein neues Passwort.** Unter `account_routes` fragt `POST /confirm-password` vor einer Änderung an dem,
   was das Konto schützt, das Passwort noch einmal ab; das gilt 15 Minuten, gibt der Sitzung eine neue ID und zählt
   ein falsches Passwort zur Sperre. `Sudo` gilt nur für das Konto, für das es bestätigt wurde. `PUT /password` setzt
@@ -71,8 +77,8 @@ Anmelde-Links per Mail. [English](README.md)
 
 ## Installieren
 
-`AuthenticationUser` für den Benutzertyp umsetzen (Adresse, ob er sich anmelden darf, Sprache seiner Mails und wie
-man ihn per Adresse findet), dann den Provider registrieren und die Routen einhängen:
+`AuthenticationUser` für den Benutzertyp umsetzen (Adresse, ob er sich anmelden darf, Sprache seiner Mails, wie
+man ihn per Adresse findet und wie aus einer bestätigten Anmeldung ein Konto wird), dann den Provider registrieren und die Routen einhängen:
 
 ```rust
 use laravel_rust_authentication::AuthenticationServiceProvider;

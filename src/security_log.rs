@@ -34,6 +34,8 @@ pub enum Kind {
     PasswordReset,
     /// Its owner changed its password.
     PasswordChanged,
+    /// The account was made from a confirmed sign-up.
+    Registered,
 }
 
 /// One entry of the log.

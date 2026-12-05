@@ -8,11 +8,14 @@ use laravel::schedule::{self, Schedule};
 use crate::EmailAddress;
 use crate::security_log::{self, Kind, Origin};
 
-/// Delete the security log's entries older than 90 days; runs every day.
+/// Delete the security log's entries older than 90 days and sign-ups nobody confirmed for 7; runs every day.
 #[command("authentication:prune")]
 pub async fn prune(console: &mut Console) -> laravel::Result<()> {
     let deleted = security_log::prune().await?;
-    console.success(format!("Deleted {deleted} entries of the security log."));
+    let sign_ups = crate::registration::prune().await?;
+    console.success(format!(
+        "Deleted {deleted} entries of the security log and {sign_ups} unconfirmed sign-ups."
+    ));
 
     Ok(())
 }

@@ -224,6 +224,89 @@ impl Mailable for PasswordChangedNotice {
     }
 }
 
+/// A link to confirm a sign-up, for 60 minutes, together with the password chosen for it.
+#[derive(Debug)]
+pub struct ConfirmSignUp {
+    locale: Locale,
+    url: String,
+}
+
+impl ConfirmSignUp {
+    pub(crate) fn new(locale: Locale, url: String) -> Self {
+        Self { locale, url }
+    }
+}
+
+impl Mailable for ConfirmSignUp {
+    fn build(&self) -> laravel::Result<Message> {
+        let (subject, text) = match self.locale {
+            Locale::German => (
+                "Anmeldung bestätigen",
+                format!(
+                    "Mit dieser Adresse hat sich jemand angemeldet. Warst du das, bestätige es innerhalb von 60 Minuten \
+                     mit diesem Link und dem Passwort, das du gewählt hast:\n\n{}\n\n\
+                     Warst du es nicht, ist nichts zu tun: Ohne Bestätigung entsteht kein Konto.",
+                    self.url
+                ),
+            ),
+            Locale::English => (
+                "Confirm your sign-up",
+                format!(
+                    "Someone signed up with this address. If it was you, confirm it within 60 minutes with this link \
+                     and the password you chose:\n\n{}\n\n\
+                     If it wasn't you, there is nothing to do: without a confirmation, no account comes about.",
+                    self.url
+                ),
+            ),
+        };
+
+        Ok(Message::new().subject(subject).text(text))
+    }
+}
+
+/// Someone signed up with an address that already has an account.
+#[derive(Debug)]
+pub struct AlreadyRegistered {
+    locale: Locale,
+    login: String,
+    contact: SecurityContact,
+}
+
+impl AlreadyRegistered {
+    pub(crate) fn new(locale: Locale, login: String, contact: SecurityContact) -> Self {
+        Self { locale, login, contact }
+    }
+}
+
+impl Mailable for AlreadyRegistered {
+    fn build(&self) -> laravel::Result<Message> {
+        let (subject, text) = match self.locale {
+            Locale::German => (
+                "Du hast schon ein Konto",
+                format!(
+                    "Mit dieser Adresse hat sich gerade jemand angemeldet, aber zu ihr gibt es schon ein Konto. Melde \
+                     dich einfach an; hast du das Passwort vergessen, setze dort ein neues:\n\n{}\n\n\
+                     Warst du es nicht, ist nichts zu tun: An deinem Konto hat sich nichts geändert.\n\n{}",
+                    self.login,
+                    self.contact.line(self.locale)
+                ),
+            ),
+            Locale::English => (
+                "You already have an account",
+                format!(
+                    "Someone just signed up with this address, but it already has an account. Just sign in; if you \
+                     forgot the password, set a new one there:\n\n{}\n\n\
+                     If it wasn't you, there is nothing to do: nothing changed about your account.\n\n{}",
+                    self.login,
+                    self.contact.line(self.locale)
+                ),
+            ),
+        };
+
+        Ok(Message::new().subject(subject).text(text))
+    }
+}
+
 /// The browser and system a user agent names, such as "Firefox on Linux", for a person to recognise.
 fn describe(user_agent: Option<&str>) -> String {
     let Some(agent) = user_agent else {

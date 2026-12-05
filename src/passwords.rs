@@ -222,16 +222,23 @@ pub async fn update<U: AuthenticationUser>(
 
 /// The link in the mail: the page's path on `APP_URL`, with the token and the address in the fragment.
 fn link(page: &str, token: &str, email: &str) -> String {
-    let path = page
-        .split_once("://")
-        .and_then(|(_, rest)| rest.find('/').map(|slash| &rest[slash..]))
-        .unwrap_or("/");
     let fragment = form_urlencoded::Serializer::new(String::new())
         .append_pair("token", token)
         .append_pair("email", email)
         .finish();
 
-    format!("{}{path}#{fragment}", laravel::config().app.url.trim_end_matches('/'))
+    format!("{}#{fragment}", on_app_url(page))
+}
+
+/// `url` with the scheme and host of `APP_URL` in place of the request's: a forged `Host` header never makes a link
+/// in a mail point elsewhere.
+pub(crate) fn on_app_url(url: &str) -> String {
+    let path = url
+        .split_once("://")
+        .and_then(|(_, rest)| rest.find('/').map(|slash| &rest[slash..]))
+        .unwrap_or("/");
+
+    format!("{}{path}", laravel::config().app.url.trim_end_matches('/'))
 }
 
 async fn switched_on() -> laravel::Result<()> {

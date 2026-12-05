@@ -46,3 +46,11 @@ pub struct PasswordChanged {
     /// The account.
     pub user_id: i64,
 }
+
+/// A person confirmed their sign-up, and the application made an account of it.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct Registered {
+    /// The new account.
+    pub user_id: i64,
+}

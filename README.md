@@ -37,6 +37,11 @@ magic links besides. [Deutsch](README.de.md)
   `APP_URL`, never from the request's host. It works once, for 60 minutes. A reset ends every session, makes every
   other device new, lifts the lock on new devices and mails the owner; it signs nobody in, so it never skips a second
   factor. The event `PasswordChanged` lets the application end what the old password let in, such as API tokens.
+- **Registration that proves the address first.** While registration is open, `POST /register` keeps a sign-up in a
+  table of its own and mails a link (token in the fragment, from `APP_URL`, for 60 minutes); only with that link and
+  the chosen password does `PUT /register/confirmation` call `AuthenticationUser::register`. An address someone else
+  typed never holds an account, every address gets the same answer, one with an account gets a reminder instead,
+  and an address gets at most one mail a minute. Unconfirmed sign-ups go after 7 days.
 - **Sudo and a new password.** Among `account_routes`, `POST /confirm-password` asks for the password again before a
   change to what protects the account; it lasts 15 minutes, gives the session a new ID, and counts a wrong password
   toward the lock. `Sudo` is bound to the account it was confirmed for. `PUT /password` sets a new password after it,
@@ -63,7 +68,7 @@ magic links besides. [Deutsch](README.de.md)
 ## Install
 
 Implement `AuthenticationUser` for your user type (its address, whether it may sign in, the language of its mails,
-and how to find it by address), then register the provider and mount the routes:
+how to find it by address, and how to make an account of a confirmed sign-up), then register the provider and mount the routes:
 
 ```rust
 use laravel_rust_authentication::AuthenticationServiceProvider;

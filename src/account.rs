@@ -1,6 +1,7 @@
 //! What the package needs to know about the application's users.
 
 use laravel::auth::Authenticatable;
+use laravel::hash::PasswordHash;
 
 use crate::EmailAddress;
 
@@ -12,6 +13,43 @@ pub enum Locale {
     /// English.
     #[default]
     English,
+}
+
+impl Locale {
+    /// The language a browser asks for first in its `Accept-Language` header, if it is one of the package's.
+    pub(crate) fn of_browser(accept_language: Option<&str>) -> Self {
+        let first = accept_language.unwrap_or_default().trim_start().to_ascii_lowercase();
+        if first.starts_with("de") {
+            Self::German
+        } else {
+            Self::English
+        }
+    }
+
+    pub(crate) const fn code(self) -> &'static str {
+        match self {
+            Self::German => "de",
+            Self::English => "en",
+        }
+    }
+
+    pub(crate) fn from_code(code: &str) -> Self {
+        if code == "de" { Self::German } else { Self::English }
+    }
+}
+
+/// A confirmed sign-up, for the application to make an account of.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct SignUp {
+    /// The name the person gave.
+    pub name: String,
+    /// The address, which they proved to read.
+    pub email: EmailAddress,
+    /// The hash of the password they chose.
+    pub password: PasswordHash,
+    /// The language their browser asked for, for the account's mails.
+    pub locale: Locale,
 }
 
 /// The application's user type, as the package needs it.
@@ -32,6 +70,11 @@ pub enum Locale {
 ///
 ///     async fn find_by_email(email: &EmailAddress) -> laravel::Result<Option<Self>> {
 ///         User::query().filter(User::email.eq(email.as_str())).first().await
+///     }
+///
+///     async fn register(sign_up: SignUp) -> laravel::Result<Self> {
+///         create!(User { name: sign_up.name, email: sign_up.email.as_str(), password: sign_up.password, is_active: true })
+///             .await
 ///     }
 /// }
 /// ```
@@ -54,4 +97,12 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
     ///
     /// Fails when the account can't be looked up.
     fn find_by_email(email: &EmailAddress) -> impl Future<Output = laravel::Result<Option<Self>>> + Send;
+
+    /// Makes an account of a sign-up its person confirmed: its address is proven, and it may sign in. Only called while
+    /// registration is open.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the account can't be stored.
+    fn register(sign_up: SignUp) -> impl Future<Output = laravel::Result<Self>> + Send;
 }
