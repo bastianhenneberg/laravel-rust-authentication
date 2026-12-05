@@ -12,62 +12,146 @@
     clippy::must_use_candidate
 )]
 
+mod account;
 mod assurance;
+mod commands;
+mod device;
 mod email;
+pub mod events;
+mod lockout;
+pub mod login;
+mod mail;
 mod methods;
+pub mod security_log;
+pub mod sessions;
 mod startup;
 mod switch;
+mod throttle;
 
 use std::marker::PhantomData;
+use std::sync::Arc;
 
-use laravel::auth::Authenticatable;
 use laravel::container::{Container, Registrar};
+use laravel::feature::RequireFeature;
 use laravel::foundation::ServiceProvider;
+use laravel::prelude::*;
+use laravel::time::Span;
 
+pub use account::{AuthenticationUser, Locale};
 pub use email::{EmailAddress, InvalidEmail};
+pub use mail::{NewDeviceSignIn, NewDevicesLockedOut, SecurityContact};
 pub use methods::{LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
 pub use switch::pages;
+
+laravel::db::migrations!(fn migrations = "database/migrations");
 
 /// The messages of the package's own errors, each with a name to translate it under, such as
 /// `validation.authentication_wrong_code`.
 ///
 /// Translate them by these names, not by their English text, which may change in a patch release; a message added
 /// later joins the list.
-pub const MESSAGES: &[(&str, &str)] = &[];
+pub const MESSAGES: &[(&str, &str)] = &[
+    ("authentication_failed", sessions::FAILED),
+    ("authentication_throttled", sessions::THROTTLED),
+];
 
-/// Registers the package for users of type `U`; add it in the app's `with_providers`.
+/// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.
+#[derive(Clone)]
+pub struct Home(Option<Arc<dyn Fn() -> laravel::Result<String> + Send + Sync>>);
+
+impl Home {
+    /// The page's URL; `/` unless the application named one.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the page named has no route.
+    pub fn url(&self) -> laravel::Result<String> {
+        self.0.as_ref().map_or_else(|| Ok(laravel::url::to("/")), |page| page())
+    }
+}
+
+impl std::fmt::Debug for Home {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() { "Home(page)" } else { "Home(/)" })
+    }
+}
+
+/// Registers the package for users of type `U`; add it in the app's `with_providers`, and mount [`routes`].
 ///
 /// It adds the check that ends sessions the package didn't sign in to the `web` group, after the session starts. Keep
 /// it there: an application that removes it lets `Auth::login` in its own code sign users in without their second
 /// factor.
-pub struct AuthenticationServiceProvider<U: Authenticatable + 'static> {
+pub struct AuthenticationServiceProvider<U: AuthenticationUser> {
+    home: Home,
+    longest_session: Span,
+    contact: SecurityContact,
     user: PhantomData<fn() -> U>,
 }
 
-impl<U: Authenticatable + 'static> AuthenticationServiceProvider<U> {
+impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
     /// The provider for an application whose users are of type `U`.
     #[must_use]
     pub fn new() -> Self {
-        Self { user: PhantomData }
+        Self {
+            home: Home(None),
+            longest_session: 12.hours(),
+            contact: SecurityContact::default(),
+            user: PhantomData,
+        }
+    }
+
+    /// Sends a browser to `page` after signing in, instead of `/`.
+    #[must_use]
+    pub fn home<H, T>(mut self, page: H) -> Self
+    where
+        H: laravel::routing::RouteHandler<T> + Copy + Send + Sync + 'static,
+    {
+        self.home = Home(Some(Arc::new(move || laravel::url::route(page, ()))));
+        self
+    }
+
+    /// Names whom an account's owner reaches when a security mail tells of something they didn't do, such as
+    /// `it@example.com` or a phone number; without it, the mails say to ask whoever looks after the application.
+    #[must_use]
+    pub fn security_contact(mut self, contact: impl Into<String>) -> Self {
+        self.contact = SecurityContact(Some(contact.into()));
+        self
+    }
+
+    /// Ends every session after `span` since it signed in, however busy it was: 12 hours unless chosen otherwise
+    /// (OWASP ASVS 7.3.2, NIST SP 800-63B §2.2.3). A session idle for longer than `SESSION_LIFETIME` ends before.
+    #[must_use]
+    pub fn sessions_last(mut self, span: Span) -> Self {
+        self.longest_session = span;
+        self
     }
 }
 
-impl<U: Authenticatable + 'static> Default for AuthenticationServiceProvider<U> {
+impl<U: AuthenticationUser> Default for AuthenticationServiceProvider<U> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<U: Authenticatable + 'static> std::fmt::Debug for AuthenticationServiceProvider<U> {
+impl<U: AuthenticationUser> std::fmt::Debug for AuthenticationServiceProvider<U> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AuthenticationServiceProvider").finish_non_exhaustive()
+        f.debug_struct("AuthenticationServiceProvider")
+            .field("home", &self.home)
+            .field("longest_session", &self.longest_session)
+            .field("contact", &self.contact)
+            .finish_non_exhaustive()
     }
 }
 
-impl<U: Authenticatable + 'static> ServiceProvider for AuthenticationServiceProvider<U> {
+impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U> {
     fn register(&self, app: &mut Registrar) {
-        app.middleware().web(|web| {
-            web.append(assurance::RequireAssurance::<U>::new());
+        app.migrations().add(migrations());
+        app.discover(env!("CARGO_CRATE_NAME"));
+        app.instance(self.home.clone());
+        app.instance(self.contact.clone());
+        let longest = self.longest_session;
+        app.middleware().web(move |web| {
+            web.append(assurance::RequireAssurance::<U>::new(longest));
         });
     }
 
@@ -79,4 +163,50 @@ impl<U: Authenticatable + 'static> ServiceProvider for AuthenticationServiceProv
 
         std::future::ready(checked)
     }
+}
+
+/// The account's own routes: `GET /security-log`, its entries in the security log.
+///
+/// Mount them among the application's web routes, under the prefix of its account pages and behind `Authenticate`.
+///
+/// ```ignore
+/// routing.web(|route| {
+///     route
+///         .prefix("/profile")
+///         .middleware(Authenticate)
+///         .group(laravel_rust_authentication::account_routes::<User>);
+/// });
+/// ```
+pub fn account_routes<U: AuthenticationUser>(route: &mut Router) {
+    route.get("/security-log", security_log::mine::<U>);
+}
+
+/// The administration's routes: `GET /security-log`, everyone's entries in the security log.
+///
+/// Mount them among the application's web routes, under the prefix and behind the permission it gives whoever looks
+/// after accounts.
+///
+/// ```ignore
+/// routing.web(|route| {
+///     route
+///         .prefix("/administration")
+///         .middleware(RequirePermission::<User>::new(MANAGE_USERS))
+///         .group(laravel_rust_authentication::admin_routes);
+/// });
+/// ```
+pub fn admin_routes(route: &mut Router) {
+    route.get("/security-log", security_log::index);
+}
+
+/// The routes for signing in and out, for users of type `U`: `POST /login` and `POST /logout`. Mount them among the
+/// application's web routes; with the [switch](pages) off, `POST /login` answers `404`.
+///
+/// ```ignore
+/// routing.web(|route| laravel_rust_authentication::routes::<User>(route));
+/// ```
+pub fn routes<U: AuthenticationUser>(route: &mut Router) {
+    route
+        .post("/login", sessions::store::<U>)
+        .middleware(RequireFeature::new(pages).otherwise(async || StatusCode::NOT_FOUND));
+    route.post("/logout", sessions::destroy::<U>);
 }

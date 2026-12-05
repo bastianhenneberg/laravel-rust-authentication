@@ -4,7 +4,7 @@ use laravel::hash::PasswordHash;
 use laravel::model::{self, create, model};
 use laravel::testing::prelude::*;
 
-use laravel_rust_authentication::AuthenticationServiceProvider;
+use laravel_rust_authentication::{AuthenticationServiceProvider, AuthenticationUser, EmailAddress, Locale};
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
 
@@ -16,8 +16,35 @@ pub struct User {
     pub email: String,
     #[serde(skip)]
     pub password: PasswordHash,
+    pub is_active: bool,
+    pub locale: String,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+}
+
+/// The password every test user has.
+pub const PASSWORD: &str = "a long enough password";
+
+impl AuthenticationUser for User {
+    fn email(&self) -> &str {
+        &self.email
+    }
+
+    fn may_sign_in(&self) -> bool {
+        self.is_active
+    }
+
+    fn mail_locale(&self) -> Locale {
+        if self.locale == "de" {
+            Locale::German
+        } else {
+            Locale::English
+        }
+    }
+
+    async fn find_by_email(email: &EmailAddress) -> laravel::Result<Option<Self>> {
+        User::query().filter(User::email.eq(email.as_str())).first().await
+    }
 }
 
 impl User {
@@ -26,7 +53,9 @@ impl User {
         create!(User {
             name: name,
             email: email,
-            password: "a long enough password"
+            password: PASSWORD,
+            is_active: true,
+            locale: "en"
         })
         .await
     }
@@ -37,8 +66,12 @@ async fn login() -> &'static str {
     "the login page"
 }
 
-async fn home(user: Authenticated<User>) -> String {
+pub async fn home(user: Authenticated<User>) -> String {
     format!("signed in as {}", user.name)
+}
+
+async fn reports() -> &'static str {
+    "the reports"
 }
 
 #[laravel::input]
@@ -65,13 +98,17 @@ struct Marked {
     marker: serde_json::Value,
 }
 
-/// Signs a user in with `marker` where the package keeps its sign-in in the session, as a forged or stale one would be.
+/// Signs a user in with a marker for the account `marker` where the package keeps its sign-in in the session, as a
+/// forged or stale one would be.
 async fn marked(auth: Auth<User>, session: Session, input: Valid<Marked>) -> laravel::Result<&'static str> {
     let Some(user) = User::query().filter(User::name.eq(&input.name)).first().await? else {
         return Err(laravel::abort(404));
     };
     auth.login(&user).await?;
-    session.put("authentication.assurance", serde_json::json!({ "user": input.marker }));
+    session.put(
+        "authentication.assurance",
+        serde_json::json!({ "user": input.marker, "signed_in_at": laravel::time::Timestamp::from(laravel::now()), "factors": ["password"] }),
+    );
 
     Ok("signed in with a marker")
 }
@@ -82,8 +119,20 @@ async fn overwrite(session: Session) -> &'static str {
     "overwritten"
 }
 
+/// The package as the test application registers it.
+pub fn provider() -> AuthenticationServiceProvider<User> {
+    AuthenticationServiceProvider::<User>::new()
+        .home(home)
+        .security_contact("security@example.com")
+}
+
 /// The test application without its database, to start it as another environment would.
 pub fn application() -> ApplicationBuilder {
+    application_with(provider())
+}
+
+/// The test application with the package registered as `provider`, without its database.
+pub fn application_with(provider: AuthenticationServiceProvider<User>) -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_migrations(migrations())
@@ -92,16 +141,26 @@ pub fn application() -> ApplicationBuilder {
             // The pages are marked in the test binary, not in an `app` crate...
             auth.discover(env!("CARGO_CRATE_NAME"));
         })
-        .with_providers(|providers| {
-            providers.add(AuthenticationServiceProvider::<User>::new());
+        .with_providers(move |providers| {
+            providers.add(provider);
         })
         .with_routing(|routing, _| {
             routing.web(|route| {
+                laravel_rust_authentication::routes::<User>(route);
                 route.get("/login", login);
                 route.post("/around", around);
                 route.post("/marked", marked);
                 route.post("/overwrite", overwrite);
                 route.get("/home", home).middleware(Authenticate);
+                route.get("/reports", reports).middleware(Authenticate);
+                route
+                    .prefix("/profile")
+                    .middleware(Authenticate)
+                    .group(laravel_rust_authentication::account_routes::<User>);
+                route
+                    .prefix("/admin")
+                    .middleware(Authenticate)
+                    .group(laravel_rust_authentication::admin_routes);
             });
         })
         .with_envs([

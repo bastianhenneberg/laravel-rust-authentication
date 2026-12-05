@@ -16,7 +16,7 @@ use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 /// assert_eq!(address.as_str(), "ada@example.com");
 /// # Ok::<(), laravel_rust_authentication::InvalidEmail>(())
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, laravel::Newtype)]
 #[serde(transparent)]
 pub struct EmailAddress(String);
 

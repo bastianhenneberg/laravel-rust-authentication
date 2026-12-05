@@ -9,6 +9,22 @@ Anmelde-Links per Mail. [English](README.md)
 
 ## Was es gibt
 
+- **Anmelden mit Passwort.** `POST /login` und `POST /logout` (`routes::<User>`). Ein Browser kehrt zu der Seite
+  zurück, von der er zur Anmeldung geschickt wurde, wenn sie zur Anwendung gehört, sonst zur Startseite; ein
+  JSON-Client bekommt `204`. Jeder Fehlschlag bekommt dieselbe Antwort und verrät einem Ratenden nichts: unbekannte
+  Adresse, falsches Passwort, ein Konto, das sich nicht anmelden darf, und ein gesperrtes Konto gleich, mit gleicher
+  Arbeit auch bei unbekannter Adresse. In Rust: `login::attempt` gibt erst nach jedem Faktor des Kontos ein
+  `Verified`, und nur `Verified::login` meldet an.
+- **Drei Budgets fürs Raten**, gezählt vor dem Hashen: 5 pro Minute je Adresse und IP, 20 pro Stunde je Adresse über
+  alle IPs und 20 pro Stunde je bekanntem Gerät. Ein Browser, der sich beim Konto angemeldet hat, behält ein
+  verschlüsseltes Geräte-Cookie, gebunden an Konto und aktuelles Passwort, mit eigenen Budgets; so kann ein Fremder
+  den Browser des Besitzers nicht aufhalten (OWASP Device Cookies).
+- **Höchstens 100 falsche Passwörter in Folge** je Konto von neuen Geräten (NIST SP 800-63B §3.2.2). Danach meldet
+  das Passwort nur noch auf bekannten Geräten an, bis über die Mail ein neues gesetzt ist; der Besitzer bekommt eine
+  Mail. Der Zähler ist atomar, parallele Versuche zählen jeder.
+- **Sitzungen, die enden.** 12 Stunden nach der Anmeldung, egal wie aktiv (`sessions_last`), und bei der nächsten
+  Anfrage, sobald `may_sign_in` nein sagt, etwa bei einem deaktivierten Konto. Länger als `SESSION_LIFETIME` untätig
+  endet sie schon vorher.
 - **Eine Prüfung der Sitzung.** `Auth::login` ist öffentliche Framework-API: Code der Anwendung, ein anderes Paket
   oder das Remember-Cookie des Frameworks können jemanden ohne das Paket anmelden. Der Service Provider hängt an die
   `web`-Gruppe eine Prüfung, die eine solche Sitzung bei der nächsten Anfrage beendet. Eine Test-Anfrage mit
@@ -19,6 +35,14 @@ Anmelde-Links per Mail. [English](README.md)
   sie gelten (5–15 Minuten, standardmäßig 10), Passkeys und eine Mail bei Anmeldung von einem neuen Gerät. Eine
   Einstellung, die sich nicht lesen lässt, gilt in ihrer sicheren Richtung. `Methods::loosens` nennt jede Änderung,
   die etwas öffnet.
+- **Ein Sicherheitsprotokoll** mit Anmeldungen, Fehlversuchen, Sperren und Abmeldungen samt IP und Browser, 90 Tage
+  aufbewahrt und täglich bereinigt (`authentication:prune`). `account_routes` zeigt dem Besitzer seine Einträge,
+  `admin_routes` alle; die Ereignisse `SignedIn`, `SignInFailed`, `LockedOut` und `SignedOut` sind für Listener der
+  Anwendung da.
+- **Eine Mail bei Anmeldung von einem neuen Gerät**, in der Sprache des Kontos, mit Zeit, Browser, IP und was zu tun
+  ist, wenn man es nicht war; höchstens eine in zehn Minuten, abschaltbar mit der Einstellung `new_device_mail`.
+  Sicherheits-Mails nennen den Kontakt, den die Anwendung mit `security_contact` angibt.
+- **`authentication:end-sessions {email}` und `--all`**, um ein Konto oder alle überall abzumelden.
 - **Eine Adresse je Konto.** `EmailAddress` entfernt Leerzeichen am Rand, schreibt klein und eine internationale
   Domain in ASCII, damit ein Postfach nur eine Schreibweise hat. Es nimmt nur Adressen, an die das Framework Mail
   schickt, und lehnt Listen, lokale Teile in Anführungszeichen und unsichtbare Zeichen wie Nullbreite oder
@@ -35,14 +59,39 @@ Anmelde-Links per Mail. [English](README.md)
 
 ## Installieren
 
+`AuthenticationUser` für den Benutzertyp umsetzen (Adresse, ob er sich anmelden darf, Sprache seiner Mails und wie
+man ihn per Adresse findet), dann den Provider registrieren und die Routen einhängen:
+
 ```rust
 use laravel_rust_authentication::AuthenticationServiceProvider;
 
 Application::configure()
     .with_providers(|providers| {
-        providers.add(AuthenticationServiceProvider::<User>::new());
+        providers.add(
+            AuthenticationServiceProvider::<User>::new()
+                .home(dashboard::show)
+                .security_contact("it@example.com"),
+        );
+    })
+    .with_routing(|routing, _| {
+        routing.web(|route| {
+            laravel_rust_authentication::routes::<User>(route);
+            route
+                .prefix("/profile")
+                .middleware(Authenticate)
+                .group(laravel_rust_authentication::account_routes::<User>);
+        });
     })
 ```
+
+Die Meldungen des Pakets unter den Namen in `MESSAGES` übersetzen, etwa `validation.authentication_failed`.
+
+## Was die Anwendung selbst richtig machen muss
+
+- Nie selbst `Auth::login` aufrufen: Die Sitzungsprüfung beendet eine solche Sitzung, aber erst bei der nächsten
+  Anfrage.
+- `may_sign_in` ehrlich beantworten, für deaktivierte Konten und Konten, bei denen sich kein Mensch anmeldet.
+- Adressen klein geschrieben speichern, wie `EmailAddress` sie liefert.
 
 ## Grenzen
 

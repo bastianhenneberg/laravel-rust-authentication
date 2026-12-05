@@ -1,14 +1,15 @@
 use std::marker::PhantomData;
 
-use laravel::auth::{Auth, Authenticatable};
+use laravel::auth::Auth;
 use laravel::axum::extract::FromRequestParts;
-use laravel::http::{Middleware, Next, Request, Response};
-use laravel::prelude::Session;
+use laravel::http::{Middleware, Next};
+use laravel::prelude::*;
+use laravel::time::{Span, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Where the session keeps what the package proved when it signed the user in.
-const KEY: &str = "authentication.assurance";
+use crate::AuthenticationUser;
+use crate::login::Factor;
 
 /// Where the framework's session guard keeps the ID of the user it signed in. The framework names it
 /// `laravel::auth::USER_ID_KEY` but doesn't export it in 0.2; a test signs a user in around the package, so a change to
@@ -21,42 +22,84 @@ const SIGNED_IN: &str = "_auth.web.id";
 /// package: by `Auth::login` in application code, by another package, or by the framework's remember cookie.
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Assurance {
-    user: Value,
+    user: i64,
+    signed_in_at: Timestamp,
+    factors: Vec<Factor>,
 }
 
-/// Ends every session the package didn't sign in, before the request goes on as a guest's.
+impl Assurance {
+    /// Where the session keeps it.
+    pub(crate) const KEY: &str = "authentication.assurance";
+
+    pub(crate) fn new(user: i64, factors: Vec<Factor>) -> Self {
+        Self {
+            user,
+            signed_in_at: laravel::now().into(),
+            factors,
+        }
+    }
+
+    fn is_for(&self, signed_in: &Value) -> bool {
+        signed_in.as_i64() == Some(self.user)
+    }
+}
+
+/// Ends a session the package didn't sign in, of an account that may no longer sign in, or that is older than the
+/// longest a session may last, before the request goes on as a guest's.
 ///
 /// `Auth::login` is public: application code, another package or the framework's remember cookie can sign a user in
 /// without asking for their second factor. The package's own sign-in can't skip it, which its types make sure of; this
 /// catches the rest on their next request. The service provider adds it to the `web` group, after the session starts.
 ///
 /// A test request signed in with `acting_as` has no session login, so it passes as it is.
-pub(crate) struct RequireAssurance<U>(PhantomData<fn() -> U>);
+pub(crate) struct RequireAssurance<U> {
+    longest: Span,
+    user: PhantomData<fn() -> U>,
+}
 
 impl<U> RequireAssurance<U> {
-    pub(crate) const fn new() -> Self {
-        Self(PhantomData)
+    pub(crate) const fn new(longest: Span) -> Self {
+        Self {
+            longest,
+            user: PhantomData,
+        }
     }
 }
 
-impl<U: Authenticatable> Middleware for RequireAssurance<U> {
+impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
         let (mut parts, body) = request.into_http().into_parts();
         let auth = Auth::<U>::from_request_parts(&mut parts, &()).await?;
         let session = Session::from_request_parts(&mut parts, &()).await?;
 
         // Asking first loads the user, also from a remember cookie, which puts them into the session...
-        if auth.check().await?
+        if let Some(user) = auth.user().await?
             && let Some(signed_in) = session.get::<Value>(SIGNED_IN).filter(|id| !id.is_null())
-            && session
-                .get::<Assurance>(KEY)
-                .is_none_or(|assurance| assurance.user != signed_in)
+            && let Some(reason) = self.ended(&user, &signed_in, session.get::<Assurance>(Assurance::KEY))
         {
-            tracing::warn!(user = %signed_in, "A session signed in around the sign-in package was ended.");
+            tracing::warn!(user = user.auth_id(), reason, "A session was ended.");
             auth.logout().await?;
         }
 
         let request = Request::from_http(laravel::axum::http::Request::from_parts(parts, body));
         Ok(next.run(request).await)
+    }
+}
+
+impl<U: AuthenticationUser> RequireAssurance<U> {
+    /// Why the session of `user` ends now, if it does.
+    fn ended(&self, user: &U, signed_in: &Value, assurance: Option<Assurance>) -> Option<&'static str> {
+        let Some(assurance) = assurance.filter(|assurance| assurance.is_for(signed_in)) else {
+            return Some("signed in around the sign-in package");
+        };
+        if !user.may_sign_in() {
+            return Some("the account may no longer sign in");
+        }
+        // On the calendar, so a span in days works too...
+        if assurance.signed_in_at < Timestamp::from(laravel::now() - self.longest) {
+            return Some("it lasted as long as a session may");
+        }
+
+        None
     }
 }

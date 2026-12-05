@@ -1,0 +1,147 @@
+//! The security log: what happened to each account's sign-in, kept for 90 days (OWASP ASVS 16.3.1). The owner sees
+//! their own entries, whoever the application lets look after accounts sees everyone's.
+
+use laravel::db::col;
+use laravel::model::{create, model};
+use laravel::pagination::Paginator;
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::AuthenticationUser;
+
+/// How long the log keeps an entry.
+pub const KEPT_DAYS: i64 = 90;
+
+const PER_PAGE: u64 = 25;
+
+/// What happened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Kind {
+    /// The account signed in.
+    SignedIn,
+    /// A wrong password for the account.
+    SignInFailed,
+    /// New devices are locked out after 100 wrong passwords in a row.
+    LockedOut,
+    /// The account signed out.
+    SignedOut,
+    /// Its sessions were ended from the console.
+    SessionsEnded,
+}
+
+/// One entry of the log.
+#[model(table = "authentication_events")]
+pub struct SecurityEvent {
+    /// Its key.
+    pub id: i64,
+    /// The account it happened to.
+    pub user_id: i64,
+    /// Someone else who did it, such as an administrator.
+    pub by_user_id: Option<i64>,
+    /// What happened.
+    pub kind: Kind,
+    /// Where the request came from.
+    pub ip: Option<String>,
+    /// The browser it came from, shortened to 255 characters.
+    pub user_agent: Option<String>,
+    /// When.
+    pub created_at: Timestamp,
+}
+
+/// Where a request came from, for the log.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Origin {
+    ip: Option<String>,
+    user_agent: Option<String>,
+}
+
+impl Origin {
+    pub(crate) fn of(request: &Request) -> Self {
+        Self {
+            ip: Some(request.ip().to_string()),
+            user_agent: request
+                .header("user-agent")
+                .map(|agent| agent.chars().take(255).collect()),
+        }
+    }
+
+    pub(crate) fn ip(&self) -> Option<&str> {
+        self.ip.as_deref()
+    }
+
+    pub(crate) fn user_agent(&self) -> Option<&str> {
+        self.user_agent.as_deref()
+    }
+}
+
+/// Writes an entry for `user_id`.
+pub(crate) async fn record(user_id: i64, kind: Kind, origin: &Origin) -> laravel::Result<()> {
+    create!(SecurityEvent {
+        user_id: user_id,
+        by_user_id: None::<i64>,
+        kind: kind,
+        ip: origin.ip.clone(),
+        user_agent: origin.user_agent.clone(),
+        created_at: Timestamp::from(laravel::now()),
+    })
+    .await?;
+
+    Ok(())
+}
+
+/// Deletes the entries older than [`KEPT_DAYS`]; the package runs it every day. How many it deleted.
+///
+/// # Errors
+///
+/// Fails when the entries can't be deleted.
+pub async fn prune() -> laravel::Result<u64> {
+    let before = Timestamp::from(laravel::now() - KEPT_DAYS.days());
+
+    SecurityEvent::query()
+        .filter(SecurityEvent::created_at.lt(before))
+        .delete()
+        .await
+}
+
+/// `GET /security-log` among the account's routes: the signed-in user's own entries, newest first, 25 a page.
+///
+/// # Errors
+///
+/// Fails when the log can't be read.
+pub async fn mine<U: AuthenticationUser>(user: Authenticated<U>) -> laravel::Result<Json<Paginator<SecurityEvent>>> {
+    let entries = SecurityEvent::query()
+        .filter(SecurityEvent::user_id.eq(user.auth_id()))
+        .order_by(SecurityEvent::id.desc())
+        .paginate(PER_PAGE)
+        .await?;
+
+    Ok(Json(entries))
+}
+
+/// Which account's entries to list.
+#[derive(Debug)]
+#[laravel::query]
+pub struct Filter {
+    user: Option<i64>,
+}
+
+/// `GET /security-log` among the administration's routes: everyone's entries, newest first, 25 a page.
+///
+/// `?user=` lists one account's. Mount it behind the application's own permission for looking after accounts.
+///
+/// # Errors
+///
+/// Fails when the log can't be read.
+pub async fn index(filter: Query<Filter>) -> laravel::Result<Json<Paginator<SecurityEvent>>> {
+    let mut entries = SecurityEvent::query();
+    if let Some(user) = filter.user {
+        entries = entries.filter(col("user_id").eq(user));
+    }
+
+    Ok(Json(
+        entries.order_by(SecurityEvent::id.desc()).paginate(PER_PAGE).await?,
+    ))
+}

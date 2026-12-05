@@ -17,3 +17,9 @@ All notable changes to this crate are documented here. The format follows
   together.
 - `EmailAddress`, an address trimmed, in lower case and with its domain in ASCII, taking only what the framework sends
   mail to and refusing invisible characters, so each mailbox has one account.
+- Signing in with a password: `routes` (`POST /login`, `POST /logout`), `login::attempt` and `Verified::login`, the
+  `AuthenticationUser` trait, three budgets for guessing with known-device cookies, a lock on new devices after 100
+  wrong passwords in a row, and sessions that end after 12 hours (`sessions_last`) or once `may_sign_in` says no.
+- The security log (`account_routes`, `admin_routes`, `authentication:prune` every day), the events `SignedIn`,
+  `SignInFailed`, `LockedOut` and `SignedOut`, mails on a sign-in from a new device and on the lock
+  (`security_contact`), and `authentication:end-sessions`.

@@ -1,0 +1,223 @@
+//! Signing in with a password, the way into a session through the package: [`attempt`] gives a [`Verified`] only once
+//! every factor of the account was asked for, and only a `Verified` signs in.
+
+use laravel::auth::Auth;
+use laravel::cookie::Cookie;
+use laravel::hash::{self, Password};
+use laravel::prelude::*;
+use serde::{Deserialize, Serialize};
+
+use laravel::mail;
+use laravel::rate_limit::{self, Limit};
+
+use crate::assurance::Assurance;
+use crate::device::{self, KnownDevice};
+use crate::events::{LockedOut, SignInFailed, SignedIn as SignedInEvent};
+use crate::lockout::{self, Failure};
+use crate::mail::{NewDeviceSignIn, NewDevicesLockedOut, SecurityContact};
+use crate::security_log::{self, Kind, Origin};
+use crate::throttle::Attempt;
+use crate::{AuthenticationUser, EmailAddress, Methods};
+
+/// A way an account proved who it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Factor {
+    /// Its password.
+    Password,
+}
+
+/// How a try at signing in with a password ended.
+#[derive(Debug)]
+#[must_use = "a password that was right signs in only through `Verified::login`"]
+#[non_exhaustive]
+pub enum Attempted<U> {
+    /// The account proved who it is with every factor it has: [`Verified::login`] signs it in.
+    Verified(Verified<U>),
+    /// No account with this address and password that may sign in from here. One answer for every reason, so it tells
+    /// a guesser nothing about the account: an unknown address, a wrong password, an account that may not sign in,
+    /// and new devices locked out after 100 wrong passwords alike.
+    Failed,
+    /// Too many tries: the next one is allowed after this many seconds.
+    Throttled {
+        /// How long to wait.
+        seconds: u64,
+    },
+}
+
+/// An account that proved who it is with every factor it has, ready to be signed in.
+///
+/// Only the package makes one, after asking for each factor: its sign-in can't skip one.
+#[must_use = "a verified account is signed in only through `login`"]
+pub struct Verified<U> {
+    user: U,
+    factors: Vec<Factor>,
+    device: Option<KnownDevice>,
+    origin: Origin,
+}
+
+impl<U> std::fmt::Debug for Verified<U> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Verified")
+            .field("factors", &self.factors)
+            .field("known_device", &self.device.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The account a [`Verified`] signed in, and the cookie that makes this browser one of its known devices.
+#[derive(Debug)]
+#[must_use = "the cookie makes the browser a known device; send it with the response"]
+#[non_exhaustive]
+pub struct SignedIn<U> {
+    /// The account.
+    pub user: U,
+    /// Send it with the response.
+    pub device: Cookie,
+}
+
+/// Checks `email` and `password` from `request`, counting the try before the password is hashed.
+///
+/// # Errors
+///
+/// Fails when the account can't be looked up, or the counters can't be read or written.
+pub async fn attempt<U: AuthenticationUser>(
+    auth: &Auth<U>,
+    request: &Request,
+    email: &EmailAddress,
+    password: &Password,
+) -> laravel::Result<Attempted<U>> {
+    let user = U::find_by_email(email).await?;
+    let device = device::known(request, user.as_ref());
+    let attempt = Attempt::new(request, email, device.as_ref());
+
+    if let Some(throttled) = attempt.count().await? {
+        return Ok(Attempted::Throttled {
+            seconds: throttled.seconds,
+        });
+    }
+
+    let Some(user) = user else {
+        // Hashed for an unknown address too, so the answer takes as long...
+        hash::make(password).await?;
+        return Ok(Attempted::Failed);
+    };
+    let matches = match user.auth_password() {
+        Some(stored) => hash::check(password, stored).await,
+        None => false,
+    };
+
+    // A known device passes the lock on new devices; the owner's own browser is never locked out...
+    let new_device = device.is_none();
+    let origin = Origin::of(request);
+    if !matches {
+        failed(&user, new_device, &origin).await?;
+        return Ok(Attempted::Failed);
+    }
+    if !user.may_sign_in() || (new_device && lockout::is_locked(user.auth_id()).await?) {
+        return Ok(Attempted::Failed);
+    }
+
+    attempt.succeeded().await?;
+    lockout::succeeded(user.auth_id()).await?;
+    let user = rehashed(auth, email, password, user).await?;
+
+    Ok(Attempted::Verified(Verified {
+        user,
+        factors: vec![Factor::Password],
+        device,
+        origin,
+    }))
+}
+
+/// Logs a wrong password for `user`, and from a new device counts it toward the lock; the 100th tells the owner.
+async fn failed<U: AuthenticationUser>(user: &U, new_device: bool, origin: &Origin) -> laravel::Result<()> {
+    let user_id = user.auth_id();
+    security_log::record(user_id, Kind::SignInFailed, origin).await?;
+    SignInFailed { user_id }.dispatch().await?;
+
+    if new_device && lockout::failed(user_id).await? == Failure::LockedNow {
+        tracing::warn!(
+            user = user_id,
+            "New devices are locked out after 100 wrong passwords in a row."
+        );
+        security_log::record(user_id, Kind::LockedOut, origin).await?;
+        LockedOut { user_id }.dispatch().await?;
+        let contact = laravel::resolve::<SecurityContact>().await?;
+        mail::to(user.email())
+            .queue(NewDevicesLockedOut::new(user.mail_locale(), (*contact).clone()))
+            .await?;
+    }
+
+    Ok(())
+}
+
+/// The account with its password hashed anew, when hashing got stronger since it was set, as the framework's
+/// `Auth::validate` does it.
+async fn rehashed<U: AuthenticationUser>(
+    auth: &Auth<U>,
+    email: &EmailAddress,
+    password: &Password,
+    user: U,
+) -> laravel::Result<U> {
+    if !user.auth_password().is_some_and(hash::needs_rehash) {
+        return Ok(user);
+    }
+
+    Ok(auth.validate(email.as_str(), password).await?.unwrap_or(user))
+}
+
+impl<U: AuthenticationUser> Verified<U> {
+    /// The account that proved who it is.
+    pub fn user(&self) -> &U {
+        &self.user
+    }
+
+    /// Whether the browser signed in to the account before.
+    #[must_use]
+    pub fn is_known_device(&self) -> bool {
+        self.device.is_some()
+    }
+
+    /// Signs the account in: a new session ID, and the package's note in the session that it signed it in after every
+    /// factor, without which the session ends at its next request.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the session can't be regenerated.
+    pub async fn login(self, auth: &Auth<U>, session: &Session) -> laravel::Result<SignedIn<U>> {
+        let user_id = self.user.auth_id();
+        auth.login(&self.user).await?;
+        session.put(Assurance::KEY, Assurance::new(user_id, self.factors));
+
+        let new_device = self.device.is_none();
+        security_log::record(user_id, Kind::SignedIn, &self.origin).await?;
+        SignedInEvent { user_id, new_device }.dispatch().await?;
+        if new_device {
+            tell_of_new_device(&self.user, &self.origin).await?;
+        }
+
+        Ok(SignedIn {
+            device: device::remember(&self.user),
+            user: self.user,
+        })
+    }
+}
+
+/// Mails the owner that `user` signed in from a new device, unless the settings say not to or a mail about one went out
+/// in the last ten minutes.
+async fn tell_of_new_device<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<()> {
+    if !Methods::current().await?.new_device_mail() {
+        return Ok(());
+    }
+    let key = format!("authentication:new-device-mail:{}", user.auth_id());
+    if rate_limit::attempt(&key, Limit::per(1, 10.minutes())).await?.is_err() {
+        return Ok(());
+    }
+
+    let contact = laravel::resolve::<SecurityContact>().await?;
+    mail::to(user.email())
+        .queue(NewDeviceSignIn::new(user.mail_locale(), origin, (*contact).clone()))
+        .await
+}

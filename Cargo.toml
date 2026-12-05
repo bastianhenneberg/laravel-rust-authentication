@@ -9,7 +9,7 @@ repository = "https://github.com/bastianhenneberg/laravel-rust-authentication"
 readme = "README.md"
 keywords = ["laravel", "authentication", "two-factor", "passkeys", "login"]
 categories = ["web-programming", "authentication"]
-include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE", "/CHANGELOG.md"]
+include = ["/src/**", "/database/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE", "/CHANGELOG.md"]
 
 # Without a database driver the framework's database crate doesn't build: an application picks one, docs.rs gets
 # Postgres.
@@ -17,9 +17,9 @@ include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE", "/CHANGELOG.md"]
 all-features = true
 features = ["laravel-rust/database-postgres"]
 
-# laravel::db::migrations! loads the tests' migrations, no `mod` line does.
+# laravel::db::migrations! loads the package's and the tests' migrations, no `mod` line does.
 [package.metadata.cargo-shear]
-ignored-paths = ["tests/migrations/*.rs"]
+ignored-paths = ["database/migrations/*.rs", "tests/migrations/*.rs"]
 
 [dependencies]
 laravel-rust = { version = "0.2.0", default-features = false, features = ["database"] }
@@ -33,6 +33,9 @@ idna = "1"
 # Unicode's general category (MIT/Apache-2.0, in the framework's tree already), to refuse invisible characters in an
 # address; std has none.
 unicode-properties = "0.1"
+# SHA-256 (MIT/Apache-2.0, RustCrypto) for the digest of a password hash a device cookie holds; the framework uses it
+# already, but doesn't export a digest function.
+sha2 = "0.11"
 # The framework logs through tracing (MIT) and brings it along: a warning when a stored setting can't be read, or a
 # session signed in around the package is ended.
 tracing = "0.1"

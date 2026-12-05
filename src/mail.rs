@@ -1,0 +1,185 @@
+//! The package's mails to an account's owner, in their language, as plain text: each says what happened, what to do
+//! if it wasn't them, and whom to reach (NIST SP 800-63B §4.6).
+
+use laravel::mail::{Mailable, Message};
+use laravel::time::Timestamp;
+
+use crate::Locale;
+use crate::security_log::Origin;
+
+/// Whom an account's owner reaches when a mail tells of something they didn't do, if the application named someone.
+#[derive(Debug, Clone, Default)]
+pub struct SecurityContact(pub(crate) Option<String>);
+
+impl SecurityContact {
+    fn line(&self, locale: Locale) -> String {
+        match (&self.0, locale) {
+            (Some(contact), Locale::German) => format!("Bei Fragen erreichst du {contact}."),
+            (Some(contact), Locale::English) => format!("If you have questions, reach {contact}."),
+            (None, Locale::German) => "Bei Fragen wende dich an die Verwaltung dieser Anwendung.".to_owned(),
+            (None, Locale::English) => "If you have questions, ask whoever looks after this application.".to_owned(),
+        }
+    }
+}
+
+/// Someone signed in to the account from a browser it never signed in from before.
+#[derive(Debug)]
+pub struct NewDeviceSignIn {
+    locale: Locale,
+    at: Timestamp,
+    browser: String,
+    ip: String,
+    contact: SecurityContact,
+}
+
+impl NewDeviceSignIn {
+    pub(crate) fn new(locale: Locale, origin: &Origin, contact: SecurityContact) -> Self {
+        Self {
+            locale,
+            at: laravel::now().into(),
+            browser: describe(origin.user_agent()),
+            ip: origin.ip().unwrap_or("?").to_owned(),
+            contact,
+        }
+    }
+}
+
+impl Mailable for NewDeviceSignIn {
+    fn build(&self) -> laravel::Result<Message> {
+        let at = self.at.strftime("%Y-%m-%d %H:%M UTC");
+        let (subject, text) = match self.locale {
+            Locale::German => (
+                "Anmeldung von einem neuen Gerät",
+                format!(
+                    "Jemand hat sich gerade von einem Gerät bei deinem Konto angemeldet, das es noch nicht kannte.\n\n\
+                     Wann: {at}\nGerät: {}\nIP-Adresse: {}\n\n\
+                     Warst du das, ist nichts zu tun.\n\n\
+                     Warst du es nicht, ändere sofort dein Passwort: Das meldet jedes andere Gerät ab.\n\n{}",
+                    self.browser,
+                    self.ip,
+                    self.contact.line(self.locale)
+                ),
+            ),
+            Locale::English => (
+                "Sign-in from a new device",
+                format!(
+                    "Someone just signed in to your account from a device it didn't know yet.\n\n\
+                     When: {at}\nDevice: {}\nIP address: {}\n\n\
+                     If it was you, there is nothing to do.\n\n\
+                     If it wasn't you, change your password now: that signs out every other device.\n\n{}",
+                    self.browser,
+                    self.ip,
+                    self.contact.line(self.locale)
+                ),
+            ),
+        };
+
+        Ok(Message::new().subject(subject).text(text))
+    }
+}
+
+/// New devices are locked out of the account after 100 wrong passwords in a row.
+#[derive(Debug)]
+pub struct NewDevicesLockedOut {
+    locale: Locale,
+    contact: SecurityContact,
+}
+
+impl NewDevicesLockedOut {
+    pub(crate) fn new(locale: Locale, contact: SecurityContact) -> Self {
+        Self { locale, contact }
+    }
+}
+
+impl Mailable for NewDevicesLockedOut {
+    fn build(&self) -> laravel::Result<Message> {
+        let (subject, text) = match self.locale {
+            Locale::German => (
+                "Anmeldung von neuen Geräten gesperrt",
+                format!(
+                    "Bei deinem Konto wurde 100 Mal hintereinander ein falsches Passwort eingegeben, von Geräten, mit \
+                     denen du dich noch nie angemeldet hast. Darum meldet dein Passwort auf neuen Geräten jetzt \
+                     niemanden mehr an.\n\n\
+                     Auf Geräten, mit denen du dich schon angemeldet hast, geht es weiter wie bisher.\n\n\
+                     Setze ein neues Passwort über „Passwort vergessen“, dann geht es auch auf neuen Geräten wieder. \
+                     Wer dein Passwort erraten wollte, kennt es danach sicher nicht.\n\n{}",
+                    self.contact.line(self.locale)
+                ),
+            ),
+            Locale::English => (
+                "Sign-in from new devices locked",
+                format!(
+                    "A wrong password was entered 100 times in a row for your account, from devices you never signed \
+                     in with. So your password no longer signs anyone in on a new device.\n\n\
+                     On devices you signed in with before, everything works as it did.\n\n\
+                     Set a new password with \"Forgot password\" to sign in on new devices again. Whoever tried to \
+                     guess your password then surely doesn't know it.\n\n{}",
+                    self.contact.line(self.locale)
+                ),
+            ),
+        };
+
+        Ok(Message::new().subject(subject).text(text))
+    }
+}
+
+/// The browser and system a user agent names, such as "Firefox on Linux", for a person to recognise.
+fn describe(user_agent: Option<&str>) -> String {
+    let Some(agent) = user_agent else {
+        return "?".to_owned();
+    };
+    let browser = [
+        ("Edg/", "Edge"),
+        ("OPR/", "Opera"),
+        ("Firefox/", "Firefox"),
+        ("Chrome/", "Chrome"),
+        ("Safari/", "Safari"),
+    ]
+    .into_iter()
+    .find(|(mark, _)| agent.contains(mark))
+    .map_or("?", |(_, name)| name);
+    let system = [
+        ("Android", "Android"),
+        ("iPhone", "iOS"),
+        ("iPad", "iPadOS"),
+        ("Windows", "Windows"),
+        ("Mac OS X", "macOS"),
+        ("Linux", "Linux"),
+    ]
+    .into_iter()
+    .find(|(mark, _)| agent.contains(mark))
+    .map_or("?", |(_, name)| name);
+
+    format!("{browser} / {system}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::describe;
+
+    #[test]
+    fn a_user_agent_reads_as_browser_and_system() {
+        assert_eq!(
+            describe(Some(
+                "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
+            )),
+            "Firefox / Linux"
+        );
+        assert_eq!(
+            describe(Some(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 \
+                 Safari/537.36 Edg/140.0.0.0"
+            )),
+            "Edge / Windows"
+        );
+        assert_eq!(
+            describe(Some(
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) \
+                 Version/18.0 Mobile/15E148 Safari/604.1"
+            )),
+            "Safari / iOS"
+        );
+        assert_eq!(describe(Some("curl/8.0")), "? / ?");
+        assert_eq!(describe(None), "?");
+    }
+}

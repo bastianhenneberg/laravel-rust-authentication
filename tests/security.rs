@@ -1,0 +1,338 @@
+//! What the package tells: the security log, its events, the mails to an account's owner, and the console commands.
+
+mod common;
+
+use common::{PASSWORD, User};
+use laravel::model::update;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use laravel::{event, mail};
+use laravel_rust_authentication::events::{LockedOut, SignInFailed, SignedIn, SignedOut};
+use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::{NewDeviceSignIn, NewDevicesLockedOut};
+use serde_json::json;
+
+const FIREFOX: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
+
+async fn log_in(app: &Application, email: &str, password: &str) -> TestResponse {
+    app.post("/login")
+        .with_ip([198, 51, 100, 7])
+        .header("user-agent", FIREFOX)
+        .json(json!({ "email": email, "password": password }))
+        .await
+}
+
+async fn kinds(user: &User) -> laravel::Result<Vec<Kind>> {
+    Ok(SecurityEvent::query()
+        .filter(SecurityEvent::user_id.eq(user.id))
+        .order_by(SecurityEvent::id.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|entry| entry.kind)
+        .collect())
+}
+
+fn listed(response: &TestResponse) -> Vec<(i64, String)> {
+    response.json()["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| {
+            (
+                entry["user_id"].as_i64().unwrap_or_default(),
+                entry["kind"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[laravel::test(app = common::create)]
+async fn signing_in_and_out_is_logged_and_dispatched(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let events = event::fake();
+
+    log_in(&app, "ada@example.com", "a wrong password").await;
+    log_in(&app, "nobody@example.com", "a wrong password").await;
+    let signed_in = log_in(&app, "ada@example.com", PASSWORD).await;
+    app.post("/logout")
+        .header("accept", "application/json")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_no_content();
+
+    assert_eq!(
+        kinds(&ada).await?,
+        [Kind::SignInFailed, Kind::SignedIn, Kind::SignedOut]
+    );
+    assert_eq!(
+        SecurityEvent::query().count().await?,
+        3,
+        "an unknown address has no log"
+    );
+    let entry = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::SignedIn))
+        .first()
+        .await?;
+    assert_eq!(
+        entry.as_ref().and_then(|entry| entry.ip.as_deref()),
+        Some("198.51.100.7")
+    );
+    assert_eq!(
+        entry.as_ref().and_then(|entry| entry.user_agent.as_deref()),
+        Some(FIREFOX)
+    );
+
+    events.assert_dispatched_times::<SignInFailed>(1);
+    events.assert_dispatched_where::<SignedIn>(|event| event.user_id == ada.id && event.new_device);
+    events.assert_dispatched_where::<SignedOut>(|event| event.user_id == ada.id);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn owner_sees_only_own_log(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    log_in(&app, "ada@example.com", PASSWORD).await;
+    log_in(&app, "bob@example.com", "a wrong password").await;
+
+    let mine = app.get("/profile/security-log").acting_as(&ada).await;
+    mine.assert_ok();
+    assert_eq!(listed(&mine), [(ada.id, "signed_in".to_owned())]);
+
+    let everyone = app.get("/admin/security-log").acting_as(&ada).await;
+    assert_eq!(
+        listed(&everyone),
+        [(bob.id, "sign_in_failed".to_owned()), (ada.id, "signed_in".to_owned())]
+    );
+    let bobs = app
+        .get(format!("/admin/security-log?user={}", bob.id))
+        .acting_as(&ada)
+        .await;
+    assert_eq!(listed(&bobs), [(bob.id, "sign_in_failed".to_owned())]);
+
+    app.get("/profile/security-log").await.assert_redirect_to("/login");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn prune_drops_entries_after_90_days(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    log_in(&app, "ada@example.com", "a wrong password").await;
+    app.travel(89.days());
+    log_in(&app, "ada@example.com", PASSWORD).await;
+    app.travel(2.days());
+
+    app.command("authentication:prune")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Deleted 1 entries");
+
+    assert_eq!(kinds(&ada).await?, [Kind::SignedIn]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn new_device_sign_in_mails_the_owner(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada { locale: "de" }).await?;
+    User::named("Bob").await?;
+    let mail = mail::fake();
+
+    log_in(&app, "ada@example.com", PASSWORD).await.assert_no_content();
+    log_in(&app, "bob@example.com", PASSWORD).await.assert_no_content();
+
+    mail.assert_queued_times::<NewDeviceSignIn>(2);
+    mail.assert_queued_where::<NewDeviceSignIn>(|queued| {
+        queued.has_to("ada@example.com")
+            && queued.subject() == "Anmeldung von einem neuen Gerät"
+            && queued.text().is_some_and(|text| {
+                text.contains("Firefox / Linux")
+                    && text.contains("198.51.100.7")
+                    && text.contains("security@example.com")
+            })
+    });
+    mail.assert_queued_where::<NewDeviceSignIn>(|queued| {
+        queued.has_to("bob@example.com")
+            && queued.subject() == "Sign-in from a new device"
+            && queued
+                .text()
+                .is_some_and(|text| text.contains("If you have questions, reach security@example.com."))
+    });
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn known_device_sends_no_mail(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let first = log_in(&app, "ada@example.com", PASSWORD).await;
+    let device = first.cookie("authentication_device").unwrap_or_default();
+    app.travel(11.minutes());
+    let mail = mail::fake();
+
+    app.post("/login")
+        .cookie("authentication_device", &device)
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await
+        .assert_no_content();
+
+    mail.assert_not_sent::<NewDeviceSignIn>();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn one_mail_in_ten_minutes_however_many_new_devices(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    log_in(&app, "ada@example.com", PASSWORD).await;
+    log_in(&app, "ada@example.com", PASSWORD).await;
+    mail.assert_queued_times::<NewDeviceSignIn>(1);
+
+    app.travel(11.minutes());
+    log_in(&app, "ada@example.com", PASSWORD).await;
+    mail.assert_queued_times::<NewDeviceSignIn>(2);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn new_device_mail_can_be_switched_off(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    app.scope(laravel_rust_authentication::Methods::current).await?;
+    laravel::db::table("features")
+        .filter(laravel::db::col("name").eq("authentication_methods"))
+        .update(laravel::db::values! { value: json!({ "new_device_mail": false }).to_string() })
+        .await?;
+    let mail = mail::fake();
+
+    log_in(&app, "ada@example.com", PASSWORD).await.assert_no_content();
+
+    mail.assert_not_sent::<NewDeviceSignIn>();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_newline_in_the_name_adds_no_header(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada {
+        name: "Ada\r\nBcc: eve@example.com"
+    })
+    .await?;
+    let mail = mail::fake();
+
+    log_in(&app, "ada@example.com", PASSWORD).await.assert_no_content();
+
+    mail.assert_queued_where::<NewDeviceSignIn>(|queued| {
+        queued.has_to("ada@example.com")
+            && !queued.has_bcc("eve@example.com")
+            && !queued.has_to("eve@example.com")
+            && queued.text().is_some_and(|text| !text.contains("eve@example.com"))
+    });
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_hundredth_wrong_password_mails_the_owner_once(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    log_in(&app, "ada@example.com", "a wrong password").await;
+    laravel::db::query!("UPDATE authentication_accounts SET password_failures = 98 WHERE user_id = {ada.id}")
+        .update()
+        .await?;
+    let mail = mail::fake();
+    let events = event::fake();
+
+    for address in 1..=3 {
+        app.post("/login")
+            .with_ip([203, 0, 113, address])
+            .json(json!({ "email": "ada@example.com", "password": "a wrong password" }))
+            .await;
+    }
+
+    mail.assert_queued_times::<NewDevicesLockedOut>(1);
+    mail.assert_queued_where::<NewDevicesLockedOut>(|queued| {
+        queued.has_to("ada@example.com") && queued.subject() == "Sign-in from new devices locked"
+    });
+    events.assert_dispatched_times::<LockedOut>(1);
+    assert_eq!(
+        kinds(&ada)
+            .await?
+            .iter()
+            .filter(|kind| **kind == Kind::LockedOut)
+            .count(),
+        1
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_cross_site_login_is_refused_also_as_json(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    app.post("/login")
+        .header("sec-fetch-site", "cross-site")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await
+        .assert_status(419)
+        .assert_guest();
+
+    Ok(())
+}
+
+fn with_database_sessions() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database"), ("SESSION_DRIVER", "database")])
+        .create()
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn end_sessions_of_one_account_or_all(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    User::named("Bob").await?;
+    let adas = log_in(&app, "ada@example.com", PASSWORD).await;
+    let bobs = log_in(&app, "bob@example.com", PASSWORD).await;
+
+    app.command("authentication:end-sessions Ada@Example.com")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Ended 1 sessions of ada@example.com.");
+    app.get("/home")
+        .with_cookies_from(&adas)
+        .await
+        .assert_redirect_to("/login");
+    app.get("/home").with_cookies_from(&bobs).await.assert_ok();
+    assert_eq!(kinds(&ada).await?.last(), Some(&Kind::SessionsEnded));
+
+    app.command("authentication:end-sessions --all")
+        .await
+        .assert_successful();
+    app.get("/home")
+        .with_cookies_from(&bobs)
+        .await
+        .assert_redirect_to("/login");
+
+    app.command("authentication:end-sessions nobody@example.com")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("No account has the address nobody@example.com.");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn end_sessions_needs_database_sessions(app: Application) -> laravel::Result<()> {
+    app.command("authentication:end-sessions --all")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("SESSION_DRIVER=database");
+
+    Ok(())
+}

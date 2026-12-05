@@ -9,6 +9,20 @@ magic links besides. [Deutsch](README.de.md)
 
 ## What is there
 
+- **Signing in with a password.** `POST /login` and `POST /logout` (`routes::<User>`). A browser goes back to the page
+  it was sent to the login from, if it is one of the application's own, or else home; a JSON client gets `204`. Every
+  failure gets one answer, so it tells a guesser nothing: an unknown address, a wrong password, an account that may
+  not sign in, and a locked account alike, with the same work for an unknown address. In Rust: `login::attempt` gives
+  a `Verified` only after every factor of the account, and only `Verified::login` signs in.
+- **Three budgets for guessing**, counted before the password is hashed: 5 a minute per address and IP, 20 an hour per
+  address over every IP, and 20 an hour per known device. A browser that signed in to the account keeps an encrypted
+  device cookie, bound to the account and its current password, and has budgets of its own, so a stranger can't hold
+  up the owner's browser (OWASP device cookies).
+- **At most 100 wrong passwords in a row** for an account from new devices (NIST SP 800-63B §3.2.2). Then the password
+  signs in only on devices the account knows, until a new password is set from its mail; the owner gets a mail. The
+  count is atomic, so parallel guesses each count.
+- **Sessions that end.** 12 hours after signing in, however busy (`sessions_last`), and on the next request once
+  `may_sign_in` says no, such as for a deactivated account. A session idle longer than `SESSION_LIFETIME` ends before.
 - **A session check.** `Auth::login` is public framework API: application code, another package or the framework's
   remember cookie can sign a user in without the package. The service provider adds a check to the `web` group that
   ends such a session at its next request. A test request signed in with `acting_as` passes.
@@ -17,6 +31,13 @@ magic links besides. [Deutsch](README.de.md)
   default), magic links (off, only for accounts with a second factor, everyone) and how long they work (5–15 minutes,
   10 by default), passkeys, and a mail on sign-in from a new device. A setting that can't be read is taken in its safe
   direction. `Methods::loosens` names each change that opens something.
+- **A security log** of sign-ins, failures, locks and sign-outs with IP and browser, kept 90 days and pruned every
+  day (`authentication:prune`). `account_routes` lists the owner's own entries, `admin_routes` everyone's; the events
+  `SignedIn`, `SignInFailed`, `LockedOut` and `SignedOut` are there for the application's listeners.
+- **A mail on a sign-in from a new device**, in the account's language, with time, browser, IP and what to do if it
+  wasn't them; at most one in ten minutes, switched off with the setting `new_device_mail`. Security mails name the
+  contact the application gives with `security_contact`.
+- **`authentication:end-sessions {email}` and `--all`**, to sign an account or everyone out everywhere.
 - **One address per account.** `EmailAddress` trims and lowercases what it is given and writes an international domain
   in ASCII, so one mailbox has one way of writing it. It takes only addresses the framework sends mail to, and
   refuses lists, quoted local parts and invisible characters such as zero-width spaces or direction marks.
@@ -31,14 +52,38 @@ magic links besides. [Deutsch](README.de.md)
 
 ## Install
 
+Implement `AuthenticationUser` for your user type (its address, whether it may sign in, the language of its mails,
+and how to find it by address), then register the provider and mount the routes:
+
 ```rust
 use laravel_rust_authentication::AuthenticationServiceProvider;
 
 Application::configure()
     .with_providers(|providers| {
-        providers.add(AuthenticationServiceProvider::<User>::new());
+        providers.add(
+            AuthenticationServiceProvider::<User>::new()
+                .home(dashboard::show)
+                .security_contact("it@example.com"),
+        );
+    })
+    .with_routing(|routing, _| {
+        routing.web(|route| {
+            laravel_rust_authentication::routes::<User>(route);
+            route
+                .prefix("/profile")
+                .middleware(Authenticate)
+                .group(laravel_rust_authentication::account_routes::<User>);
+        });
     })
 ```
+
+Translate the package's messages by the names in `MESSAGES`, such as `validation.authentication_failed`.
+
+## What the application must do itself
+
+- Never call `Auth::login` itself: the session check ends such a session, but only on its next request.
+- Answer `may_sign_in` honestly, for deactivated accounts and accounts no person signs in to.
+- Store addresses in lower case, as `EmailAddress` gives them.
 
 ## Limitations
 

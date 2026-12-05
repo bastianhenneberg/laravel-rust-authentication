@@ -7,6 +7,8 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.string("name");
             table.string("email").unique();
             table.string("password");
+            table.boolean("is_active").default(true);
+            table.string("locale").length(2).default("en");
             table.remember_token();
         })
         .await

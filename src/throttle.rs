@@ -1,0 +1,110 @@
+//! How often a password may be guessed (OWASP ASVS 6.3.1, NIST SP 800-63B §3.2.2), counted before it is checked, so
+//! parallel guesses can't all slip through while the first one is still hashing.
+//!
+//! Three budgets: per address and IP, so one client can't hammer an account; per address over every IP, so a guesser
+//! who changes addresses still runs out; and per known device, so a stranger who spends the address's budget, even
+//! from the owner's own IP, holds up new devices only.
+
+use std::time::Duration;
+
+use laravel::prelude::*;
+use laravel::rate_limit::{self, Limit};
+
+use crate::EmailAddress;
+use crate::device::KnownDevice;
+
+const PER_CLIENT: Limit = Limit::per_minute(5);
+
+/// Far below ASVS's 100 an hour.
+const PER_ADDRESS: Limit = Limit::per_hour(20);
+
+/// As many as a new device gets, so a stolen device cookie buys a guesser no more than a new device.
+const PER_DEVICE: Limit = Limit::per_hour(20);
+
+/// A budget ran out: how long until the next try.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Throttled {
+    pub(crate) seconds: u64,
+}
+
+/// One try at a password for an address, from this request.
+#[derive(Debug)]
+pub(crate) struct Attempt {
+    client: String,
+    budget: Budget,
+}
+
+#[derive(Debug)]
+enum Budget {
+    Address(String),
+    Device(String),
+}
+
+impl Attempt {
+    pub(crate) fn new(request: &Request, email: &EmailAddress, device: Option<&KnownDevice>) -> Self {
+        match device {
+            // Counted by the device alone, so a stranger behind the same IP (an office, a shared Wi-Fi) can't hold it
+            // up, and a thief with the cookie gains nothing by changing addresses...
+            Some(device) => Self {
+                client: format!("authentication:login:{}", device.name()),
+                budget: Budget::Device(format!("authentication:login-device:{}", device.name())),
+            },
+            None => Self {
+                client: format!("authentication:login:{email}|{}", request.ip()),
+                budget: Budget::Address(format!("authentication:login-address:{email}")),
+            },
+        }
+    }
+
+    /// Counts the try; a budget that ran out says how long to wait.
+    pub(crate) async fn count(&self) -> laravel::Result<Option<Throttled>> {
+        if let Some(throttled) = take(&self.client, PER_CLIENT).await? {
+            return Ok(Some(throttled));
+        }
+
+        match &self.budget {
+            Budget::Address(key) => take(key, PER_ADDRESS).await,
+            Budget::Device(key) => take(key, PER_DEVICE).await,
+        }
+    }
+
+    /// Forgets this client's and this device's tries once the password was right. The address's budget stays spent:
+    /// a guesser shares it, and the owner signs in from here as a known device from now on.
+    pub(crate) async fn succeeded(&self) -> laravel::Result<()> {
+        rate_limit::clear(&self.client).await?;
+        if let Budget::Device(key) = &self.budget {
+            rate_limit::clear(key).await?;
+        }
+
+        Ok(())
+    }
+}
+
+async fn take(key: &str, limit: Limit) -> laravel::Result<Option<Throttled>> {
+    Ok(rate_limit::attempt(key, limit).await?.err().map(|throttled| Throttled {
+        seconds: whole_seconds(throttled.retry_after()),
+    }))
+}
+
+/// Rounded up, as in the `Retry-After` header, and at least one, so the message never invites a try that is still
+/// refused.
+fn whole_seconds(wait: impl Into<Duration>) -> u64 {
+    let seconds = wait.into().as_millis().div_ceil(1_000);
+
+    u64::try_from(seconds).unwrap_or(u64::MAX).max(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::whole_seconds;
+
+    #[test]
+    fn the_wait_is_rounded_up_so_the_next_try_is_allowed() {
+        assert_eq!(whole_seconds(Duration::from_millis(1)), 1);
+        assert_eq!(whole_seconds(Duration::from_millis(1_001)), 2);
+        assert_eq!(whole_seconds(Duration::ZERO), 1);
+        assert_eq!(whole_seconds(Duration::from_secs(60)), 60);
+    }
+}
