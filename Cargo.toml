@@ -1,0 +1,99 @@
+[package]
+name = "laravel-rust-authentication"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Sign-in for Laravel for Rust applications: login, registration, password reset, two-factor, passkeys and magic links."
+license = "MIT"
+repository = "https://github.com/bastianhenneberg/laravel-rust-authentication"
+readme = "README.md"
+keywords = ["laravel", "authentication", "two-factor", "passkeys", "login"]
+categories = ["web-programming", "authentication"]
+include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE", "/CHANGELOG.md"]
+
+# Without a database driver the framework's database crate doesn't build: an application picks one, docs.rs gets
+# Postgres.
+[package.metadata.docs.rs]
+all-features = true
+features = ["laravel-rust/database-postgres"]
+
+# laravel::db::migrations! loads the tests' migrations, no `mod` line does.
+[package.metadata.cargo-shear]
+ignored-paths = ["tests/migrations/*.rs"]
+
+[dependencies]
+laravel-rust = { version = "0.2.0", default-features = false, features = ["database"] }
+# Both come with the framework already: the stored settings and the session's marker.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The framework logs through tracing (MIT) and brings it along: a warning when a stored setting can't be read, or a
+# session signed in around the package is ended.
+tracing = "0.1"
+
+[features]
+# The pages for signing in, the account's security and the settings, rendered with Inertia, and
+# `laravel authentication:ui`. Without it the same routes answer JSON.
+ui = ["laravel-rust/inertia"]
+
+[dev-dependencies]
+laravel-rust = { version = "0.2.0", default-features = false, features = ["database", "database-postgres"] }
+serde_json = "1"
+
+# Lint set of the Pragmatic Rust Guidelines (M-STATIC-VERIFICATION), plus the rules of AGENTS.md.
+[lints.rust]
+unsafe_code = "forbid"
+rust_2018_idioms = { level = "warn", priority = -1 }
+ambiguous_negative_literals = "warn"
+missing_debug_implementations = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unused_lifetimes = "warn"
+
+[lints.clippy]
+cargo = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+correctness = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+
+# Restriction lints from the guidelines.
+allow_attributes_without_reason = "warn"
+as_pointer_underscore = "warn"
+assertions_on_result_states = "warn"
+clone_on_ref_ptr = "warn"
+deref_by_slicing = "warn"
+disallowed_script_idents = "warn"
+empty_drop = "warn"
+empty_enum_variants_with_brackets = "warn"
+empty_structs_with_brackets = "warn"
+fn_to_numeric_cast_any = "warn"
+if_then_some_else_none = "warn"
+map_err_ignore = "warn"
+redundant_type_annotations = "warn"
+renamed_function_params = "warn"
+semicolon_outside_block = "warn"
+undocumented_unsafe_blocks = "warn"
+unnecessary_safety_comment = "warn"
+unnecessary_safety_doc = "warn"
+unneeded_field_pattern = "warn"
+unused_result_ok = "warn"
+too_long_first_doc_paragraph = "warn"
+
+# Our own: overrides go through `#[expect(.., reason = ..)]`, and library code never panics.
+allow_attributes = "warn"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "warn"
+print_stderr = "warn"
+
+# Laravel for Rust pulls several versions of some crates (e.g. through sqlx and axum); we can't unify them.
+multiple_crate_versions = "allow"
+# The guidelines allow it because structured `tracing` fields look like format arguments.
+literal_string_with_formatting_args = "allow"

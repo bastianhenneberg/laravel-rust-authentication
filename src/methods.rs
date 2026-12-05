@@ -1,0 +1,328 @@
+use laravel::feature::{self, flag};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// Whether accounts use a second factor: an authenticator app's codes or a passkey.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum TwoFactor {
+    /// Nobody can set one up. Factors set up before keep being asked for: switching this off never removes one.
+    Off,
+    /// Everyone may set one up.
+    #[default]
+    Optional,
+    /// Everyone must set one up before doing anything else.
+    Required,
+}
+
+/// Who may sign in with a link sent by mail instead of their password.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum MagicLink {
+    /// Nobody.
+    #[default]
+    Off,
+    /// Accounts with a second factor, which is still asked for after the link: the link only takes the password's
+    /// place.
+    WithSecondFactor,
+    /// Every account. For an account without a second factor the mailbox alone then signs in, which NIST SP 800-63B
+    /// and OWASP ASVS don't count as authentication; it is as strong as resetting the password by mail.
+    Everyone,
+}
+
+/// How long a magic link works: between 5 and 15 minutes, 10 unless chosen otherwise.
+///
+/// OWASP ASVS 6.5.5 allows 10 minutes for a code sent out of band; more is a choice the settings record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
+pub struct LinkLifetime(u8);
+
+impl LinkLifetime {
+    /// The shortest lifetime, in minutes.
+    pub const MIN: u8 = 5;
+    /// The longest lifetime, in minutes.
+    pub const MAX: u8 = 15;
+    /// The lifetime OWASP ASVS allows, and the default.
+    pub const RECOMMENDED: Self = Self(10);
+
+    /// `minutes` as a lifetime, or `None` outside [`MIN`](Self::MIN)..=[`MAX`](Self::MAX).
+    #[must_use]
+    pub const fn minutes(minutes: u8) -> Option<Self> {
+        if minutes >= Self::MIN && minutes <= Self::MAX {
+            Some(Self(minutes))
+        } else {
+            None
+        }
+    }
+
+    /// The lifetime in minutes.
+    #[must_use]
+    pub const fn as_minutes(self) -> u8 {
+        self.0
+    }
+}
+
+impl Default for LinkLifetime {
+    fn default() -> Self {
+        Self::RECOMMENDED
+    }
+}
+
+impl TryFrom<u8> for LinkLifetime {
+    type Error = String;
+
+    fn try_from(minutes: u8) -> Result<Self, Self::Error> {
+        Self::minutes(minutes).ok_or_else(|| {
+            format!(
+                "a magic link works between {} and {} minutes, not {minutes}",
+                Self::MIN,
+                Self::MAX
+            )
+        })
+    }
+}
+
+impl From<LinkLifetime> for u8 {
+    fn from(lifetime: LinkLifetime) -> Self {
+        lifetime.0
+    }
+}
+
+/// How people sign in to this installation, as its super admin chose; stored application-wide under
+/// `authentication_methods`.
+///
+/// Read it with [`Methods::current`]. A setting that can't be read is taken in its safe direction, never in the one
+/// that opens something: see [`current`](Self::current).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a setting of its own, switched on its own page, not states of one thing"
+)]
+pub struct Methods {
+    /// Whether anyone may create an account. Only together with `email_verification`.
+    pub registration: bool,
+    /// Whether a new account confirms its address before it signs in.
+    pub email_verification: bool,
+    /// Whether a forgotten password can be reset by mail.
+    pub password_reset: bool,
+    /// Whether accounts use a second factor.
+    pub two_factor: TwoFactor,
+    /// Whether the accounts that manage others need a second factor, even while it is optional for everyone else.
+    /// Which accounts those are, the application tells.
+    pub managers_need_second_factor: bool,
+    /// Who may sign in with a link sent by mail.
+    pub magic_link: MagicLink,
+    /// How long such a link works.
+    pub magic_link_minutes: LinkLifetime,
+    /// Whether accounts may sign in with passkeys.
+    pub passkeys: bool,
+    /// Whether an account's owner gets a mail when it signs in on a device it wasn't signed in on before.
+    pub new_device_mail: bool,
+}
+
+/// A change to the [`Methods`] that opens something; [`Methods::loosens`] names them. Each one needs the person who
+/// saves it to confirm who they are, and goes into the security log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Loosening {
+    /// A second factor is no longer required of everyone.
+    SecondFactorNoLongerRequired,
+    /// The accounts that manage others no longer need a second factor.
+    ManagersNoLongerNeedSecondFactor,
+    /// Magic links now sign in accounts without a second factor, too.
+    MagicLinkForEveryone,
+    /// Magic links now work longer than the recommended 10 minutes.
+    MagicLinkLongerThanRecommended,
+}
+
+impl Default for Methods {
+    fn default() -> Self {
+        Self {
+            registration: false,
+            email_verification: true,
+            password_reset: true,
+            two_factor: TwoFactor::Optional,
+            managers_need_second_factor: true,
+            magic_link: MagicLink::Off,
+            magic_link_minutes: LinkLifetime::RECOMMENDED,
+            passkeys: false,
+            new_device_mail: true,
+        }
+    }
+}
+
+impl Methods {
+    /// The settings as stored; read from the store once per request however often asked.
+    ///
+    /// Never stored, they are the [defaults](Default): registration and magic links off, a second factor optional for
+    /// everyone and required of those who manage others, a new device mailed about. A setting a later version added
+    /// and this installation never stored is its default, too.
+    ///
+    /// A setting that is stored but can't be read, such as one written by hand or by a newer version, is taken in its
+    /// safe direction, with a warning in the log: registration, magic links and passkeys off, a second factor required
+    /// of everyone and of those who manage others, a magic link 10 minutes, verification and the new-device mail on.
+    /// Settings that can't be read at all, or that were stored once and are gone, are all taken that way. Registration
+    /// without email verification is taken as registration off. Nothing is written back until the settings are saved.
+    ///
+    /// # Errors
+    ///
+    /// When the feature store can't be read.
+    pub async fn current() -> laravel::Result<Self> {
+        let stored = feature::value(methods).await?;
+        if !feature::active(methods_stored).await? {
+            // Noted only once the settings are stored, by this or an earlier read: a request reading them for the first
+            // time at the same moment would otherwise take the note for settings that are gone...
+            feature::activate(methods_stored).await?;
+        }
+
+        Ok(Self::read(stored))
+    }
+
+    /// The changes from `before` to these settings that open something, in the order of [`Loosening`].
+    #[must_use]
+    pub fn loosens(&self, before: &Self) -> Vec<Loosening> {
+        #[expect(
+            clippy::unneeded_field_pattern,
+            reason = "naming every setting is the point: a new one must say whether changing it opens something"
+        )]
+        let Self {
+            registration: _,
+            email_verification: _,
+            password_reset: _,
+            two_factor,
+            managers_need_second_factor,
+            magic_link,
+            magic_link_minutes,
+            passkeys: _,
+            new_device_mail: _,
+        } = *self;
+
+        let mut opened = Vec::new();
+        if before.two_factor == TwoFactor::Required && two_factor != TwoFactor::Required {
+            opened.push(Loosening::SecondFactorNoLongerRequired);
+        }
+        if before.managers_need_second_factor && !managers_need_second_factor {
+            opened.push(Loosening::ManagersNoLongerNeedSecondFactor);
+        }
+        if before.magic_link != MagicLink::Everyone && magic_link == MagicLink::Everyone {
+            opened.push(Loosening::MagicLinkForEveryone);
+        }
+        if magic_link_minutes > LinkLifetime::RECOMMENDED && magic_link_minutes > before.magic_link_minutes {
+            opened.push(Loosening::MagicLinkLongerThanRecommended);
+        }
+
+        opened
+    }
+
+    /// The settings in their safe direction, for settings that can't be read.
+    fn closed() -> Self {
+        Self {
+            registration: false,
+            email_verification: true,
+            password_reset: true,
+            two_factor: TwoFactor::Required,
+            managers_need_second_factor: true,
+            magic_link: MagicLink::Off,
+            magic_link_minutes: LinkLifetime::RECOMMENDED,
+            passkeys: false,
+            new_device_mail: true,
+        }
+    }
+
+    fn read(stored: Option<Value>) -> Self {
+        let Some(Value::Object(stored)) = stored else {
+            if stored.as_ref().and_then(Value::as_str) == Some(UNREADABLE) {
+                tracing::warn!(
+                    "The sign-in settings were stored once, but can't be read now, so they are taken in their safe direction until they are saved."
+                );
+            } else {
+                tracing::warn!(
+                    ?stored,
+                    "The sign-in settings can't be read, so they are taken in their safe direction until they are saved."
+                );
+            }
+            return Self::closed();
+        };
+
+        let defaults = Self::default();
+        let closed = Self::closed();
+        let entries = Entries(&stored);
+        let read = Self {
+            registration: entries.get("registration", defaults.registration, closed.registration),
+            email_verification: entries.get(
+                "email_verification",
+                defaults.email_verification,
+                closed.email_verification,
+            ),
+            password_reset: entries.get("password_reset", defaults.password_reset, closed.password_reset),
+            two_factor: entries.get("two_factor", defaults.two_factor, closed.two_factor),
+            managers_need_second_factor: entries.get(
+                "managers_need_second_factor",
+                defaults.managers_need_second_factor,
+                closed.managers_need_second_factor,
+            ),
+            magic_link: entries.get("magic_link", defaults.magic_link, closed.magic_link),
+            magic_link_minutes: entries.get(
+                "magic_link_minutes",
+                defaults.magic_link_minutes,
+                closed.magic_link_minutes,
+            ),
+            passkeys: entries.get("passkeys", defaults.passkeys, closed.passkeys),
+            new_device_mail: entries.get("new_device_mail", defaults.new_device_mail, closed.new_device_mail),
+        };
+
+        if read.registration && !read.email_verification {
+            tracing::warn!("Registration is stored as open without email verification, so it is taken as closed.");
+            return Self {
+                registration: false,
+                ..read
+            };
+        }
+
+        read
+    }
+}
+
+/// The stored settings, read one by one.
+struct Entries<'a>(&'a Map<String, Value>);
+
+impl Entries<'_> {
+    /// The setting stored as `name`: `missing` when it isn't stored, `unreadable` when it can't be read.
+    fn get<T: DeserializeOwned>(&self, name: &str, missing: T, unreadable: T) -> T {
+        let Some(stored) = self.0.get(name) else {
+            return missing;
+        };
+
+        T::deserialize(stored).unwrap_or_else(|error| {
+            tracing::warn!(%name, %stored, %error, "A sign-in setting can't be read, so it is taken in its safe direction until it is saved.");
+            unreadable
+        })
+    }
+}
+
+/// What takes the place of settings that were stored once but can't be read now, closing them until they are saved.
+const UNREADABLE: &str = "unreadable";
+
+// Kept as plain JSON, so that any JSON reaches `Methods::read`, which reads it setting by setting. The store asks this
+// for settings it doesn't have and for settings it can't read as JSON, and stores what it returns in their place: only
+// where none were ever stored does it give the defaults. Otherwise it answers with a value that closes everything, so
+// no reader fails, not even one that reads every feature at once...
+#[flag(name = "authentication_methods")]
+async fn methods() -> laravel::Result<Option<Value>> {
+    if feature::active(methods_stored).await? {
+        return Ok(Some(Value::from(UNREADABLE)));
+    }
+
+    Ok(Some(Value::Object(Map::new())))
+}
+
+/// Whether settings were stored once, so that settings the store can't read are told apart from none at all.
+#[flag(name = "authentication_methods_stored")]
+fn methods_stored() -> bool {
+    false
+}
