@@ -89,25 +89,44 @@ pub(crate) async fn refusal(
 
 /// Whether attackers know the password `user` just signed in with: it is among the most common ones, or appeared in a
 /// data breach. A breach service that doesn't answer counts as no, and is logged.
-pub(crate) async fn known_to_attackers(password: &Password, user: i64, origin: &Origin) -> laravel::Result<bool> {
-    let password = normalized(password);
-    if is_common(&password.as_str().to_lowercase()) {
+pub(crate) async fn known_to_attackers(
+    password: &Password,
+    breach: Option<Breached>,
+    user: i64,
+    origin: &Origin,
+) -> laravel::Result<bool> {
+    if is_common(&normalized(password).as_str().to_lowercase()) {
         return Ok(true);
     }
 
-    breached(&password, Some(user), origin).await
+    judge(breach, Some(user), origin).await
+}
+
+/// What Have I Been Pwned says about `password`, or `None` when the application doesn't ask it.
+///
+/// Signing in asks it for every password it compares, right or wrong, while bcrypt hashes, so the time of the answer
+/// tells nothing about which was asked; only a right one's answer counts.
+pub(crate) async fn ask_breaches(password: &Password) -> laravel::Result<Option<Breached>> {
+    if !laravel::resolve::<BreachCheck>().await?.0 {
+        return Ok(None);
+    }
+
+    Ok(Some(breaches::check(normalized(password).as_str()).await))
 }
 
 /// Whether Have I Been Pwned knows `password` from a data breach, if the application asks it.
 async fn breached(password: &Password, user: Option<i64>, origin: &Origin) -> laravel::Result<bool> {
-    if !laravel::resolve::<BreachCheck>().await?.0 {
-        return Ok(false);
-    }
+    let breach = ask_breaches(password).await?;
 
-    match breaches::check(password.as_str()).await {
-        Breached::Yes => Ok(true),
-        Breached::No => Ok(false),
-        Breached::Unknown => {
+    judge(breach, user, origin).await
+}
+
+/// Whether the service's answer counts `password` as breached; an outage lets it through and is logged.
+async fn judge(breach: Option<Breached>, user: Option<i64>, origin: &Origin) -> laravel::Result<bool> {
+    match breach {
+        None | Some(Breached::No) => Ok(false),
+        Some(Breached::Yes) => Ok(true),
+        Some(Breached::Unknown) => {
             tracing::warn!(user, "Have I Been Pwned didn't answer; the password was let through.");
             if let Some(user) = user {
                 security_log::record(user, Kind::BreachCheckFailed, origin).await?;

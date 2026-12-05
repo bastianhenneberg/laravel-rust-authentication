@@ -14,6 +14,7 @@ use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::sessions::FAILED;
 use laravel_rust_authentication::{ConfirmSignUp, KnownPasswordLink, Methods, ResetPasswordLink};
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 
 /// „Grüße aus dem Süden, Ada“ with each umlaut as one character, as most keyboards type it.
 const COMPOSED: &str = "Gr\u{fc}\u{df}e aus dem S\u{fc}den, Ada";
@@ -606,6 +607,38 @@ async fn disguised_common_and_context_passwords_are_refused(app: Application) ->
 
     // A sentence with spaces keeps them as characters...
     change_to(&app, "my cat is happy").await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = checking_breaches)]
+async fn every_compared_password_asks_the_breach_service_once(app: Application) -> laravel::Result<()> {
+    const SLOW: Duration = Duration::from_millis(300);
+    User::named("Ada").await?;
+    // The service answers slowly, and lists Ada's right password...
+    let http = client::fake().with("api.pwnedpasswords.com/range/*", |_: &client::Request| {
+        std::thread::sleep(SLOW);
+        listing(PASSWORD, 52)
+    });
+
+    let mut answers = Vec::new();
+    for (address, password, asked) in [
+        ("ada@example.com", "a wrong but long password", 1),
+        ("nobody@example.com", PASSWORD, 2),
+        ("ada@example.com", PASSWORD, 3),
+    ] {
+        let started = Instant::now();
+        let answer = app
+            .post("/login")
+            .with_ip([198, 51, 100, asked])
+            .json(json!({ "email": address, "password": password }))
+            .await;
+        assert!(started.elapsed() >= SLOW, "{address} waited for the service");
+        http.assert_sent_count(usize::from(asked));
+        answers.push((answer.status(), answer.json()));
+    }
+
+    assert!(answers.windows(2).all(|pair| pair[0] == pair[1]), "{answers:?}");
 
     Ok(())
 }

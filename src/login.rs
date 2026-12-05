@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use laravel::mail;
 use laravel::rate_limit::{self, Limit};
+use laravel::task;
 
 use crate::assurance::Assurance;
 use crate::device::{self, KnownDevice};
@@ -125,18 +126,25 @@ pub async fn attempt<U: AuthenticationUser>(
         });
     }
 
+    // Have I Been Pwned is asked for every password compared, while it hashes, and its answer counts only for a right
+    // one: a right password attackers know takes as long as a wrong one...
+    let breach = password_rules::ask_breaches(password);
     let Some(user) = user else {
         // Hashed for an unknown address too, so the answer takes as long...
-        hash::make(password).await?;
+        let (hashed, _) = task::join!(hash::make(password), breach);
+        hashed?;
         return Ok(Attempted::Failed);
     };
-    let matches = if let Some(stored) = user.auth_password() {
-        password_rules::matches(password, stored).await
-    } else {
-        // An account without a password takes as long as one with...
-        hash::make(password).await?;
-        false
+    let compared = async {
+        if let Some(stored) = user.auth_password() {
+            Ok(password_rules::matches(password, stored).await)
+        } else {
+            // An account without a password takes as long as one with...
+            hash::make(password).await.map(|_| false)
+        }
     };
+    let (matches, breach) = task::join!(compared, breach);
+    let (matches, breach) = (matches?, breach?);
 
     // A known device passes the lock on new devices; the owner's own browser is never locked out...
     let new_device = device.is_none();
@@ -162,7 +170,7 @@ pub async fn attempt<U: AuthenticationUser>(
     }
     // Asked before anything counts as a success: a known password costs a try like a wrong one, so nothing tells it
     // apart...
-    let known = password_rules::known_to_attackers(password, user.auth_id(), &origin).await?;
+    let known = password_rules::known_to_attackers(password, breach, user.auth_id(), &origin).await?;
     if known {
         security_log::record(user.auth_id(), Kind::KnownPassword, &origin).await?;
         if Methods::current().await?.password_reset() {
