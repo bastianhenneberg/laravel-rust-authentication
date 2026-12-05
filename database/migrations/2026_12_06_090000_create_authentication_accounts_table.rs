@@ -9,6 +9,10 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             // out until a new password is set from the account's mail...
             table.integer("password_failures").default(0);
             table.timestamp("password_locked_at").nullable();
+            // The key in the device cookies of the account, new with each new password; and the digest of the password
+            // hash it was made for, which tells a new password from the same one hashed anew...
+            table.string("device_key").length(64).nullable();
+            table.string("password_digest").length(64).nullable();
             table.timestamps();
         })
         .await

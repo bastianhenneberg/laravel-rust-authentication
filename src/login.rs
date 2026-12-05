@@ -89,7 +89,7 @@ pub async fn attempt<U: AuthenticationUser>(
     password: &Password,
 ) -> laravel::Result<Attempted<U>> {
     let user = U::find_by_email(email).await?;
-    let device = device::known(request, user.as_ref());
+    let device = device::known(request, user.as_ref()).await?;
     let attempt = Attempt::new(request, email, device.as_ref());
 
     if let Some(throttled) = attempt.count().await? {
@@ -165,7 +165,11 @@ async fn rehashed<U: AuthenticationUser>(
         return Ok(user);
     }
 
-    Ok(auth.validate(email.as_str(), password).await?.unwrap_or(user))
+    let before = device::digest(&user);
+    let rehashed = auth.validate(email.as_str(), password).await?.unwrap_or(user);
+    device::rehashed(&rehashed, &before).await?;
+
+    Ok(rehashed)
 }
 
 impl<U: AuthenticationUser> Verified<U> {
@@ -199,7 +203,7 @@ impl<U: AuthenticationUser> Verified<U> {
         }
 
         Ok(SignedIn {
-            device: device::remember(&self.user),
+            device: device::remember(&self.user).await?,
             user: self.user,
         })
     }

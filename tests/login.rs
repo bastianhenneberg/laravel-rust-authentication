@@ -4,9 +4,11 @@
 mod common;
 
 use common::{PASSWORD, User};
+use laravel::event;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use laravel_rust_authentication::events::SignedIn;
 use laravel_rust_authentication::sessions::{FAILED, THROTTLED};
 use serde_json::json;
 
@@ -486,6 +488,99 @@ async fn two_idle_hours_end_a_session(app: Application) -> laravel::Result<()> {
         .with_cookies_from(&busy)
         .await
         .assert_redirect_to("/login");
+
+    Ok(())
+}
+
+/// A hash of [`PASSWORD`] with 4 rounds, as an installation stored it before hashing got stronger.
+const WEAKER_HASH: &str = "$2y$04$4uDjo5U7hIFbY7OyL9jgnOdMcqzkK0wo5Ld2GPdm1b4o34l0ON5Ti";
+
+fn stronger_hashing() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database"), ("BCRYPT_ROUNDS", "5")])
+        .create()
+}
+
+/// Makes the browser `device` names known for `user` with the password hash they have now, as a sign-in before did.
+async fn known_since_before(user: &User, device: &str) -> laravel::Result<String> {
+    laravel::db::query!(
+        "INSERT INTO authentication_accounts (user_id, device_key, password_digest, created_at, updated_at)
+            SELECT id, 'the-key', encode(sha256(convert_to(password, 'UTF8')), 'hex'), now(), now()
+            FROM users WHERE id = {user.id}"
+    )
+    .insert()
+    .await?;
+
+    Ok(format!("{device}:{}:the-key", user.id))
+}
+
+#[laravel::test(app = stronger_hashing)]
+async fn a_stronger_hash_keeps_every_device_known(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada {
+        password: laravel::hash::PasswordHash::from(WEAKER_HASH.to_owned())
+    })
+    .await?;
+    let device = known_since_before(&ada, "browser").await?;
+    let events = event::fake();
+
+    log_in_on(&app, &device, 1, PASSWORD).await.assert_no_content();
+    let rehashed = User::find(ada.id)
+        .await?
+        .map(|user| user.password.as_str().to_owned())
+        .unwrap_or_default();
+    assert!(rehashed.starts_with("$2y$05$"), "hashed anew: {rehashed}");
+    log_in_on(&app, &device, 2, PASSWORD).await.assert_no_content();
+
+    events.assert_dispatched_times::<SignedIn>(2);
+    events.assert_not_dispatched_where::<SignedIn>(|event| event.new_device);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_password_set_around_the_package_makes_devices_new_and_lifts_the_lock(
+    app: Application,
+) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    let device = known_device(&app, "ada@example.com").await;
+    laravel::db::query!("UPDATE authentication_accounts SET password_failures = 100, password_locked_at = now() WHERE user_id = {ada.id}")
+        .update()
+        .await?;
+    update!(ada {
+        password: laravel::hash::make("a new long enough password").await?
+    })
+    .await?;
+    let events = event::fake();
+
+    app.post("/login")
+        .with_ip([203, 0, 113, 9])
+        .cookie(DEVICE, &device)
+        .json(json!({ "email": "ada@example.com", "password": "a new long enough password" }))
+        .await
+        .assert_no_content();
+
+    events.assert_dispatched_where::<SignedIn>(|event| event.new_device);
+    assert_eq!(failures(&ada).await?, Some(0));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_made_up_device_cookie_lifts_no_lock(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    laravel::db::query!(
+        "INSERT INTO authentication_accounts (user_id, password_failures, password_locked_at, created_at, updated_at)
+            VALUES ({ada.id}, 100, now(), now(), now())"
+    )
+    .insert()
+    .await?;
+
+    let made_up = format!("browser:{}:a-guessed-key", ada.id);
+    let response = log_in_on(&app, &made_up, 1, PASSWORD).await;
+
+    assert!(failed(&response), "{}", response.text());
+    response.assert_guest();
 
     Ok(())
 }

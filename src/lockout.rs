@@ -74,3 +74,13 @@ pub(crate) async fn succeeded(user_id: i64) -> laravel::Result<()> {
 
     Ok(())
 }
+
+/// Lifts the lock and starts the count anew: for a new password.
+pub(crate) async fn lift(user_id: i64) -> laravel::Result<()> {
+    db::table(TABLE)
+        .filter(col("user_id").eq(user_id))
+        .update(values! { password_failures: 0, password_locked_at: None::<laravel::time::Timestamp>, updated_at: laravel::now() })
+        .await?;
+
+    Ok(())
+}

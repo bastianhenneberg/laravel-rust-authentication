@@ -1,17 +1,24 @@
 //! A browser the account signed in from: it keeps a cookie that names it, for the account and its current password
 //! (OWASP, "Slow Down Online Guessing Attacks with Device Cookies"). Such a device counts its wrong passwords in
 //! budgets of its own and passes the lock on new devices, so a stranger can't lock the owner out.
+//!
+//! The cookie holds a key of the account that changes with each new password, not with the same password hashed
+//! anew: a stronger hash at sign-in keeps every device known.
 
 use std::fmt::Write;
 
 use laravel::cookie::Cookie;
+use laravel::db::{self, col, values};
 use laravel::prelude::*;
+use laravel::time::Timestamp;
 use sha2::{Digest, Sha256};
 
-use crate::AuthenticationUser;
+use crate::{AuthenticationUser, lockout};
 
 /// Encrypted and signed like every cookie of the `web` group, so nobody makes one up for an account of their choice.
 const COOKIE: &str = "authentication_device";
+
+const TABLE: &str = "authentication_accounts";
 
 /// A device the account signed in from before, under its random name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,24 +31,80 @@ impl KnownDevice {
 }
 
 /// The device this request comes from, if its cookie was made for `user` and the password they have now.
-pub(crate) fn known<U: AuthenticationUser>(request: &Request, user: Option<&U>) -> Option<KnownDevice> {
-    let user = user?;
-    let cookie = request.cookie(COOKIE)?;
+pub(crate) async fn known<U: AuthenticationUser>(
+    request: &Request,
+    user: Option<&U>,
+) -> laravel::Result<Option<KnownDevice>> {
+    let (Some(user), Some(cookie)) = (user, request.cookie(COOKIE)) else {
+        return Ok(None);
+    };
     let mut parts = cookie.splitn(3, ':');
-    let (device, id, password) = (parts.next()?, parts.next()?, parts.next()?);
+    let (Some(device), Some(id), Some(key)) = (parts.next(), parts.next(), parts.next()) else {
+        return Ok(None);
+    };
+    if id != user.auth_id().to_string() {
+        return Ok(None);
+    }
 
-    (id == user.auth_id().to_string() && password == fingerprint(user)).then(|| KnownDevice(device.to_owned()))
+    Ok((key == key_of(user).await?).then(|| KnownDevice(device.to_owned())))
 }
 
 /// The cookie that makes this browser a known device for `user`, once it signed in. Each one starts fresh budgets.
-pub(crate) fn remember<U: AuthenticationUser>(user: &U) -> Cookie {
+pub(crate) async fn remember<U: AuthenticationUser>(user: &U) -> laravel::Result<Cookie> {
     let device = laravel::str::random(40);
+    let key = key_of(user).await?;
 
-    Cookie::new(COOKIE, format!("{device}:{}:{}", user.auth_id(), fingerprint(user))).forever()
+    Ok(Cookie::new(COOKIE, format!("{device}:{}:{key}", user.auth_id())).forever())
 }
 
-/// A digest of the password's hash, which changes with the password: a new password makes every device new.
-fn fingerprint<U: AuthenticationUser>(user: &U) -> String {
+/// Keeps the devices of the account known after its password, unchanged, was hashed anew from `before`.
+pub(crate) async fn rehashed<U: AuthenticationUser>(user: &U, before: &str) -> laravel::Result<()> {
+    db::table(TABLE)
+        .filter(col("user_id").eq(user.auth_id()))
+        .filter(col("password_digest").eq(before))
+        .update(values! { password_digest: digest(user), updated_at: Timestamp::from(laravel::now()) })
+        .await?;
+
+    Ok(())
+}
+
+/// The account's current device key. A password set around the package, such as by an administrator, shows as another
+/// digest and counts as new: every device turns new and the lock lifts. An account without a key yet gets one, and a
+/// lock it has stays.
+async fn key_of<U: AuthenticationUser>(user: &U) -> laravel::Result<String> {
+    let stored = db::table(TABLE)
+        .filter(col("user_id").eq(user.auth_id()))
+        .select(["device_key", "password_digest"])
+        .first::<(Option<String>, Option<String>)>()
+        .await?;
+
+    match stored {
+        Some((Some(key), Some(stored))) if stored == digest(user) => Ok(key),
+        Some((Some(_), Some(_))) => {
+            lockout::lift(user.auth_id()).await?;
+            new_key(user).await
+        }
+        _ => new_key(user).await,
+    }
+}
+
+async fn new_key<U: AuthenticationUser>(user: &U) -> laravel::Result<String> {
+    let now = Timestamp::from(laravel::now());
+    let key = laravel::str::random(40);
+    let digest = digest(user);
+    db::table(TABLE)
+        .upsert(
+            values! { user_id: user.auth_id(), device_key: &key, password_digest: &digest, created_at: now, updated_at: now },
+            ["user_id"],
+            values! { device_key: &key, password_digest: &digest, updated_at: now },
+        )
+        .await?;
+
+    Ok(key)
+}
+
+/// A digest of the password's hash: it tells whether the password changed since the key was made.
+pub(crate) fn digest<U: AuthenticationUser>(user: &U) -> String {
     let hash = user.auth_password().map_or("", |hash| hash.as_str());
 
     Sha256::digest(hash.as_bytes())
