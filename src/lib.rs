@@ -1,5 +1,5 @@
 //! Sign-in for Laravel for Rust applications, as Laravel Fortify brings it to Laravel: login, registration, password
-//! reset, email verification and two-factor authentication, and passkeys and magic links besides.
+//! reset, email verification and two-factor authentication.
 //!
 //! The package signs users in only after every factor their account has: its types leave no way into a session
 //! that skips one. What signs someone in around it, such as `Auth::login` in application code, ends at the next
@@ -65,9 +65,7 @@ pub use mail::{
     PasswordChangedNotice, ResetPasswordLink, SecurityContact, StolenRememberCookie, TwoFactorNews, TwoFactorNotice,
 };
 pub use manage::ManageProof;
-pub use methods::{
-    LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Methods, OFF_WHILE_MANAGERS_NEED_IT, TwoFactor,
-};
+pub use methods::{LOOSENING_NEEDS_SUDO, Loosening, Methods, OFF_WHILE_MANAGERS_NEED_IT, TwoFactor};
 pub use revoke::revoke_everything;
 pub use sudo::Sudo;
 pub use switch::pages;

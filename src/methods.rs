@@ -9,7 +9,7 @@ use crate::events::SettingLoosened;
 use crate::security_log::{self, Kind, Origin};
 use crate::{AuthenticationUser, Sudo};
 
-/// Whether accounts use a second factor: an authenticator app's codes or a passkey.
+/// Whether accounts use a second factor: an authenticator app's codes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationTwoFactor"))]
 #[serde(rename_all = "snake_case")]
@@ -22,81 +22,6 @@ pub enum TwoFactor {
     Optional,
     /// Everyone must set one up before doing anything else.
     Required,
-}
-
-/// Who may sign in with a link sent by mail instead of their password.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
-#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationMagicLink"))]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum MagicLink {
-    /// Nobody.
-    #[default]
-    Off,
-    /// Accounts with a second factor, which is still asked for after the link: the link only takes the password's
-    /// place.
-    WithSecondFactor,
-    /// Every account. For an account without a second factor the mailbox alone then signs in, which NIST SP 800-63B
-    /// and OWASP ASVS don't count as authentication; it is as strong as resetting the password by mail.
-    Everyone,
-}
-
-/// How long a magic link works: between 5 and 15 minutes, 10 unless chosen otherwise.
-///
-/// OWASP ASVS 6.5.5 allows 10 minutes for a code sent out of band; more is a choice the settings record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(try_from = "u8", into = "u8")]
-pub struct LinkLifetime(u8);
-
-impl LinkLifetime {
-    /// The shortest lifetime, in minutes.
-    pub const MIN: u8 = 5;
-    /// The longest lifetime, in minutes.
-    pub const MAX: u8 = 15;
-    /// The lifetime OWASP ASVS allows, and the default.
-    pub const RECOMMENDED: Self = Self(10);
-
-    /// `minutes` as a lifetime, or `None` outside [`MIN`](Self::MIN)..=[`MAX`](Self::MAX).
-    #[must_use]
-    pub const fn minutes(minutes: u8) -> Option<Self> {
-        if minutes >= Self::MIN && minutes <= Self::MAX {
-            Some(Self(minutes))
-        } else {
-            None
-        }
-    }
-
-    /// The lifetime in minutes.
-    #[must_use]
-    pub const fn as_minutes(self) -> u8 {
-        self.0
-    }
-}
-
-impl Default for LinkLifetime {
-    fn default() -> Self {
-        Self::RECOMMENDED
-    }
-}
-
-impl TryFrom<u8> for LinkLifetime {
-    type Error = String;
-
-    fn try_from(minutes: u8) -> Result<Self, Self::Error> {
-        Self::minutes(minutes).ok_or_else(|| {
-            format!(
-                "a magic link works between {} and {} minutes, not {minutes}",
-                Self::MIN,
-                Self::MAX
-            )
-        })
-    }
-}
-
-impl From<LinkLifetime> for u8 {
-    fn from(lifetime: LinkLifetime) -> Self {
-        lifetime.0
-    }
 }
 
 /// How people sign in to this installation, as its super admin chose; stored application-wide under
@@ -124,13 +49,6 @@ pub struct Methods {
     /// Whether the accounts that manage others need a second factor, even while it is optional for everyone else.
     /// Which accounts those are, the application tells.
     managers_need_second_factor: bool,
-    /// Who may sign in with a link sent by mail.
-    magic_link: MagicLink,
-    /// How long such a link works, in minutes.
-    #[cfg_attr(feature = "ui", ts(as = "u8"))]
-    magic_link_minutes: LinkLifetime,
-    /// Whether accounts may sign in with passkeys.
-    passkeys: bool,
     /// Whether an account's owner gets a mail when it signs in on a device it wasn't signed in on before.
     new_device_mail: bool,
 }
@@ -147,10 +65,6 @@ pub enum Loosening {
     SecondFactorOff,
     /// The accounts that manage others no longer need a second factor.
     ManagersNoLongerNeedSecondFactor,
-    /// Magic links now sign in accounts without a second factor, too.
-    MagicLinkForEveryone,
-    /// Magic links now work longer than the recommended 10 minutes.
-    MagicLinkLongerThanRecommended,
     /// Anyone may now create an account.
     RegistrationOpened,
     /// A forgotten password can be reset by mail again: the mailbox alone then opens an account without a second
@@ -168,9 +82,6 @@ impl Default for Methods {
             password_reset: true,
             two_factor: TwoFactor::Optional,
             managers_need_second_factor: true,
-            magic_link: MagicLink::Off,
-            magic_link_minutes: LinkLifetime::RECOMMENDED,
-            passkeys: false,
             new_device_mail: true,
         }
     }
@@ -187,13 +98,13 @@ pub const OFF_WHILE_MANAGERS_NEED_IT: &str =
 impl Methods {
     /// The settings as stored; read from the store once per request however often asked.
     ///
-    /// Never stored, they are the [defaults](Default): registration and magic links off, a second factor optional for
+    /// Never stored, they are the [defaults](Default): registration off, a second factor optional for
     /// everyone and required of those who manage others, a new device mailed about. A setting a later version added
     /// and this installation never stored is its default, too.
     ///
     /// A setting that is stored but can't be read, such as one written by hand or by a newer version, is taken in its
-    /// safe direction, with a warning in the log: registration, magic links and passkeys off, a second factor required
-    /// of everyone and of those who manage others, a magic link 10 minutes, verification and the new-device mail on.
+    /// safe direction, with a warning in the log: registration off, a second factor required of everyone and of those
+    /// who manage others, verification and the new-device mail on.
     /// Settings that can't be read at all, or that were stored once and are gone, are all taken that way. Registration
     /// without email verification is taken as registration off. Nothing is written back until the settings are saved.
     ///
@@ -261,24 +172,6 @@ impl Methods {
         self.managers_need_second_factor
     }
 
-    /// Who may sign in with a link sent by mail.
-    #[must_use]
-    pub const fn magic_link(&self) -> MagicLink {
-        self.magic_link
-    }
-
-    /// How long such a link works.
-    #[must_use]
-    pub const fn magic_link_minutes(&self) -> LinkLifetime {
-        self.magic_link_minutes
-    }
-
-    /// Whether accounts may sign in with passkeys.
-    #[must_use]
-    pub const fn passkeys(&self) -> bool {
-        self.passkeys
-    }
-
     /// Whether an account's owner gets a mail when it signs in on a device it wasn't signed in on before.
     #[must_use]
     pub const fn new_device_mail(&self) -> bool {
@@ -325,30 +218,6 @@ impl Methods {
     pub const fn with_managers_need_second_factor(self, needed: bool) -> Self {
         Self {
             managers_need_second_factor: needed,
-            ..self
-        }
-    }
-
-    /// These settings with `magic_link`.
-    #[must_use]
-    pub const fn with_magic_link(self, magic_link: MagicLink) -> Self {
-        Self { magic_link, ..self }
-    }
-
-    /// These settings with magic links working `lifetime`.
-    #[must_use]
-    pub const fn with_magic_link_minutes(self, lifetime: LinkLifetime) -> Self {
-        Self {
-            magic_link_minutes: lifetime,
-            ..self
-        }
-    }
-
-    /// These settings with passkeys allowed or not.
-    #[must_use]
-    pub const fn with_passkeys(self, allowed: bool) -> Self {
-        Self {
-            passkeys: allowed,
             ..self
         }
     }
@@ -423,9 +292,6 @@ impl Methods {
             password_reset,
             two_factor,
             managers_need_second_factor,
-            magic_link,
-            magic_link_minutes,
-            passkeys: _,
             new_device_mail,
         } = *self;
 
@@ -438,12 +304,6 @@ impl Methods {
         }
         if before.managers_need_second_factor && !managers_need_second_factor {
             opened.push(Loosening::ManagersNoLongerNeedSecondFactor);
-        }
-        if before.magic_link != MagicLink::Everyone && magic_link == MagicLink::Everyone {
-            opened.push(Loosening::MagicLinkForEveryone);
-        }
-        if magic_link_minutes > LinkLifetime::RECOMMENDED && magic_link_minutes > before.magic_link_minutes {
-            opened.push(Loosening::MagicLinkLongerThanRecommended);
         }
         if !before.registration && registration {
             opened.push(Loosening::RegistrationOpened);
@@ -466,15 +326,12 @@ impl Methods {
             password_reset: true,
             two_factor: TwoFactor::Required,
             managers_need_second_factor: true,
-            magic_link: MagicLink::Off,
-            magic_link_minutes: LinkLifetime::RECOMMENDED,
-            passkeys: false,
             new_device_mail: true,
         }
     }
 
     /// Whether these settings require a second factor of those who manage others, yet let nobody set one up.
-    const fn holds_back_managers(&self) -> bool {
+    const fn holds_back_managers(self) -> bool {
         self.managers_need_second_factor && matches!(self.two_factor, TwoFactor::Off)
     }
 
@@ -510,13 +367,6 @@ impl Methods {
                 defaults.managers_need_second_factor,
                 closed.managers_need_second_factor,
             ),
-            magic_link: entries.get("magic_link", defaults.magic_link, closed.magic_link),
-            magic_link_minutes: entries.get(
-                "magic_link_minutes",
-                defaults.magic_link_minutes,
-                closed.magic_link_minutes,
-            ),
-            passkeys: entries.get("passkeys", defaults.passkeys, closed.passkeys),
             new_device_mail: entries.get("new_device_mail", defaults.new_device_mail, closed.new_device_mail),
         };
 

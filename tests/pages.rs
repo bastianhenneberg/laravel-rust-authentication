@@ -501,9 +501,6 @@ async fn opening_a_setting_on_the_page_asks_for_sudo_first(app: Application) -> 
         "password_reset": true,
         "two_factor": "optional",
         "managers_need_second_factor": false,
-        "magic_link": "off",
-        "magic_link_minutes": 10,
-        "passkeys": false,
         "new_device_mail": true,
     });
 
@@ -542,7 +539,6 @@ async fn opening_a_setting_on_the_page_asks_for_sudo_first(app: Application) -> 
 
     let mut stricter = opened.clone();
     stricter["managers_need_second_factor"] = json!(true);
-    stricter["magic_link_minutes"] = json!(5);
     app.put("/super-admin/authentication")
         .with_cookies_from(&session)
         .json(stricter)
@@ -552,7 +548,7 @@ async fn opening_a_setting_on_the_page_asks_for_sudo_first(app: Application) -> 
         .with_cookies_from(&session)
         .header("accept", "application/json")
         .await
-        .assert_json_path("magic_link_minutes", 5);
+        .assert_json_path("managers_need_second_factor", true);
 
     let sudo = with_sudo(&app, &session).await;
     app.put("/super-admin/authentication")

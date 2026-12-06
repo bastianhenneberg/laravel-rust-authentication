@@ -1,8 +1,8 @@
 # Laravel Rust Authentication
 
 Sign-in for [Laravel for Rust](https://github.com/laravel/rust-framework) applications, as Laravel Fortify brings it to
-Laravel: login, registration, password reset, email verification and two-factor authentication, with passkeys and
-magic links besides. [Deutsch](README.de.md)
+Laravel: login, registration, password reset, email verification and two-factor authentication. Signing in with a
+link by mail and with passkeys are not in this release. [Deutsch](README.de.md)
 
 > **Not released yet.** The crate is being built in the open, step by step; nothing here is on crates.io, and its API
 > may still change. This README describes what is there so far.
@@ -52,11 +52,10 @@ magic links besides. [Deutsch](README.de.md)
   ends such a session at its next request. A test request signed in with `acting_as` passes.
 - **Settings that fail closed.** `Methods` holds what the installation's super admin chose: registration, email
   verification, password reset, a second factor (off, optional, required; required of those who manage others by
-  default), magic links (off, only for accounts with a second factor, everyone) and how long they work (5–15 minutes,
-  10 by default), passkeys, and a mail on sign-in from a new device. A setting that can't be read is taken in its safe
-  direction. `Methods::loosens` names each change that opens something: a second factor no longer required of
-  everyone or of the managers, the second factor switched off, magic links for everyone or longer than 10 minutes, registration opened, resetting by mail switched back on, and the mail
-  on a new device switched off, the owner's warning before an attack. `Methods::save` stores them after the
+  default) and a mail on sign-in from a new device. A setting that can't be read is taken in its safe direction.
+  `Methods::loosens` names each change that opens something: a second factor no longer required of everyone or of the
+  managers, the second factor switched off, registration opened, resetting by mail switched back on, and the mail on a
+  new device switched off, the owner's warning before an attack. `Methods::save` stores them after the
   saver's sudo and logs each change that opens something (`SettingLoosened`); `Methods::save_without_sudo`, for an API
   token, stores only what opens nothing and refuses the rest with `403` (OWASP ASVS 6.1.3). The second factor can't
   be off while the managers need one: that would leave them nowhere to set it up, so `store` refuses it with `422`, and
@@ -402,8 +401,6 @@ multi-factor authentication) only with `TwoFactor::Required`, or for those who m
 | NIST SP 800-63B AAL2: at most 24 hours in all (should) | A remembered browser for 30 days | Each browser can be ended on its own, a stolen cookie ends them all, and sudo guards everything critical |
 | ASVS 6.2.9 (level 2): passwords of 64 characters or more | At most 72 bytes | The framework hashes with bcrypt; longer passwords are refused with a message, never cut off |
 | ASVS 6.2.8 (level 1): the password checked as typed | Unicode NFKC, after a try as typed | NIST recommends normalising; without it, passwords that look the same fail on another keyboard |
-| NIST SP 800-63B §3.1.3.1, ASVS 6.3.6 (level 3): mail is no factor | Only while the super admin lets magic links sign in everyone (default: only accounts with a second factor) | As strong as a reset link; choosing it needs sudo and is logged |
-| ASVS 6.5.5: out-of-band codes at most 10 minutes | Only while more than 10 minutes are chosen for magic links (default 10, at most 15) | Mail can be slow; choosing it needs sudo and is logged |
 | ASVS 7.1.2: a limit of sessions | No limit; every session is listed and can be ended | A choice of the installation instead of a limit |
 | ASVS 6.3.3 (level 2): multi-factor authentication | Required of everyone only with `TwoFactor::Required`; required of managers by default | Each installation chooses, with the safe default |
 

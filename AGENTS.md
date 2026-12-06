@@ -1,8 +1,7 @@
 # laravel-rust-authentication
 
 An open-source Laravel for Rust package: sign-in for an application, as Laravel Fortify brings it to Laravel. It covers
-login, registration, password reset, email verification and two-factor authentication, with passkeys and magic links
-besides. The crate is meant to be read and reused by others, so it is held to library standards, not application
+login, registration, password reset, email verification and two-factor authentication. The crate is meant to be read and reused by others, so it is held to library standards, not application
 standards. It follows the `laravel-rust-packages` pattern of all our packages: a headless core, the optional `ui`
 feature with the pages, one switch, and the same layout, CI and README as the others.
 

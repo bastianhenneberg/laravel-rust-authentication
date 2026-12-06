@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 
 use crate::sudo::{self, Sudo};
-use crate::{AuthenticationUser, LinkLifetime, MagicLink, Methods, TwoFactor, toast};
+use crate::{AuthenticationUser, Methods, TwoFactor, toast};
 
 /// The settings as a form sends them: every one of them, each as [`Methods`] names it.
 #[derive(Debug)]
@@ -21,10 +21,6 @@ pub struct Settings {
     password_reset: bool,
     two_factor: TwoFactor,
     managers_need_second_factor: bool,
-    magic_link: MagicLink,
-    #[validate(between(5, 15))]
-    magic_link_minutes: u8,
-    passkeys: bool,
     new_device_mail: bool,
 }
 
@@ -36,12 +32,6 @@ impl Settings {
             .with_password_reset(self.password_reset)
             .with_two_factor(self.two_factor)
             .with_managers_need_second_factor(self.managers_need_second_factor)
-            .with_magic_link(self.magic_link)
-            // `between(5, 15)` lets only a lifetime through...
-            .with_magic_link_minutes(
-                LinkLifetime::minutes(self.magic_link_minutes).unwrap_or(LinkLifetime::RECOMMENDED),
-            )
-            .with_passkeys(self.passkeys)
             .with_new_device_mail(self.new_device_mail)
     }
 }

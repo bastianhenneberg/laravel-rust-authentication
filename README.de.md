@@ -1,8 +1,8 @@
 # Laravel Rust Authentication
 
 Anmeldung für Anwendungen mit [Laravel for Rust](https://github.com/laravel/rust-framework), wie Laravel Fortify sie für
-Laravel bringt: Anmelden, Registrieren, Passwort zurücksetzen, E-Mail bestätigen und Zwei-Faktor, dazu Passkeys und
-Anmelde-Links per Mail. [English](README.md)
+Laravel bringt: Anmelden, Registrieren, Passwort zurücksetzen, E-Mail bestätigen und Zwei-Faktor. Anmelden mit einem
+Link per Mail und mit Passkeys sind in dieser Version nicht enthalten. [English](README.md)
 
 > **Noch nicht veröffentlicht.** Das Crate entsteht öffentlich, Schritt für Schritt; nichts davon ist auf crates.io,
 > und die API kann sich noch ändern. Diese Seite beschreibt, was es bisher gibt.
@@ -48,9 +48,8 @@ Anmelde-Links per Mail. [English](README.md)
   `acting_as` kommt durch.
 - **Einstellungen, die sicher ausfallen.** `Methods` hält, was der Super-Admin der Installation gewählt hat:
   Registrierung, E-Mail-Bestätigung, Passwort zurücksetzen, zweiter Faktor (aus, freiwillig, Pflicht; für Verwalter
-  anderer Konten standardmäßig Pflicht), Anmelde-Links (aus, nur für Konten mit zweitem Faktor, alle) und wie lange
-  sie gelten (5–15 Minuten, standardmäßig 10), Passkeys und eine Mail bei Anmeldung von einem neuen Gerät. Eine
-  Einstellung, die sich nicht lesen lässt, gilt in ihrer sicheren Richtung. `Methods::loosens` nennt jede Änderung,
+  anderer Konten standardmäßig Pflicht) und eine Mail bei Anmeldung von einem neuen Gerät. Eine Einstellung, die sich
+  nicht lesen lässt, gilt in ihrer sicheren Richtung. `Methods::loosens` nennt jede Änderung,
   die etwas öffnet. `Methods::save` speichert sie nach dem Sudo dessen, der speichert, und protokolliert jede Änderung,
   die etwas öffnet (`SettingLoosened`); `Methods::save_without_sudo`, für ein API-Token, speichert nur, was nichts
   öffnet, und lehnt den Rest mit `403` ab (OWASP ASVS 6.1.3).
