@@ -9,7 +9,7 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::{event, mail};
 use laravel_rust_authentication::events::PasswordChanged;
-use laravel_rust_authentication::passwords::INVALID_LINK;
+use laravel_rust_authentication::passwords::{INVALID_FIRST_PASSWORD_LINK, INVALID_LINK};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::{PasswordChangedNotice, ResetPasswordLink};
 use laravel_rust_localization::LocalizationExt;
@@ -873,6 +873,38 @@ async fn the_first_password_link_command_speaks_german_where_the_installation_do
         .await
         .assert_exit_code(1)
         .assert_error_output_contains("Das ist keine E-Mail-Adresse.");
+
+    Ok(())
+}
+
+async fn reset_first(app: &Application, token: &str, email: &str) -> TestResponse {
+    app.put("/reset-password")
+        .json(json!({
+            "token": token, "email": email, "password": NEW_PASSWORD, "password_confirmation": NEW_PASSWORD, "first": true,
+        }))
+        .await
+}
+
+#[laravel::test(app = common::create)]
+async fn a_spent_first_password_link_asks_for_a_new_link_also_while_resetting_is_switched_off(
+    app: Application,
+) -> laravel::Result<()> {
+    User::named("Newcomer").await?;
+    let (token, email) = console_link(&app, "newcomer@example.com").await;
+    reset_first(&app, &token, &email).await.assert_no_content();
+
+    reset_first(&app, &token, &email)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_FIRST_PASSWORD_LINK)]);
+    reset(&app, &token, &email, NEW_PASSWORD)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+
+    switch_resetting_off(&app).await?;
+    reset_first(&app, &token, &email)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_FIRST_PASSWORD_LINK)]);
+    reset(&app, &token, &email, NEW_PASSWORD).await.assert_not_found();
 
     Ok(())
 }

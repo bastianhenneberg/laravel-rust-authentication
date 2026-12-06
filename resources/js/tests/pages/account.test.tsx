@@ -197,4 +197,29 @@ describe.each(['de', 'en'])('the own security log (%s)', (locale) => {
         expect(row.textContent).toContain('Firefox on Linux');
         expect(screen.getByRole('link', { name: 'next' }).getAttribute('href')).toBe('/profile/security-log?page=2');
     });
+
+    it('shows a dash for an entry no browser made, such as at the console', () => {
+        onPage(locale, '/profile/security-log');
+        render(
+            <SecurityLog
+                entries={[
+                    {
+                        id: 2,
+                        user_id: 1,
+                        by_someone_else: false,
+                        kind: 'first_password_link_made',
+                        browser: null,
+                        ip: null,
+                        created_at: '2026-12-06T10:00:00Z',
+                    },
+                ]}
+                pages={{ current: 1, last: 1, total: 1, previous: null, next: null }}
+            />,
+            { wrapper: Ui },
+        );
+
+        const row = screen.getAllByRole('row')[1];
+        expect(row.textContent).toContain('—');
+        expect(row.textContent).not.toContain('?');
+    });
 });

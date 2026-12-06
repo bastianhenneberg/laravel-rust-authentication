@@ -71,14 +71,14 @@ pub enum Kind {
     SettingLoosened,
     /// Whoever looks after accounts mailed it a link to choose its first password.
     FirstPasswordLinkSent,
-    /// A link to choose its first password was made at the console.
-    FirstPasswordLinkMade,
     /// Its address changed, by its owner or by whoever looks after accounts.
     AddressChanged,
     /// It was mailed a link to sign in with.
     MagicLinkSent,
     /// A link from its mail was used to sign in, in place of the password.
     MagicLinkUsed,
+    /// A link to choose its first password was made at the console.
+    FirstPasswordLinkMade,
 }
 
 /// The log as stored: only the package writes it. Tests read it with the `testing` feature.
@@ -459,7 +459,8 @@ mod page {
         /// Whether someone else did it, such as an administrator.
         by_someone_else: bool,
         kind: Kind,
-        browser: String,
+        /// Empty where no browser sent a user agent, such as at the console.
+        browser: Option<String>,
         ip: Option<String>,
         created_at: String,
     }
@@ -494,7 +495,7 @@ mod page {
                 email: emails.get(&event.user_id).cloned(),
                 by_someone_else: event.by_someone_else,
                 kind: event.kind,
-                browser: describe(event.user_agent.as_deref()),
+                browser: event.user_agent.as_deref().map(|agent| describe(Some(agent))),
                 ip: event.ip,
                 created_at: event.created_at.to_string(),
             })

@@ -30,6 +30,10 @@ const LINK_LASTS_AT_LEAST_MINUTES: i64 = 15;
 /// The message for a link that doesn't work: wrong, used, replaced, older than 60 minutes, or for another address.
 pub const INVALID_LINK: &str = "This link to choose a new password doesn't work any more. Ask for a new one.";
 
+/// [`INVALID_LINK`] for a link to a first password: its owner can't make a new one, so they ask whoever gave it.
+pub const INVALID_FIRST_PASSWORD_LINK: &str =
+    "This link to a first password doesn't work any more. Ask for a new link.";
+
 /// The address to send a link to.
 #[derive(Debug)]
 #[laravel::input]
@@ -50,6 +54,19 @@ pub struct NewPassword {
     email: EmailAddress,
     #[validate(required, password(min = 15), confirmed)]
     password: Password,
+    /// The link is one to a first password (`first=1`), which only changes the words of a refusal.
+    #[serde(default)]
+    first: bool,
+}
+
+impl NewPassword {
+    fn invalid_link(&self) -> &'static str {
+        if self.first {
+            INVALID_FIRST_PASSWORD_LINK
+        } else {
+            INVALID_LINK
+        }
+    }
 }
 
 /// A new password for the signed-in account.
@@ -235,9 +252,10 @@ pub async fn store<U: AuthenticationUser>(
 ///
 /// # Errors
 ///
-/// [`INVALID_LINK`] on `email` for a link that doesn't work; `404` while resetting is switched off, unless the link
-/// is one to the first password of an account that [awaits it](AuthenticationUser::awaits_first_password), mailed or
-/// [made at the console](first_password_link_at_console).
+/// [`INVALID_LINK`] on `email` for a link that doesn't work, [`INVALID_FIRST_PASSWORD_LINK`] for one the page opened
+/// as a first password's; `404` while resetting is switched off, unless the link is one to the first password of an
+/// account that [awaits it](AuthenticationUser::awaits_first_password), mailed or
+/// [made at the console](first_password_link_at_console), or the page opened it as such.
 pub async fn update<U: AuthenticationUser>(
     passwords: Passwords<U>,
     contact: Inject<SecurityContact>,
@@ -258,8 +276,8 @@ pub async fn update<U: AuthenticationUser>(
         (owner, None)
     } else {
         let Some((link, owner)) = OpenLink::find::<U>(&chosen.token, email).await? else {
-            laravel::abort_unless(resetting, 404)?;
-            invalid!(email => INVALID_LINK);
+            laravel::abort_unless(resetting || chosen.first, 404)?;
+            invalid!(email => chosen.invalid_link());
         };
         (owner, Some(link))
     };
@@ -291,7 +309,7 @@ pub async fn update<U: AuthenticationUser>(
     .map_err(|error| {
         // Spent by a parallel reset in the meantime; the framework's message would be another...
         if error.is::<InvalidInput>() {
-            InvalidInput::new().with("email", INVALID_LINK).into()
+            InvalidInput::new().with("email", chosen.invalid_link()).into()
         } else {
             error
         }

@@ -88,6 +88,10 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_failed", sessions::FAILED),
     ("authentication_throttled", sessions::THROTTLED),
     ("authentication_invalid_link", passwords::INVALID_LINK),
+    (
+        "authentication_invalid_first_password_link",
+        passwords::INVALID_FIRST_PASSWORD_LINK,
+    ),
     ("authentication_invalid_magic_link", magic_link::INVALID_LINK),
     ("authentication_magic_link_other_browser", magic_link::OTHER_BROWSER),
     ("authentication_wrong_password", sudo::WRONG_PASSWORD),

@@ -74,7 +74,12 @@ export function EventTable({
                   },
               ]
             : []),
-        { id: 'browser', header: t('authentication.log.browser'), cell: (entry) => entry.browser, showFrom: 'md' },
+        {
+            id: 'browser',
+            header: t('authentication.log.browser'),
+            cell: (entry) => entry.browser ?? '—',
+            showFrom: 'md',
+        },
         { id: 'ip', header: t('authentication.log.ip'), cell: (entry) => entry.ip ?? '', showFrom: 'lg' },
     ];
 

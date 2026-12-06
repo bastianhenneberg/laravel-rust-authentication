@@ -11,19 +11,20 @@ import { GuestFrame } from '../../../vendor/authentication/frame';
 import { useTranslation } from '../../../vendor/authentication/i18n';
 
 // The page the link in the mail opens. The token and the address stay in the link's fragment, which no server sees,
-// and the form sends them in the body. A link to a first password says so with `first=1`, for the title and labels.
+// and the form sends them in the body. A link to a first password says so with `first=1`, for the title, the labels
+// and the server's words for a link that no longer works.
 export default function ResetPassword({ action, forgot_password }: PageProps<'vendor/authentication/ResetPassword'>) {
     const { t } = useTranslation();
     const fragment = useFragment();
     const token = fragment?.get('token') ?? '';
     const email = fragment?.get('email') ?? '';
     const first = fragment?.get('first') === '1';
-    const form = useForm({ token: '', email: '', password: '', password_confirmation: '' });
+    const form = useForm({ token: '', email: '', password: '', password_confirmation: '', first: false });
     const { setData } = form;
 
     useEffect(() => {
-        setData((data) => ({ ...data, token, email }));
-    }, [setData, token, email]);
+        setData((data) => ({ ...data, token, email, first }));
+    }, [setData, token, email, first]);
 
     function submit(event: FormEvent) {
         event.preventDefault();

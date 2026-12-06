@@ -663,6 +663,10 @@ async fn the_logs_are_pages_in_the_browser(app: Application) -> laravel::Result<
     let mut ada = User::named("Ada").await?;
     let bob = User::named("Bob").await?;
     app.post("/login")
+        .header(
+            "user-agent",
+            "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0",
+        )
         .json(json!({ "email": "bob@example.com", "password": "a wrong password" }))
         .await;
     let session = signed_in(&app, "ada@example.com").await;
@@ -675,6 +679,7 @@ async fn the_logs_are_pages_in_the_browser(app: Application) -> laravel::Result<
         .has_count("entries", 1)
         .equals("entries.0.kind", "signed_in")
         .equals("entries.0.by_someone_else", false)
+        .equals("entries.0.browser", Value::Null)
         .equals("pages.total", 1);
 
     update!(ada { is_admin: true }).await?;
@@ -688,7 +693,8 @@ async fn the_logs_are_pages_in_the_browser(app: Application) -> laravel::Result<
         .component("vendor/authentication/admin/SecurityLog")
         .equals("account", "bob@example.com")
         .has_count("entries", 1)
-        .equals("entries.0.kind", "sign_in_failed");
+        .equals("entries.0.kind", "sign_in_failed")
+        .equals("entries.0.browser", "Firefox / Linux");
 
     Ok(())
 }

@@ -51,6 +51,7 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
                 email: 'ada@example.com',
                 password: 'a new long password',
                 password_confirmation: 'a new long password',
+                first: false,
             },
             expect.anything(),
         );
@@ -75,7 +76,7 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
 
         expect(put).toHaveBeenCalledWith(
             '/reset-password',
-            expect.objectContaining({ token: 'abc123', email: 'ada@example.com' }),
+            expect.objectContaining({ token: 'abc123', email: 'ada@example.com', first: true }),
             expect.anything(),
         );
     });

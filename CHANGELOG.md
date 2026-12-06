@@ -6,10 +6,16 @@ All notable changes to this crate are documented here. The format follows
 
 ## [Unreleased]
 
-Run `laravel migrate` after updating: the links to a first password made at the console have a table of their own, and
-until it exists, resetting or changing a password, `revoke_everything` and `authentication:prune` fail. Run
-`laravel authentication:ui` too, for the page of a first password. The commands' messages read differently, so a
-script that reads them needs a look; their exit codes are what to rely on.
+Updating from 0.2.0, in the application:
+
+1. `laravel migrate`: the links to a first password made at the console have a table of their own, and until it
+   exists, resetting or changing a password, `revoke_everything` and `authentication:prune` fail.
+2. With `ui`, `laravel authentication:ui`: it writes the changed `ResetPassword.tsx`, `i18n.ts` and `EventTable.tsx`.
+3. With `ui`, `laravel wayfinder:generate`: the security log's kinds gain `first_password_link_made`.
+4. Translate `authentication_invalid_first_password_link` in `lang/*/validation.json` (README lists it in German).
+
+The commands' messages read differently, so a script that reads them needs a look; their exit codes are what to rely
+on.
 
 ### Added
 
@@ -20,7 +26,9 @@ script that reads them needs a look; their exit codes are what to rely on.
   `revoke_everything` and `authentication:prune` drop it.
 - `Kind::FirstPasswordLinkMade` in the security log, with its text in both languages.
 - The page of a link to a first password, mailed or made at the console, says "Set your password" with its own labels:
-  the link carries `first=1` in its fragment, which changes only the page's words.
+  the link carries `first=1` in its fragment, which changes only the page's words. The page sends `first` along, and a
+  link that no longer works then reads `INVALID_FIRST_PASSWORD_LINK` ("… Ask for a new link."), also while resetting
+  is switched off, where a plain reset link still gets `404`.
 
 ### Changed
 
@@ -28,6 +36,8 @@ script that reads them needs a look; their exit codes are what to rely on.
   `authentication:first-password-link` and `authentication:ui` answer in German where the installation's `APP_LOCALE`
   is `de`, in English otherwise. `authentication:prune` and `authentication:end-sessions` name each count after a
   colon, so no count reads "1 sessions".
+- The security log's pages show "—" in the browser column for an entry no browser made, such as at the console, in
+  place of "?": its `browser` prop is `null` there.
 
 ### Fixed
 
