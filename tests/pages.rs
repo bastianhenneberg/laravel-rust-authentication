@@ -6,8 +6,7 @@ mod mailed;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use common::{PASSWORD, User};
 use laravel::db::{self, col, values};
@@ -629,15 +628,15 @@ async fn everyones_log_names_each_account_by_its_address_in_one_query(app: Appli
     db::table("authentication_two_factor")
         .insert(values! { user_id: ada.id, confirmed_at: laravel::time::Timestamp::from(laravel::now()) })
         .await?;
-    let queries = Arc::new(AtomicUsize::new(0));
-    let counter = Arc::clone(&queries);
-    db::listen(move |_| {
-        counter.fetch_add(1, Ordering::SeqCst);
+    let queries = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&queries);
+    db::listen(move |query| {
+        recorded.lock().unwrap().push(query.sql.clone());
     });
     let visit = async || {
-        queries.swap(0, Ordering::SeqCst);
+        queries.lock().unwrap().clear();
         let page = app.get("/admin/security-log").with_cookies_from(&session).await;
-        (page, queries.swap(0, Ordering::SeqCst))
+        (page, std::mem::take(&mut *queries.lock().unwrap()))
     };
 
     let (_, alone) = visit().await;
@@ -660,7 +659,11 @@ async fn everyones_log_names_each_account_by_its_address_in_one_query(app: Appli
         .equals("entries.1.email", "cleo@example.com")
         .equals("entries.2.email", "bob@example.com")
         .equals("entries.3.email", "ada@example.com");
-    assert_eq!(with_three_more, alone, "three more accounts cost no query more");
+    assert_eq!(
+        with_three_more.len(),
+        alone.len(),
+        "three more accounts cost no query more: {with_three_more:#?} against {alone:#?}"
+    );
 
     Ok(())
 }
