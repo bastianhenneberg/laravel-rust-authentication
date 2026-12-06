@@ -1,8 +1,8 @@
 # Laravel Rust Authentication
 
 Anmeldung für Anwendungen mit [Laravel for Rust](https://github.com/laravel/rust-framework), wie Laravel Fortify sie für
-Laravel bringt: Anmelden, Registrieren, Passwort zurücksetzen, E-Mail bestätigen und Zwei-Faktor. Anmelden mit einem
-Link per Mail und mit Passkeys sind in dieser Version nicht enthalten. [English](README.md)
+Laravel bringt: Anmelden, Registrieren, Passwort zurücksetzen, E-Mail bestätigen und Zwei-Faktor, dazu Anmelden mit
+einem Link per Mail. Passkeys sind in dieser Version nicht enthalten. [English](README.md)
 
 ## Was es gibt
 
@@ -37,11 +37,11 @@ Link per Mail und mit Passkeys sind in dieser Version nicht enthalten. [English]
   eines zweiten Faktors und eine Anmeldung als irgendwer in diesem Browser beenden ihn. Eine Sitzung, die der gemerkte
   Browser angemeldet hat, endet mit ihm, auch wenn er in der Geräteliste beendet wird. Abmelden beendet nur diesen
   Browser. Das Remember-Cookie des Frameworks, ein Token für alle Browser eines Kontos, wird nie benutzt.
-- **Cookies, die an diesen Host gebunden sind.** Über HTTPS heißen das Remember- und das Geräte-Cookie `__Host-…`
-  (RFC 6265bis): Ein Browser nimmt sie nur über HTTPS an, für diesen Host und jeden Pfad, so kann eine Seite auf einer
-  Nachbar-Subdomain oder über einfaches HTTP keines setzen oder überschreiben. Mit einer `SESSION_DOMAIN` heißen sie
-  `__Secure-…`, weil eine Domain `__Host-` ausschließt. Über einfaches HTTP, in der Entwicklung, behalten sie ihre
-  schlichten Namen.
+- **Cookies, die an diesen Host gebunden sind.** Über HTTPS heißen das Remember-, das Geräte- und das Cookie der
+  Anmelde-Links `__Host-…` (RFC 6265bis): Ein Browser nimmt sie nur über HTTPS an, für diesen Host und jeden Pfad, so
+  kann eine Seite auf einer Nachbar-Subdomain oder über einfaches HTTP keines setzen oder überschreiben. Mit einer
+  `SESSION_DOMAIN` heißen sie `__Secure-…`, weil eine Domain `__Host-` ausschließt. Über einfaches HTTP, in der
+  Entwicklung, behalten sie ihre schlichten Namen.
 - **Die Geräte des Kontos.** Unter `account_routes` listet `GET /devices` die gerade angemeldeten Browser (Browser,
   IP, letzte Aktivität, unter einem Schlüssel, der nicht die Sitzungs-ID ist) und die gemerkten.
   `DELETE /devices/{key}`, `DELETE /remembered-devices/{id}` und `DELETE /devices` (alle anderen) beenden sie, nur
@@ -52,15 +52,17 @@ Link per Mail und mit Passkeys sind in dieser Version nicht enthalten. [English]
   `acting_as` kommt durch.
 - **Einstellungen, die sicher ausfallen.** `Methods` hält, was der Super-Admin der Installation gewählt hat:
   Registrierung, E-Mail-Bestätigung, Passwort zurücksetzen, zweiter Faktor (aus, freiwillig, Pflicht; für Verwalter
-  anderer Konten standardmäßig Pflicht) und eine Mail bei Anmeldung von einem neuen Gerät. Eine Einstellung, die sich
+  anderer Konten standardmäßig Pflicht), Anmelde-Links (aus, nur für Konten mit zweitem Faktor, alle) und wie lange sie
+  gelten (5–15 Minuten, standardmäßig 10) und eine Mail bei Anmeldung von einem neuen Gerät. Eine Einstellung, die sich
   nicht lesen lässt, gilt in ihrer sicheren Richtung. `Methods::loosens` nennt jede Änderung, die etwas öffnet: ein
-  zweiter Faktor, der nicht mehr für alle oder für die Verwalter Pflicht ist, der abgeschaltete zweite Faktor, die
-  geöffnete Registrierung, das wieder eingeschaltete Zurücksetzen per Mail und die abgeschaltete Mail bei einem neuen
-  Gerät, die Warnung an den Besitzer vor einem Angriff. `Methods::save` speichert sie nach dem Sudo dessen, der
-  speichert, und protokolliert jede Änderung, die etwas öffnet (`SettingLoosened`); `Methods::save_without_sudo`, für
-  ein API-Token, speichert nur, was nichts öffnet, und lehnt den Rest mit `403` ab (OWASP ASVS 6.1.3). Der zweite Faktor
-  kann nicht aus sein, solange die Verwalter einen brauchen: Sie hätten dann keinen Ort, ihn einzurichten, darum lehnt
-  `store` das mit `422` ab, und eine so gespeicherte Einstellung gilt als freiwillig.
+  zweiter Faktor, der nicht mehr für alle oder für die Verwalter Pflicht ist, der abgeschaltete zweite Faktor,
+  Anmelde-Links für alle oder länger als 10 Minuten, die geöffnete Registrierung, das wieder eingeschaltete Zurücksetzen
+  per Mail und die abgeschaltete Mail bei einem neuen Gerät, die Warnung an den Besitzer vor einem Angriff.
+  `Methods::save` speichert sie nach dem Sudo dessen, der speichert, und protokolliert jede Änderung, die etwas öffnet
+  (`SettingLoosened`); `Methods::save_without_sudo`, für ein API-Token, speichert nur, was nichts öffnet, und lehnt den
+  Rest mit `403` ab (OWASP ASVS 6.1.3). Der zweite Faktor kann nicht aus sein, solange die Verwalter einen brauchen: Sie
+  hätten dann keinen Ort, ihn einzurichten, darum lehnt `store` das mit `422` ab, und eine so gespeicherte Einstellung
+  gilt als freiwillig.
 - **Ein vergessenes Passwort.** `POST /forgot-password` schickt einen Link, mit derselben Antwort für jede Adresse und
   ebenso schnell: Das Konto wird erst nach der Antwort gesucht und die Mail dann eingereiht; `PUT /reset-password` setzt
   damit das neue Passwort. Der Link trägt Token und Adresse im Fragment (`/reset-password#token=…&email=…`), das kein
@@ -71,10 +73,23 @@ Link per Mail und mit Passkeys sind in dieser Version nicht enthalten. [English]
   schreibt dem Besitzer; es meldet niemanden an, umgeht also nie einen zweiten Faktor. Mit dem Ereignis
   `PasswordChanged` beendet die Anwendung, was das alte Passwort öffnete, etwa API-Tokens; sein `by_link` sagt, dass
   das Passwort über einen Link aus der Mail des Kontos kam, was die Adresse beweist.
-- **Gast-Formulare, die ein einzelner Client nicht blockiert.** Einen Link zum Zurücksetzen anfordern, Zurücksetzen
-  und Registrieren nehmen sechs Anfragen je Minute je Adresse und Client und 30 je Minute je Client insgesamt; so hält
-  eine Person hinter der IP eines Büros niemand anderen auf. Ein IPv6-Client zählt nach seinem /64, dem Netz, das eine
-  Verbindung ganz bekommt (RFC 6177).
+- **Gast-Formulare, die ein einzelner Client nicht blockiert.** Einen Link zum Zurücksetzen oder Anmelden anfordern,
+  Zurücksetzen und Registrieren nehmen sechs Anfragen je Minute je Adresse und Client und 30 je Minute je Client
+  insgesamt; so hält eine Person hinter der IP eines Büros niemand anderen auf. Ein IPv6-Client zählt nach seinem /64,
+  dem Netz, das eine Verbindung ganz bekommt (RFC 6177).
+- **Anmelden mit einem Link per Mail.** Solange die Einstellungen es erlauben und Mail hinausgeht, schickt
+  `POST /magic-link` einen Link, der an die Stelle des Passworts tritt, mit derselben Antwort für jede Adresse und
+  ebenso schnell; eine Adresse bekommt einen je Minute und fünf je Stunde. Der Link beweist das Postfach, mehr nicht:
+  Ein Konto mit zweitem Faktor wird danach nach seinem Code gefragt, wie nach dem Passwort, und ein Konto ohne bekommt
+  einen Link nur, solange die Einstellungen alle so anmelden lassen (NIST SP 800-63B-4 zählt Mail nicht als Faktor).
+  Das Token steht im Fragment (`/magic-link#token=…`), und das Öffnen des Links ändert nichts, so verbrauchen
+  Mail-Scanner und Vorschauen, die ihn abrufen, nichts; der Knopf der Seite schickt es mit `POST /magic-link/redeem`.
+  Er gilt einmal, so viele Minuten, wie die Einstellungen sagen (OWASP ASVS 6.5.5), nur in dem Browser, der ihn
+  angefordert hat und mit dessen Cookie er gemacht wurde (Login-CSRF), und nur solange das Konto noch die Adresse hat,
+  an die er ging, und sich anmelden darf. Die Anmeldung mit einem verbraucht die anderen offenen Links des Kontos; ein
+  neues Passwort und `revoke_everything` verwerfen sie. Die Datenbank kennt das Token und das Cookie des Browsers nur
+  als SHA-256. Die Benutzung wird protokolliert, und die Sitzung bekommt eine neue ID, auch wenn der Code noch folgt.
+  Er kommt an der Sperre für neue Geräte vorbei, wie ein Zurücksetzen: Er beweist das Postfach, nicht das Passwort.
 - **Ein erstes Passwort.** Für ein Konto, das ein Administrator angelegt hat, schickt
   `passwords::send_first_password_link` einen Link in der eigenen Mail der Anwendung. Es nimmt einen `ManageProof`:
   Der Administrator darf dieses Konto betreuen, wie beim Zurücksetzen eines zweiten Faktors, und hat bestätigt, wer er
@@ -287,6 +302,8 @@ Auf Deutsch, für `lang/de/validation.json`:
     "authentication_failed": "Diese Zugangsdaten passen zu keinem Konto.",
     "authentication_throttled": "Zu viele Anmeldeversuche. Versuche es in :seconds Sekunden noch einmal.",
     "authentication_invalid_link": "Dieser Link zum Wählen eines neuen Passworts gilt nicht mehr. Fordere einen neuen an.",
+    "authentication_invalid_magic_link": "Dieser Link zum Anmelden gilt nicht mehr. Fordere einen neuen an.",
+    "authentication_magic_link_other_browser": "Öffne diesen Link in dem Browser, in dem du ihn angefordert hast.",
     "authentication_wrong_password": "Das Passwort ist falsch.",
     "authentication_confirm_first": "Bestätige zuerst dein Passwort.",
     "authentication_not_confirmed": "Diese Registrierung lässt sich mit diesem Passwort nicht bestätigen.",
@@ -346,6 +363,10 @@ JSON-Client, der warten muss, bekommt `429` mit `authentication_throttled` ebenf
   Administratoren eines Kunden: Das Protokoll aller lässt sie aus, `?user=` antwortet für sie mit `404` wie für einen
   Schlüssel ohne Konto, und ein Eintrag, den sie bei jemand anderem verursacht haben, nennt sie nicht mehr
   (`by_user_id`, `by_token_id`), im Browser wie in JSON. `None` zeigt jedes Konto.
+- Auf den Seiten, die Links aus einer Mail öffnen (`/magic-link`, `/reset-password`, `/register/confirmation`),
+  nichts von anderen Hosts laden: keine Schriften, Statistik oder Skripte von anderswo. Ihr Token steht im Fragment,
+  das die Seite sofort aus der Adresszeile nimmt und das kein `Referer` trägt, aber ein Skript von anderswo könnte es
+  vorher lesen.
 - API- und MCP-Tokens an denselben zweiten Faktor halten: Ein Token, dessen Besitzer einen haben muss
   (`two_factor::required_for`) und keinen hat (`two_factor::enabled_since`), wirkt nicht mehr. Das Paket schützt nur
   Sitzungen.
@@ -443,6 +464,8 @@ Mehr-Faktor-Anmeldung) nur mit `TwoFactor::Required`, oder für die Verwalter vo
 | ASVS 6.2.8 (Stufe 1): das Passwort wie getippt geprüft | Unicode-NFKC, nach einem Versuch wie getippt | NIST empfiehlt das Normalisieren; ohne es scheitern gleich aussehende Passwörter auf einer anderen Tastatur |
 | ASVS 7.1.2: eine Grenze für Sitzungen | Keine Grenze; jede Sitzung ist gelistet und lässt sich beenden | Eine Wahl der Installation statt einer Grenze |
 | ASVS 6.3.3 (Stufe 2): Mehr-Faktor-Anmeldung | Für alle nur mit `TwoFactor::Required` Pflicht; für Verwalter standardmäßig | Jede Installation wählt, mit der sicheren Vorgabe |
+| NIST SP 800-63B §3.1.3.1, ASVS 6.3.6 (Stufe 3): Mail ist kein Faktor | Nur solange der Super-Admin Anmelde-Links für alle erlaubt (Vorgabe: nur Konten mit zweitem Faktor) | So stark wie ein Link zum Zurücksetzen; die Wahl verlangt Sudo und wird protokolliert |
+| ASVS 6.5.5: Out-of-band-Codes höchstens 10 Minuten | Nur solange für Anmelde-Links mehr als 10 Minuten gewählt sind (Vorgabe 10, höchstens 15) | Mail kann langsam sein; die Wahl verlangt Sudo und wird protokolliert |
 
 ## Was nach außen geht
 

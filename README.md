@@ -1,8 +1,8 @@
 # Laravel Rust Authentication
 
 Sign-in for [Laravel for Rust](https://github.com/laravel/rust-framework) applications, as Laravel Fortify brings it to
-Laravel: login, registration, password reset, email verification and two-factor authentication. Signing in with a
-link by mail and with passkeys are not in this release. [Deutsch](README.de.md)
+Laravel: login, registration, password reset, email verification and two-factor authentication, and signing in with
+a link by mail besides. Passkeys are not in this release. [Deutsch](README.de.md)
 
 ## What is there
 
@@ -36,10 +36,10 @@ link by mail and with passkeys are not in this release. [Deutsch](README.de.md)
   end it. A session the remembered browser signed in ends with it, also when it is ended in the list of devices.
   Signing out ends only this browser. The framework's remember cookie, one token for all browsers of an account, is
   never used.
-- **Cookies bound to this host.** Over HTTPS the remember, device and sign-in link cookies are named `__Host-…` (RFC 6265bis): a
-  browser takes them only over HTTPS, for this host and every path, so a page on a sibling subdomain or plain HTTP
-  can't plant or overwrite one. With a `SESSION_DOMAIN` they are named `__Secure-…`, as a domain rules out `__Host-`.
-  Over plain HTTP, in development, they keep their plain names.
+- **Cookies bound to this host.** Over HTTPS the remember, device and sign-in link cookies are named `__Host-…` (RFC
+  6265bis): a browser takes them only over HTTPS, for this host and every path, so a page on a sibling subdomain or
+  plain HTTP can't plant or overwrite one. With a `SESSION_DOMAIN` they are named `__Secure-…`, as a domain rules out
+  `__Host-`. Over plain HTTP, in development, they keep their plain names.
 - **The account's devices.** Among `account_routes`, `GET /devices` lists the browsers signed in now (browser, IP,
   last activity, under a key that isn't the session ID) and the remembered ones. `DELETE /devices/{key}`, `DELETE
   /remembered-devices/{id}` and `DELETE /devices` (every other one) end them, only after sudo, so whoever took over a
@@ -49,14 +49,15 @@ link by mail and with passkeys are not in this release. [Deutsch](README.de.md)
   ends such a session at its next request. A test request signed in with `acting_as` passes.
 - **Settings that fail closed.** `Methods` holds what the installation's super admin chose: registration, email
   verification, password reset, a second factor (off, optional, required; required of those who manage others by
-  default) and a mail on sign-in from a new device. A setting that can't be read is taken in its safe direction.
+  default), sign-in links (off, only for accounts with a second factor, everyone) and how long they work (5–15 minutes,
+  10 by default), and a mail on sign-in from a new device. A setting that can't be read is taken in its safe direction.
   `Methods::loosens` names each change that opens something: a second factor no longer required of everyone or of the
-  managers, the second factor switched off, registration opened, resetting by mail switched back on, and the mail on a
-  new device switched off, the owner's warning before an attack. `Methods::save` stores them after the
-  saver's sudo and logs each change that opens something (`SettingLoosened`); `Methods::save_without_sudo`, for an API
-  token, stores only what opens nothing and refuses the rest with `403` (OWASP ASVS 6.1.3). The second factor can't
-  be off while the managers need one: that would leave them nowhere to set it up, so `store` refuses it with `422`, and
-  a stored setting like that is taken as optional.
+  managers, the second factor switched off, sign-in links for everyone or longer than 10 minutes, registration opened,
+  resetting by mail switched back on, and the mail on a new device switched off, the owner's warning before an attack.
+  `Methods::save` stores them after the saver's sudo and logs each change that opens something (`SettingLoosened`);
+  `Methods::save_without_sudo`, for an API token, stores only what opens nothing and refuses the rest with `403` (OWASP
+  ASVS 6.1.3). The second factor can't be off while the managers need one: that would leave them nowhere to set it up,
+  so `store` refuses it with `422`, and a stored setting like that is taken as optional.
 - **A forgotten password.** `POST /forgot-password` mails a link, the same answer for every address and as fast: the
   account is looked up and the mail queued after the answer went out; `PUT /reset-password` sets the new password with
   it. The link carries its token and the address in the fragment (`/reset-password#token=…&email=…`), which no browser
@@ -67,8 +68,20 @@ link by mail and with passkeys are not in this release. [Deutsch](README.de.md)
   a second factor. The event `PasswordChanged` lets the application end what the old password let in, such as API
   tokens; its `by_link` says the password came by a link from the account's mail, which proves the address.
 - **Guest forms that one client can't jam.** Asking for a reset link or a sign-in link, resetting and signing up take
-  six requests a minute per address and client, and 30 a minute per client in all, so one person behind an office's IP holds up
-  nobody else. An IPv6 client counts by its /64, the network a connection gets whole (RFC 6177).
+  six requests a minute per address and client, and 30 a minute per client in all, so one person behind an office's
+  IP holds up nobody else. An IPv6 client counts by its /64, the network a connection gets whole (RFC 6177).
+- **Signing in with a link by mail.** While the settings allow it and mail goes out, `POST /magic-link` mails a link
+  that takes the password's place, the same answer for every address and as fast; an address gets one a minute and
+  five an hour. The link proves the mailbox, nothing more: an account with a second factor is asked for its code after
+  it, as after the password, and an account without one gets a link only while the settings let everyone sign in this
+  way (NIST SP 800-63B-4 doesn't count mail as a factor). The token is in the fragment (`/magic-link#token=…`), and
+  opening the link changes nothing, so mail scanners and previews that fetch it spend nothing; the page's button sends
+  it with `POST /magic-link/redeem`. It works once, for the minutes the settings say (OWASP ASVS 6.5.5), only in the
+  browser that asked for it, whose cookie it was made with (login CSRF), and only while the account still has the
+  address it went to and may sign in. Signing in with one spends the account's other open links; a new password and
+  `revoke_everything` drop them. The database keeps the token and the browser's cookie only as SHA-256. Using one is
+  logged, and the session gets a new ID, also when the code still follows. It passes the lock on new devices, as a
+  reset does: it proves the mailbox, not the password.
 - **A first password.** For an account an administrator created, `passwords::send_first_password_link` mails a link in
   the application's own mail. It takes a `ManageProof`: the administrator may look after this account, as for resetting
   a second factor, and confirmed who they are, with `ManageProof::confirmed` from their `Sudo`, or, with the
@@ -267,6 +280,8 @@ In German, for `lang/de/validation.json`:
     "authentication_failed": "Diese Zugangsdaten passen zu keinem Konto.",
     "authentication_throttled": "Zu viele Anmeldeversuche. Versuche es in :seconds Sekunden noch einmal.",
     "authentication_invalid_link": "Dieser Link zum Wählen eines neuen Passworts gilt nicht mehr. Fordere einen neuen an.",
+    "authentication_invalid_magic_link": "Dieser Link zum Anmelden gilt nicht mehr. Fordere einen neuen an.",
+    "authentication_magic_link_other_browser": "Öffne diesen Link in dem Browser, in dem du ihn angefordert hast.",
     "authentication_wrong_password": "Das Passwort ist falsch.",
     "authentication_confirm_first": "Bestätige zuerst dein Passwort.",
     "authentication_not_confirmed": "Diese Registrierung lässt sich mit diesem Passwort nicht bestätigen.",
@@ -322,6 +337,9 @@ that has to wait gets `429` with `authentication_throttled` in the request's lan
   of a customer: everyone's log leaves them out, `?user=` answers `404` for them as for a key without an account, and
   an entry they caused for someone else no longer names them (`by_user_id`, `by_token_id`), in the browser as in JSON.
   `None` shows every account.
+- Load nothing from other hosts on the pages links from a mail open (`/magic-link`, `/reset-password`,
+  `/register/confirmation`): no fonts, analytics or scripts from elsewhere. Their token is in the fragment, which the
+  page takes out of the address bar at once and no `Referer` carries, but a script from elsewhere could read it first.
 - Hold API and MCP tokens to the same second factor: a token whose owner must have one
   (`two_factor::required_for`) and has none (`two_factor::enabled_since`) works no more. The package only guards
   sessions.
@@ -414,6 +432,8 @@ multi-factor authentication) only with `TwoFactor::Required`, or for those who m
 | ASVS 6.2.8 (level 1): the password checked as typed | Unicode NFKC, after a try as typed | NIST recommends normalising; without it, passwords that look the same fail on another keyboard |
 | ASVS 7.1.2: a limit of sessions | No limit; every session is listed and can be ended | A choice of the installation instead of a limit |
 | ASVS 6.3.3 (level 2): multi-factor authentication | Required of everyone only with `TwoFactor::Required`; required of managers by default | Each installation chooses, with the safe default |
+| NIST SP 800-63B §3.1.3.1, ASVS 6.3.6 (level 3): mail is no factor | Only while the super admin lets sign-in links sign in everyone (default: only accounts with a second factor) | As strong as a reset link; choosing it needs sudo and is logged |
+| ASVS 6.5.5: out-of-band codes at most 10 minutes | Only while more than 10 minutes are chosen for sign-in links (default 10, at most 15) | Mail can be slow; choosing it needs sudo and is logged |
 
 ## Data sent elsewhere
 

@@ -4,6 +4,21 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [Unreleased]
+
+### Added
+
+- Signing in with a link by mail: `POST /magic-link` and `POST /magic-link/redeem`, with the `ui` feature the page
+  `GET /magic-link` and a link to it on the login page. The link takes the password's place, never the second factor's;
+  it works once, for the minutes the settings say, only in the browser that asked for it, and opening it spends nothing.
+  Using one is logged. Its cookie is bound to this host as the others are, and an address gets at most one link a
+  minute and five an hour.
+- The settings `magic_link` (`MagicLink`: off, with a second factor, everyone) and `magic_link_minutes`
+  (`LinkLifetime`, 5–15, default 10), with the loosenings `Loosening::MagicLinkForEveryone` and
+  `Loosening::MagicLinkLongerThanRecommended`. While mail doesn't go out, `Methods::in_effect` switches links off.
+- `Factor::MagicLink`, `Kind::MagicLinkSent`, the mail `MagicLinkMail` and the messages
+  `authentication_invalid_magic_link` and `authentication_magic_link_other_browser`.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added
@@ -13,7 +28,7 @@ All notable changes to this crate are documented here. The format follows
   device's right password is refused there too.
 - Asking for a reset link, resetting and signing up count six a minute per address and client, and 30 a minute per
   client in all; an IPv6 client counts by its /64.
-- Over HTTPS the remember, device and sign-in link cookies are named `__Host-…`, or `__Secure-…` with a `SESSION_DOMAIN`. Browsers
+- Over HTTPS the remember and device cookies are named `__Host-…`, or `__Secure-…` with a `SESSION_DOMAIN`. Browsers
   remembered or known under the old names sign in again once.
 - Switching resetting by mail back on counts as loosening (`Loosening::PasswordResetOn`). Switching email
   verification off stays open to a token, as it closes registration, the only thing it guards.
