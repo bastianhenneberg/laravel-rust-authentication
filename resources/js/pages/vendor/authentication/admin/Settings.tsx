@@ -34,8 +34,8 @@ export default function Settings({
     mail_works,
 }: PageProps<'vendor/authentication/admin/Settings'>) {
     const { t } = useTranslation();
-    // Opening something without the confirmation comes back with a message on the password, which this form has not;
-    // switching the second factor off while managers need it, with one on the second factor.
+    // Opening something without the confirmation comes back with a message on the password, a field this form lacks.
+    // Switching the second factor off while managers need it comes back with one on the second factor.
     const { url, props } = usePage<{ errors: Record<string, string | undefined> }>();
     const title = t('authentication.settings.title');
     const form = useForm({ ...methods });

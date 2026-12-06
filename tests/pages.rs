@@ -2,6 +2,7 @@
 #![cfg(feature = "ui")]
 
 mod common;
+mod mailed;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,11 +11,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::{PASSWORD, User};
 use laravel::db::{self, col, values};
+use laravel::mail;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
-use laravel_rust_authentication::{Methods, assert_ui_current};
+use laravel_rust_authentication::{Methods, NewDeviceSignIn, assert_ui_current};
 use serde_json::{Value, json};
 use totp_rs::Totp;
 
@@ -620,7 +622,9 @@ async fn the_logs_are_pages_in_the_browser(app: Application) -> laravel::Result<
 #[laravel::test(app = stored)]
 async fn everyones_log_names_each_account_by_its_address_in_one_query(app: Application) -> laravel::Result<()> {
     let mut ada = User::named("Ada").await?;
+    let mail = mail::fake();
     let session = signed_in(&app, "ada@example.com").await;
+    mailed::mailed::<NewDeviceSignIn>(&mail, 1).await;
     update!(ada { is_admin: true }).await?;
     db::table("authentication_two_factor")
         .insert(values! { user_id: ada.id, confirmed_at: laravel::time::Timestamp::from(laravel::now()) })
@@ -636,8 +640,6 @@ async fn everyones_log_names_each_account_by_its_address_in_one_query(app: Appli
         (page, queries.swap(0, Ordering::SeqCst))
     };
 
-    // The first visit waits out what signing in left running...
-    visit().await;
     let (_, alone) = visit().await;
     // Written straight to the log, so no work after a sign-in runs while the page is counted...
     for name in ["Bob", "Cleo", "Dan"] {
