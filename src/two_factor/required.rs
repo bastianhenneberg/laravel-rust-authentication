@@ -5,6 +5,7 @@ use std::marker::PhantomData;
 
 use laravel::auth::Auth;
 use laravel::axum::extract::FromRequestParts;
+use laravel::axum::http::Method;
 use laravel::http::{Middleware, Next};
 use laravel::prelude::*;
 
@@ -18,10 +19,10 @@ pub const SET_UP_FIRST: &str = "Set up two-factor sign-in first.";
 /// up (NIST SP 800-63B §3.1.7 for those who manage others).
 ///
 /// The service provider adds it to the `web` group. The package's own routes for setting one up, confirming the
-/// password and signing out stay open; a JSON client gets `403` with [`SET_UP_FIRST`], a browser goes to the setup
-/// page the application named with
-/// [`two_factor_setup`](crate::AuthenticationServiceProvider::two_factor_setup). Leave a route of the application open
-/// with `without_middleware::<RequireSecondFactor<User>>()`, such as a page that explains why.
+/// password and signing out stay open, and so does the setup page the application named with
+/// [`two_factor_setup`](crate::AuthenticationServiceProvider::two_factor_setup); a JSON client gets `403` with
+/// [`SET_UP_FIRST`], a browser goes to that page. Leave another route of the application open with
+/// `without_middleware::<RequireSecondFactor<User>>()`, such as a page that explains why.
 ///
 /// An account that becomes a manager has to set one up from its next request on.
 #[derive(Debug)]
@@ -37,7 +38,8 @@ impl<U> RequireSecondFactor<U> {
 
 impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        if is_open::<U>(&request) {
+        let setup = laravel::resolve::<TwoFactorSetup>().await?.url()?;
+        if is_open::<U>(&request) || setup.as_deref().is_some_and(|page| is_page(&request, page)) {
             return Ok(next.run(request).await);
         }
         let (mut parts, body) = request.into_http().into_parts();
@@ -58,7 +60,7 @@ impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
             )
                 .into_response());
         }
-        match laravel::resolve::<TwoFactorSetup>().await?.url()? {
+        match setup {
             Some(page) => Ok(Redirect::to(page).into_response()),
             None => Err(laravel::abort_with(403, SET_UP_FIRST)),
         }
@@ -67,9 +69,25 @@ impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
 
 /// Whether the request goes to one of the package's routes that an account without its second factor still needs.
 fn is_open<U: AuthenticationUser>(request: &Request) -> bool {
+    #[cfg(feature = "ui")]
+    if request.route_is(crate::security::show::<U>) {
+        return true;
+    }
+
     request.route_is(super::show::<U>)
         || request.route_is(super::store::<U>)
         || request.route_is(super::update::<U>)
         || request.route_is(sudo::store::<U>)
         || request.route_is(sessions::destroy::<U>)
+}
+
+/// Whether the request asks for the page at `url`, an address with or without its scheme and host: its path alone
+/// counts, so the redirect to it can't lead back to itself.
+fn is_page(request: &Request, url: &str) -> bool {
+    let path = url
+        .split_once("://")
+        .map_or(url, |(_, rest)| rest.find('/').map_or("/", |start| &rest[start..]));
+    let path = path.split(['?', '#']).next().unwrap_or(path);
+
+    request.method() == Method::GET && request.uri().path() == path
 }

@@ -421,6 +421,22 @@ async fn the_security_page_shows_the_setup_only_after_sudo_and_new_codes_once(ap
 }
 
 #[laravel::test(app = stored)]
+async fn a_manager_without_a_second_factor_still_reaches_the_security_page(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada { is_admin: true }).await?;
+    let session = signed_in(&app, "ada@example.com").await;
+
+    app.get("/home").with_cookies_from(&session).await.assert_redirect();
+    app.get("/profile/security")
+        .with_cookies_from(&session)
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/Security");
+
+    Ok(())
+}
+
+#[laravel::test(app = stored)]
 async fn the_security_page_leaves_out_a_second_factor_nobody_can_set_up(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
     set_methods(

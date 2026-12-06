@@ -859,6 +859,11 @@ async fn a_manager_reaches_only_the_setup_until_a_second_factor_is_on(app: Appli
         .with_cookies_from(&session)
         .await
         .assert_redirect_to(route!(common::two_factor_setup)?);
+    // ...where the redirect ends: the page itself isn't held back, or it would lead to itself forever...
+    app.get(route!(common::two_factor_setup)?)
+        .with_cookies_from(&session)
+        .await
+        .assert_ok();
     app.get("/why-two-factor").with_cookies_from(&session).await.assert_ok();
     assert_eq!(status(&app, &session).await["state"], "off");
 

@@ -140,8 +140,8 @@ magic links besides. [Deutsch](README.de.md)
 - **A second factor that has to be there.** While the setting is `Required`, every account has to set one up; while
   `managers_need_second_factor` is on (the default), every account whose `manages_accounts` says so, also when a second
   factor is only optional for the rest (NIST SP 800-63B §3.1.7). Until it has one, a signed-in account reaches only the
-  package's routes to set one up, confirm the password and sign out: a JSON client gets `403`, a browser goes to the
-  page named with `two_factor_setup`. An account that becomes a manager has to set one up from its next request on.
+  package's routes to set one up, confirm the password and sign out, its security page and the page named with
+  `two_factor_setup`: a JSON client gets `403`, a browser goes to that page. An account that becomes a manager has to set one up from its next request on.
   Leave a route of the application open with `without_middleware::<RequireSecondFactor<User>>()`.
 - **Resetting someone else's second factor**, for an owner who lost their phone and their recovery codes. Among
   `admin_routes`, `DELETE /users/{user}/two-factor` needs the manager's own sudo and a `ManageProof`: never the own
