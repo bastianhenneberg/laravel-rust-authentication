@@ -75,6 +75,8 @@ pub enum Kind {
     AddressChanged,
     /// It was mailed a link to sign in with.
     MagicLinkSent,
+    /// A link from its mail was used to sign in, in place of the password.
+    MagicLinkUsed,
 }
 
 /// The log as stored: only the package writes it. Tests read it with the `testing` feature.

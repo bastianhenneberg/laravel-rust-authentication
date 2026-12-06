@@ -8,7 +8,7 @@
 //! it changes nothing: mail scanners and previews that fetch it spend nothing. Only the page's button, a `POST` with the
 //! token in the body, signs in. It works once, for the minutes the settings say, and only in the browser that asked for
 //! it, whose cookie it was made with: a link someone else asked for, or one forwarded, signs nobody in (OWASP CSRF Cheat
-//! Sheet, login CSRF). Database and cookie keep the token and the browser only as SHA-256.
+//! Sheet, login CSRF). The database keeps the token and the browser's cookie only as SHA-256.
 
 use laravel::auth::Auth;
 use laravel::db::{self, col, values};
@@ -100,8 +100,8 @@ pub async fn store<U: AuthenticationUser>(
 
 /// `POST /magic-link/redeem`: signs in with the token of a link, in the browser that asked for it.
 ///
-/// The link is spent at once, and with it every other open link of the account. An account with a second factor goes
-/// on to its code as after the password (a JSON client gets `{"two_factor": true}`); one without is signed in as by
+/// The link is spent at once, and with it every other open link of the account; the log notes it. Either way the session
+/// gets a new ID. An account with a second factor goes on to its code as after the password (a JSON client gets `{"two_factor": true}`); one without is signed in as by
 /// `POST /login`. Nothing here asks for the password, so its lock on new devices doesn't apply: the link proves the
 /// mailbox, as a reset does.
 ///
@@ -130,6 +130,8 @@ pub async fn update<U: AuthenticationUser>(
     let Some(user) = link.spend::<U>().await? else {
         invalid!(token => INVALID_LINK);
     };
+    let origin = Origin::of(request);
+    security_log::record(user.auth_id(), Kind::MagicLinkUsed, &origin).await?;
 
     let answer = if two_factor::is_on(user.auth_id()).await? {
         SecondFactor::new(user).after(Factor::MagicLink).ask(&session, false)?;
@@ -140,7 +142,7 @@ pub async fn update<U: AuthenticationUser>(
         }
     } else {
         let device = device::known(request, Some(&user)).await?;
-        let verified = Verified::new(user, vec![Factor::MagicLink], device, Origin::of(request));
+        let verified = Verified::new(user, vec![Factor::MagicLink], device, origin);
         sessions::signed_in(verified, &auth, &session, &home, request, None).await?
     };
 

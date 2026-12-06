@@ -143,7 +143,7 @@ async fn a_link_signs_in_once_in_the_browser_that_asked_for_it(app: Application)
         .into_iter()
         .map(|event| event.kind)
         .collect();
-    assert_eq!(kinds, [Kind::MagicLinkSent, Kind::SignedIn]);
+    assert_eq!(kinds, [Kind::MagicLinkSent, Kind::MagicLinkUsed, Kind::SignedIn]);
 
     Ok(())
 }
@@ -468,6 +468,33 @@ async fn the_answer_to_a_browser_goes_back_and_says_a_link_may_be_on_its_way(app
 
     asked.assert_redirect_to("http://localhost/magic-link");
     assert!(asked.cookie("authentication_magic_link").is_some());
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn using_a_link_gives_the_session_a_new_id(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    with_second_factor(&bob).await?;
+    let mail = mail::fake();
+    let cookie = laravel::config().session.cookie.clone();
+
+    // Signed in at once, and on the way to the code...
+    for (nth, email) in [(1, "ada@example.com"), (2, "bob@example.com")] {
+        let asked = ask(&app, email, None).await;
+        let token = mailed_token(&mail, nth).await;
+        let before = asked.cookie(&cookie).unwrap_or_default();
+
+        let used = redeem(&app, Some(&asked), &token).await;
+
+        let after = used.cookie(&cookie).unwrap_or_default();
+        assert!(
+            !before.is_empty() && !after.is_empty() && after != before,
+            "a new session ID for {email}"
+        );
+    }
 
     Ok(())
 }
