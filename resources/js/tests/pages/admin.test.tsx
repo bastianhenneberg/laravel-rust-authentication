@@ -115,6 +115,7 @@ describe.each(['de', 'en'])('everyone’s security log (%s)', (locale) => {
 
         expect(screen.getByRole('heading', { level: 1, name: text(locale, 'authentication.log.title') })).toBeTruthy();
         expect(screen.getByRole('link', { name: 'bob@example.com' }).getAttribute('href')).toBe('?user=7');
+        expect(screen.getByText(text(locale, 'authentication.log.everyone'))).toBeTruthy();
     });
 
     it('falls back to the key of an account that is gone', () => {
@@ -137,5 +138,7 @@ describe.each(['de', 'en'])('everyone’s security log (%s)', (locale) => {
             }),
         ).toBeTruthy();
         expect(screen.queryByRole('columnheader', { name: text(locale, 'authentication.log.user') })).toBeNull();
+        expect(screen.getByText(text(locale, 'authentication.log.of_account'))).toBeTruthy();
+        expect(screen.queryByText(text(locale, 'authentication.log.everyone'))).toBeNull();
     });
 });

@@ -19,7 +19,7 @@ export default function SecurityLog({ entries, pages, account }: PageProps<'vend
 
     return (
         <div className="grid gap-8">
-            <PageHeader title={title} description={t('authentication.log.everyone')} />
+            <PageHeader title={title} description={t(account ? 'authentication.log.of_account' : 'authentication.log.everyone')} />
             <EventTable entries={entries} pages={pages} everyone={!account} />
         </div>
     );
