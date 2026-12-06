@@ -134,6 +134,42 @@ pub struct SecurityEntry {
     pub created_at: Timestamp,
 }
 
+/// Who reads the log, for [`visible`]: their own account, whether they look after accounts, and which accounts are
+/// hidden from them.
+#[derive(Debug)]
+pub struct Reader {
+    account: Option<i64>,
+    manages_accounts: bool,
+    hidden: Option<laravel::db::Builder>,
+}
+
+impl Reader {
+    /// `user`, as the package's pages read the log for it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when it can't be told whether `user` manages accounts.
+    pub async fn of<U: AuthenticationUser>(user: &U) -> laravel::Result<Self> {
+        Ok(Self {
+            account: Some(user.auth_id()),
+            manages_accounts: user.manages_accounts().await?,
+            hidden: user.hidden_accounts(),
+        })
+    }
+
+    /// A reader as the application lets it read where that is narrower than its account, such as through an API token
+    /// or as a service account: `account` its own account, if it is one; whether it may read others' entries; and
+    /// the accounts hidden from it, as [`AuthenticationUser::hidden_accounts`] gives them.
+    #[must_use]
+    pub const fn new(account: Option<i64>, manages_accounts: bool, hidden: Option<laravel::db::Builder>) -> Self {
+        Self {
+            account,
+            manages_accounts,
+            hidden,
+        }
+    }
+}
+
 /// Whose entries [`visible`] lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -242,41 +278,47 @@ pub async fn prune() -> laravel::Result<u64> {
 }
 
 /// The entries of the log `reader` may see, newest first, 25 a page: page `page`, or the one the request's `?page=`
-/// asks for.
+/// asks for. `U` is the application's account type.
 ///
-/// `reader` sees its own entries. Everyone's, or another account's, only an account that
-/// [manages accounts](AuthenticationUser::manages_accounts) sees, and without those of the accounts
-/// [hidden](AuthenticationUser::hidden_accounts) from it. Where a hidden account did something to an account the
-/// reader sees, the entry says that someone else did it, but not who. The package's log pages list the same, and an
-/// application lists them so too, such as for an API.
+/// `reader` sees its own entries. Everyone's, or another account's, only a reader that manages accounts sees, and
+/// without those of the accounts hidden from it. Where a hidden account did something to an account the reader sees,
+/// the entry says that someone else did it, but not who. The package's log pages list the same, and an application
+/// lists them so too, such as for an API.
 ///
 /// # Errors
 ///
-/// Fails with `403` when `reader` asks for others' entries without managing accounts, `404` for an account hidden from
-/// it or of no account, and when the log can't be read.
+/// Fails with `403` when `reader` asks for others' entries without managing accounts, or for its own without being an
+/// account; `404` for an account hidden from it or of no account; and when the log can't be read.
 pub async fn visible<U: AuthenticationUser>(
-    reader: &U,
+    reader: &Reader,
     whose: Whose,
     page: Option<u64>,
 ) -> laravel::Result<Paginator<SecurityEntry>> {
-    let hidden = reader.hidden_accounts();
     let mut entries = SecurityEvent::query();
     match whose {
-        Whose::Own => entries = entries.filter(SecurityEvent::user_id.eq(reader.auth_id())),
+        Whose::Own => {
+            let Some(account) = reader.account else {
+                return Err(laravel::abort(StatusCode::FORBIDDEN));
+            };
+            entries = entries.filter(SecurityEvent::user_id.eq(account));
+        }
         Whose::Everyone | Whose::Account(_) => {
-            if !reader.manages_accounts().await? {
+            if !reader.manages_accounts {
                 return Err(laravel::abort(StatusCode::FORBIDDEN));
             }
             if let Whose::Account(id) = whose {
                 // A key without an account answers as a hidden one does, so nobody tells the hidden apart by trying
                 // keys...
                 laravel::abort_if(U::find_by_id(id).await?.is_none(), 404)?;
-                if hidden.is_some() {
-                    laravel::abort_if(crate::account::hides(reader, id).await?, 404)?;
+                if let Some(hidden) = &reader.hidden {
+                    laravel::abort_if(
+                        hidden.clone().filter(laravel::db::col("id").eq(id)).exists().await?,
+                        404,
+                    )?;
                 }
                 entries = entries.filter(SecurityEvent::user_id.eq(id));
             }
-            if let Some(hidden) = &hidden {
+            if let Some(hidden) = &reader.hidden {
                 entries = entries.filter(SecurityEvent::user_id.is_not_in(hidden.clone()));
             }
         }
@@ -287,7 +329,7 @@ pub async fn visible<U: AuthenticationUser>(
         None => entries.await?,
     };
 
-    seen(found, hidden).await
+    seen(found, reader.hidden.clone()).await
 }
 
 /// The entries of `found` with whoever caused them left unnamed where `hidden` holds them, in one query.
@@ -336,7 +378,7 @@ pub async fn mine<U: AuthenticationUser>(
     )]
     request: Request,
 ) -> laravel::Result<Response> {
-    let entries = visible(&*user, Whose::Own, None).await?;
+    let entries = visible::<U>(&Reader::of(&*user).await?, Whose::Own, None).await?;
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {
@@ -369,7 +411,7 @@ pub async fn index<U: AuthenticationUser>(
     request: Request,
 ) -> laravel::Result<Response> {
     let whose = filter.user.map_or(Whose::Everyone, Whose::Account);
-    let entries = visible(&*user, whose, None).await?;
+    let entries = visible::<U>(&Reader::of(&*user).await?, whose, None).await?;
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {

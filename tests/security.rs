@@ -5,12 +5,13 @@ mod mailed;
 
 use common::{PASSWORD, User};
 use laravel::model::update;
+use laravel::pagination::Paginator;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::{event, mail};
 use laravel_rust_authentication::events::{LockedOut, SignInFailed, SignedIn, SignedOut};
 use laravel_rust_authentication::passwords::INVALID_LINK;
-use laravel_rust_authentication::security_log::{Kind, SecurityEntry, SecurityEvent, Whose, visible};
+use laravel_rust_authentication::security_log::{Kind, Reader, SecurityEntry, SecurityEvent, Whose, visible};
 use laravel_rust_authentication::{NewDeviceSignIn, NewDevicesLockedOut, ResetPasswordLink, revoke_everything};
 use serde_json::json;
 
@@ -531,8 +532,12 @@ async fn a_hidden_account_stays_out_of_everyones_log(app: Application) -> larave
 
 /// The entries `reader` may see, on page `page`, as [`visible`] lists them outside a request.
 async fn visible_to(app: &Application, reader: &User, whose: Whose, page: u64) -> laravel::Result<Vec<SecurityEntry>> {
-    app.scope(async || Ok(visible(reader, whose, Some(page)).await?.into_items()))
-        .await
+    app.scope(async || {
+        Ok(visible::<User>(&Reader::of(reader).await?, whose, Some(page))
+            .await?
+            .into_items())
+    })
+    .await
 }
 
 /// The status a refused listing fails with.
@@ -553,7 +558,7 @@ async fn the_entries_an_application_lists_follow_the_same_rule(app: Application)
     );
     assert_eq!((everyone[0].by_user_id, everyone[0].by_token_id), (None, None));
     assert!(everyone[0].by_someone_else);
-    assert!(visible_to(&app, &ada, Whose::Everyone, 2).await?.is_empty());
+    assert_eq!(visible_to(&app, &ada, Whose::Everyone, 2).await?, []);
     assert_eq!(
         refused(visible_to(&app, &ada, Whose::Account(root.id), 1).await),
         Some(404)
@@ -573,6 +578,27 @@ async fn the_entries_an_application_lists_follow_the_same_rule(app: Application)
     let all = visible_to(&app, &root, Whose::Everyone, 1).await?;
     assert_eq!(all.len(), 2);
     assert_eq!((all[0].by_user_id, all[0].by_token_id), (Some(root.id), Some(5)));
+
+    // ...and a reader the application narrows, such as Root through a token that may not see Root's peers, or a
+    // service account, which has no entries of its own...
+    let peers = laravel::db::table("users")
+        .select(["id"])
+        .filter(laravel::db::col("id").eq(root.id));
+    let narrowed = Reader::new(Some(root.id), true, Some(peers));
+    let seen = app
+        .scope(async || {
+            visible::<User>(&narrowed, Whose::Everyone, Some(1))
+                .await
+                .map(Paginator::into_items)
+        })
+        .await?;
+    assert_eq!(seen.len(), 1);
+    assert_eq!((seen[0].user_id, seen[0].by_user_id), (bob.id, None));
+    let service = Reader::new(None, true, None);
+    let own = app
+        .scope(async || visible::<User>(&service, Whose::Own, Some(1)).await.map(|_| ()))
+        .await;
+    assert_eq!(own.err().map(|error| error.status().as_u16()), Some(403));
 
     Ok(())
 }
