@@ -148,6 +148,10 @@ pub enum Loosening {
     MagicLinkForEveryone,
     /// Magic links now work longer than the recommended 10 minutes.
     MagicLinkLongerThanRecommended,
+    /// Anyone may now create an account.
+    RegistrationOpened,
+    /// The owner no longer gets a mail when their account signs in on a new device, the warning before an attack.
+    NewDeviceMailOff,
 }
 
 impl Default for Methods {
@@ -375,7 +379,7 @@ impl Methods {
             reason = "naming every setting is the point: a new one must say whether changing it opens something"
         )]
         let Self {
-            registration: _,
+            registration,
             email_verification: _,
             password_reset: _,
             two_factor,
@@ -383,7 +387,7 @@ impl Methods {
             magic_link,
             magic_link_minutes,
             passkeys: _,
-            new_device_mail: _,
+            new_device_mail,
         } = *self;
 
         let mut opened = Vec::new();
@@ -398,6 +402,12 @@ impl Methods {
         }
         if magic_link_minutes > LinkLifetime::RECOMMENDED && magic_link_minutes > before.magic_link_minutes {
             opened.push(Loosening::MagicLinkLongerThanRecommended);
+        }
+        if !before.registration && registration {
+            opened.push(Loosening::RegistrationOpened);
+        }
+        if before.new_device_mail && !new_device_mail {
+            opened.push(Loosening::NewDeviceMailOff);
         }
 
         opened

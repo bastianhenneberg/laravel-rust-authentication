@@ -530,3 +530,82 @@ async fn forgetting_a_remembered_browser(app: Application) -> laravel::Result<()
 
     Ok(())
 }
+
+#[laravel::test(app = with_database_sessions)]
+async fn a_theft_ends_every_session_of_the_account_the_thiefs_too(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let copied = remembered(&app, "ada@example.com").await;
+    let desk = sign_in(&app, "ada@example.com", false).await;
+
+    // The thief comes first: his browser gets a session and the new verifier...
+    let thief = come_back(&app, &copied).await;
+    thief.assert_ok();
+    app.travel(2.minutes());
+    come_back(&app, &copied).await.assert_redirect_to("/login");
+
+    app.get("/home")
+        .with_cookies_from(&thief)
+        .await
+        .assert_redirect_to("/login");
+    app.get("/home")
+        .with_cookies_from(&desk)
+        .await
+        .assert_redirect_to("/login");
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_remembered_browser_ended_in_the_list_is_signed_out_at_once(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let laptop = come_back(&app, &remembered(&app, "ada@example.com").await).await;
+    laptop.assert_ok();
+    let here = with_sudo(&app, &sign_in(&app, "ada@example.com", false).await).await;
+    let id = devices(&app, &here).await["remembered"][0]["id"]
+        .as_i64()
+        .unwrap_or_default();
+
+    app.delete(format!("/profile/remembered-devices/{id}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    app.get("/home")
+        .with_cookies_from(&laptop)
+        .await
+        .assert_redirect_to("/login");
+    app.get("/home").with_cookies_from(&here).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_old_cookie_from_elsewhere_within_the_minute_is_a_theft(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    let adas = remembered(&app, "ada@example.com").await;
+    let bobs = remembered(&app, "bob@example.com").await;
+    let mail = mail::fake();
+    come_back(&app, &adas).await.assert_ok();
+    come_back(&app, &bobs).await.assert_ok();
+    app.travel(30.seconds());
+
+    app.get("/home")
+        .cookie(REMEMBER, &adas)
+        .with_ip([203, 0, 113, 9])
+        .await
+        .assert_redirect_to("/login");
+    app.get("/home")
+        .cookie(REMEMBER, &bobs)
+        .header("user-agent", "Mozilla/5.0 (Windows NT 10.0) Firefox/140.0")
+        .await
+        .assert_redirect_to("/login");
+
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+    assert_eq!(remembered_rows(bob.id).await?, 0);
+    mail.assert_queued_times::<StolenRememberCookie>(2);
+
+    Ok(())
+}

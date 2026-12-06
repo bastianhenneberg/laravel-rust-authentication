@@ -521,11 +521,10 @@ async fn five_wrong_codes_in_a_row_warn_the_owner_once_an_hour(app: Application)
 }
 
 #[laravel::test(app = common::create)]
-async fn a_hundred_wrong_app_codes_spend_its_secret_but_not_the_recovery_codes(
-    app: Application,
-) -> laravel::Result<()> {
+async fn a_hundred_wrong_app_codes_spend_its_secret_for_new_devices_only(app: Application) -> laravel::Result<()> {
     app.freeze_second();
     let ada = User::named("Ada").await?;
+    let device = known_device(&app, "ada@example.com").await;
     let enabled = enabled(&app, "ada@example.com").await?;
     db::table(TABLE)
         .filter(col("user_id").eq(ada.id))
@@ -537,20 +536,16 @@ async fn a_hundred_wrong_app_codes_spend_its_secret_but_not_the_recovery_codes(
 
     events.assert_dispatched_where::<SecondFactorSpent>(|event| event.user_id == ada.id);
     assert_eq!(logged(Kind::SecondFactorSpent).await?, 1);
-    let right = challenge(
-        &app,
-        &password_step(&app, "ada@example.com").await,
-        &code_now(&enabled.otpauth_url),
-    )
-    .await;
+    let right = sign_in_with_code(&app, None, [203, 0, 113, 1], &code_now(&enabled.otpauth_url)).await;
     assert_refused(&right, WRONG_CODE);
-    challenge(
-        &app,
-        &password_step(&app, "ada@example.com").await,
-        &enabled.recovery_codes[0],
-    )
-    .await
-    .assert_ok();
+    app.travel(30.seconds());
+    sign_in_with_code(&app, Some(&device), [192, 0, 2, 1], &code_now(&enabled.otpauth_url))
+        .await
+        .assert_no_content();
+    assert_eq!(recovery_codes_left(&ada).await?, 8);
+    sign_in_with_code(&app, None, [203, 0, 113, 2], &enabled.recovery_codes[0])
+        .await
+        .assert_ok();
     let spent = status(&app, &enabled.session).await;
     assert_eq!(spent["app_spent"], true);
     app.post("/profile/two-factor")
@@ -563,9 +558,10 @@ async fn a_hundred_wrong_app_codes_spend_its_secret_but_not_the_recovery_codes(
 }
 
 #[laravel::test(app = common::create)]
-async fn a_hundred_wrong_recovery_codes_delete_them(app: Application) -> laravel::Result<()> {
+async fn a_hundred_wrong_recovery_codes_lock_them_for_new_devices_only(app: Application) -> laravel::Result<()> {
     app.freeze_second();
     let ada = User::named("Ada").await?;
+    let device = known_device(&app, "ada@example.com").await;
     let enabled = enabled(&app, "ada@example.com").await?;
     db::table(TABLE)
         .filter(col("user_id").eq(ada.id))
@@ -579,21 +575,29 @@ async fn a_hundred_wrong_recovery_codes_delete_them(app: Application) -> laravel
     )
     .await;
 
-    assert_eq!(recovery_codes_left(&ada).await?, 0);
-    challenge(
-        &app,
-        &password_step(&app, "ada@example.com").await,
-        &enabled.recovery_codes[0],
-    )
-    .await
-    .assert_unprocessable();
-    challenge(
-        &app,
-        &password_step(&app, "ada@example.com").await,
-        &code_now(&enabled.otpauth_url),
-    )
-    .await
-    .assert_no_content();
+    assert_eq!(recovery_codes_left(&ada).await?, 8, "kept for the owner's devices");
+    let refused = sign_in_with_code(&app, None, [203, 0, 113, 1], &enabled.recovery_codes[0]).await;
+    assert_refused(&refused, WRONG_CODE);
+    assert_eq!(recovery_codes_left(&ada).await?, 8, "the refused code isn't used up");
+    sign_in_with_code(&app, Some(&device), [192, 0, 2, 1], &enabled.recovery_codes[0])
+        .await
+        .assert_ok();
+    sign_in_with_code(&app, None, [203, 0, 113, 2], &code_now(&enabled.otpauth_url))
+        .await
+        .assert_no_content();
+
+    // New recovery codes count anew, also on new devices...
+    let fresh = app
+        .post("/profile/two-factor/recovery-codes")
+        .with_cookies_from(&enabled.session)
+        .json(json!({}))
+        .await;
+    fresh.assert_ok();
+    let code = fresh.json()["recovery_codes"][0]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    sign_in_with_code(&app, None, [203, 0, 113, 3], &code).await.assert_ok();
 
     Ok(())
 }

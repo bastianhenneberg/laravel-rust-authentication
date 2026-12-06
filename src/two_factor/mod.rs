@@ -3,7 +3,8 @@
 //! The secret is 160 random bits, kept encrypted with `APP_KEY` (RFC 4226 §4 R6), and works only once a first code
 //! confirmed it. Each time step counts once (RFC 6238 §5.2). Wrong codes count per account, five a minute and twenty an
 //! hour, and in a row in the database: from five the owner hears of it, at 100 the app's secret or the recovery codes
-//! are spent (NIST SP 800-63B §3.2.2) and only a new setup brings them back. Changing anything asks for sudo, which
+//! are spent for new devices (NIST SP 800-63B §3.2.2), as 100 wrong passwords lock them out, while the owner's known
+//! devices go on using them; a new setup or new recovery codes bring them back. Changing anything asks for sudo, which
 //! for an account with a second factor holds a code too.
 
 pub mod challenge;
@@ -72,7 +73,7 @@ pub enum State {
 #[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationTwoFactorStatus"))]
 pub struct Status {
     state: State,
-    /// Whether 100 wrong codes spent the app's secret: set it up again.
+    /// Whether 100 wrong codes from new devices spent the app's secret for them: set it up again.
     app_spent: bool,
     recovery_codes_left: u64,
     /// Only while a setup waits for its first code, and only for a session with sudo.
@@ -159,7 +160,8 @@ pub(crate) enum Checked {
 ///
 /// Counted like a password: by the known device of the account, or for new devices by IP and over all of them. A
 /// wrong one from a new device counts toward spending that kind; one from a known device counts toward forgetting the
-/// device, so someone who knows the password spends nothing the owner needs on their own browser.
+/// device. A spent kind takes no code from a new device, but still from a known one: someone who knows the password
+/// can't spend what the owner needs on their own browser.
 pub(crate) async fn check<U: AuthenticationUser>(user: &U, code: &str, request: &Request) -> laravel::Result<Checked> {
     let user_id = user.auth_id();
     let device = device::known(request, Some(user)).await?;
@@ -169,9 +171,18 @@ pub(crate) async fn check<U: AuthenticationUser>(user: &U, code: &str, request: 
     }
 
     let origin = Origin::of(request);
-    let (checked, kind) = match app_code(code) {
-        Some(digits) => (accept_app_code(user, &digits).await?, failures::Kind::App),
-        None => (codes::redeem(user_id, code).await?, failures::Kind::Recovery),
+    let digits = app_code(code);
+    let kind = if digits.is_some() {
+        failures::Kind::App
+    } else {
+        failures::Kind::Recovery
+    };
+    let checked = if device.is_none() && failures::spent(user_id, kind).await? {
+        false
+    } else if let Some(digits) = &digits {
+        accept_app_code(user, digits).await?
+    } else {
+        codes::redeem(user_id, code).await?
     };
     if !checked {
         failures::failed(user, kind, device.as_ref(), &origin).await?;
@@ -198,10 +209,10 @@ fn app_code(code: &str) -> Option<String> {
 }
 
 /// Whether `digits` is a code of the account's confirmed secret, for a time step later than the last one accepted;
-/// decided in the update, so two requests can't both use one. A spent secret takes none.
+/// decided in the update, so two requests can't both use one.
 async fn accept_app_code<U: AuthenticationUser>(user: &U, digits: &str) -> laravel::Result<bool> {
     let record = record(user.auth_id()).await?;
-    let (true, false, Some(secret)) = (record.on, record.app_spent, record.secret) else {
+    let (true, Some(secret)) = (record.on, record.secret) else {
         return Ok(false);
     };
     let Some(step) = step_of(user, &crypt::decrypt_string(&secret)?, digits)? else {

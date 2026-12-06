@@ -27,6 +27,9 @@ pub(crate) struct Assurance {
     user: i64,
     signed_in_at: Timestamp,
     factors: Vec<Factor>,
+    /// The remembered browser that signed the session in, whose end ends it.
+    #[serde(default)]
+    remembered: Option<i64>,
 }
 
 impl Assurance {
@@ -38,6 +41,15 @@ impl Assurance {
             user,
             signed_in_at: laravel::now().into(),
             factors,
+            remembered: None,
+        }
+    }
+
+    /// Signed in by the remembered browser `remembered`.
+    fn remembered(user: i64, remembered: i64) -> Self {
+        Self {
+            remembered: Some(remembered),
+            ..Self::new(user, vec![Factor::RememberedDevice])
         }
     }
 
@@ -77,7 +89,9 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
         // Asking first loads the user, also from a remember cookie, which puts them into the session...
         if let Some(user) = auth.user().await?
             && let Some(signed_in) = session.get::<Value>(SIGNED_IN).filter(|id| !id.is_null())
-            && let Some(reason) = self.ended(&user, &signed_in, session.get::<Assurance>(Assurance::KEY))
+            && let Some(reason) = self
+                .ended(&user, &signed_in, session.get::<Assurance>(Assurance::KEY))
+                .await?
         {
             tracing::warn!(user = user.auth_id(), reason, "A session was ended.");
             auth.logout().await?;
@@ -89,13 +103,14 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
         let mut renewed = None;
         if !signs_in::<U>(&request)
             && !auth.check().await?
-            && let Restored::User { user, cookie } = remember::restore::<U>(&request).await?
+            && let Restored::User {
+                user,
+                remembered,
+                cookie,
+            } = remember::restore::<U>(&request).await?
         {
             auth.login(&user).await?;
-            session.put(
-                Assurance::KEY,
-                Assurance::new(user.auth_id(), vec![Factor::RememberedDevice]),
-            );
+            session.put(Assurance::KEY, Assurance::remembered(user.auth_id(), remembered));
             security_log::record(user.auth_id(), Kind::Remembered, &Origin::of(&request)).await?;
             renewed = cookie;
         }
@@ -110,19 +125,29 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
 
 impl<U: AuthenticationUser> RequireAssurance<U> {
     /// Why the session of `user` ends now, if it does.
-    fn ended(&self, user: &U, signed_in: &Value, assurance: Option<Assurance>) -> Option<&'static str> {
+    async fn ended(
+        &self,
+        user: &U,
+        signed_in: &Value,
+        assurance: Option<Assurance>,
+    ) -> laravel::Result<Option<&'static str>> {
         let Some(assurance) = assurance.filter(|assurance| assurance.is_for(signed_in)) else {
-            return Some("signed in around the sign-in package");
+            return Ok(Some("signed in around the sign-in package"));
         };
         if !user.may_sign_in() {
-            return Some("the account may no longer sign in");
+            return Ok(Some("the account may no longer sign in"));
         }
         // On the calendar, so a span in days works too...
         if assurance.signed_in_at < Timestamp::from(laravel::now() - self.longest) {
-            return Some("it lasted as long as a session may");
+            return Ok(Some("it lasted as long as a session may"));
+        }
+        if let Some(remembered) = assurance.remembered
+            && !remember::still(remembered).await?
+        {
+            return Ok(Some("the remembered browser that signed it in was ended"));
         }
 
-        None
+        Ok(None)
     }
 }
 

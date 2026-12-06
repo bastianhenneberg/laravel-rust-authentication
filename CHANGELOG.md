@@ -16,6 +16,13 @@ All notable changes to this crate are documented here. The format follows
 - `settings_routes` (`GET` and `PUT /authentication`), for the installation's super admin; opening a setting asks for
   sudo.
 - `DELETE /two-factor-challenge` gives up a sign-in that waits for its code.
+- Opening registration and switching the mail on a new device off count as loosening (`Loosening::RegistrationOpened`,
+  `Loosening::NewDeviceMailOff`): they ask for sudo and are logged.
+- 100 wrong codes of a kind from new devices spend it for new devices only: the owner's known devices still sign in
+  with the app's codes and the recovery codes, which are no longer deleted.
+- A stolen remember cookie ends every session of the account, the thief's too, and a session a remembered browser
+  signed in ends with that browser, also when it is ended in the list of devices. Within the minute after a renewal
+  the verifier before counts only from the address and with the user agent that renewed it.
 - A browser gets a toast after each change, the new recovery codes on the page it goes back to, and the security log as
   a page.
 - `AuthenticationServiceProvider`, which ends every session the package didn't sign in at its next request, and

@@ -495,9 +495,9 @@ pub enum TwoFactorNews {
     RecoveryCodeUsed,
     /// Wrong codes were typed after the right password, five or more in a row.
     WrongCodes,
-    /// 100 wrong codes in a row spent the app's secret.
+    /// 100 wrong codes in a row from new devices spent the app's secret for them.
     AppSpent,
-    /// 100 wrong recovery codes in a row deleted the recovery codes.
+    /// 100 wrong recovery codes in a row from new devices spent the recovery codes for them.
     RecoveryCodesSpent,
 }
 
@@ -545,16 +545,16 @@ impl TwoFactorNotice {
                  kennt dein Passwort. Warst du es nicht, wähle über „Passwort vergessen“ sofort ein neues.",
             ),
             TwoFactorNews::AppSpent => (
-                "Authenticator-App gesperrt",
-                "Nach 100 falschen Codes in Folge nimmt dein Konto keine Codes deiner Authenticator-App mehr an. \
-                 Melde dich mit einem Ersatzcode an und richte die App neu ein. Wähle auch ein neues Passwort: Wer \
-                 die Codes geraten hat, kennt es.",
+                "Authenticator-App für neue Geräte gesperrt",
+                "Nach 100 falschen Codes in Folge nimmt dein Konto auf neuen Geräten keine Codes deiner \
+                 Authenticator-App mehr an. Auf Geräten, auf denen du schon angemeldet warst, geht es weiter. Richte \
+                 die App dort neu ein und wähle auch ein neues Passwort: Wer die Codes geraten hat, kennt es.",
             ),
             TwoFactorNews::RecoveryCodesSpent => (
-                "Ersatzcodes gelöscht",
-                "Nach 100 falschen Ersatzcodes in Folge sind die Ersatzcodes deines Kontos gelöscht. Melde dich mit \
-                 deiner Authenticator-App an und lass dir neue geben. Wähle auch ein neues Passwort: Wer die Codes \
-                 geraten hat, kennt es.",
+                "Ersatzcodes für neue Geräte gesperrt",
+                "Nach 100 falschen Ersatzcodes in Folge nimmt dein Konto auf neuen Geräten keine Ersatzcodes mehr an. \
+                 Auf Geräten, auf denen du schon angemeldet warst, gelten sie weiter. Lass dir dort neue geben und \
+                 wähle auch ein neues Passwort: Wer die Codes geraten hat, kennt es.",
             ),
         }
     }
@@ -590,16 +590,16 @@ impl TwoFactorNotice {
                  knows your password. If it wasn't you, choose a new one with \"Forgot password\" now.",
             ),
             TwoFactorNews::AppSpent => (
-                "Authenticator app locked",
-                "After 100 wrong codes in a row, your account takes no codes from your authenticator app any more. \
-                 Sign in with a recovery code and set the app up again. Choose a new password, too: whoever guessed \
-                 the codes knows it.",
+                "Authenticator app locked for new devices",
+                "After 100 wrong codes in a row, your account takes no codes from your authenticator app on new \
+                 devices any more. Devices you were signed in on before go on as they were. Set the app up again \
+                 there and choose a new password, too: whoever guessed the codes knows it.",
             ),
             TwoFactorNews::RecoveryCodesSpent => (
-                "Recovery codes deleted",
-                "After 100 wrong recovery codes in a row, your account's recovery codes are deleted. Sign in with \
-                 your authenticator app and get new ones. Choose a new password, too: whoever guessed the codes \
-                 knows it.",
+                "Recovery codes locked for new devices",
+                "After 100 wrong recovery codes in a row, your account takes no recovery codes on new devices any \
+                 more. On devices you were signed in on before they still work. Get new ones there and choose a new \
+                 password, too: whoever guessed the codes knows it.",
             ),
         }
     }
@@ -655,8 +655,8 @@ impl Mailable for StolenRememberCookie {
                 "Ein Anmelde-Cookie deines Kontos wurde kopiert",
                 format!(
                     "Ein Browser hat sich mit einem alten Cookie von „Angemeldet bleiben“ gemeldet. Das heißt: \
-                     Jemand hat das Cookie eines deiner Browser kopiert. Wir haben jeden Browser abgemeldet, der \
-                     angemeldet bleiben sollte.\n\n\
+                     Jemand hat das Cookie eines deiner Browser kopiert. Wir haben dein Konto auf allen Geräten \
+                     abgemeldet.\n\n\
                      Wann: {at}\nGerät: {}\nIP-Adresse: {}\n\n\
                      Melde dich neu an und wähle über „Passwort vergessen“ ein neues Passwort. Prüfe den Browser, \
                      dem du nicht traust, und melde dich:\n\n{}",
@@ -669,7 +669,7 @@ impl Mailable for StolenRememberCookie {
                 "A sign-in cookie of your account was copied",
                 format!(
                     "A browser came with an old \"stay signed in\" cookie. That means someone copied the cookie of \
-                     one of your browsers. We signed out every browser that was to stay signed in.\n\n\
+                     one of your browsers. We signed your account out on every device.\n\n\
                      When: {at}\nDevice: {}\nIP address: {}\n\n\
                      Sign in again and choose a new password with \"Forgot password\". Check the browser you don't \
                      trust, and let someone know:\n\n{}",

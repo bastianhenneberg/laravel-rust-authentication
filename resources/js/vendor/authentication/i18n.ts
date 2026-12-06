@@ -82,7 +82,8 @@ const en = {
     'authentication.two_factor.off': 'Off',
     'authentication.two_factor.pending': 'Waits for the first code',
     'authentication.two_factor.required': 'This account has to sign in with a second factor.',
-    'authentication.two_factor.spent': 'Too many wrong codes used up the app. Set it up again.',
+    'authentication.two_factor.spent':
+        'Too many wrong codes from new devices locked the app for them. Set it up again.',
     'authentication.two_factor.start': 'Set up',
     'authentication.two_factor.restart': 'Set up again',
     'authentication.two_factor.scan': 'Scan the QR code with your authenticator app, or type the key.',
@@ -251,7 +252,8 @@ const de: Record<MessageKey, string> = {
     'authentication.two_factor.off': 'Aus',
     'authentication.two_factor.pending': 'Wartet auf den ersten Code',
     'authentication.two_factor.required': 'Dieses Konto muss sich mit einem zweiten Faktor anmelden.',
-    'authentication.two_factor.spent': 'Zu viele falsche Codes haben die App verbraucht. Richte sie neu ein.',
+    'authentication.two_factor.spent':
+        'Zu viele falsche Codes von neuen Geräten haben die App für sie gesperrt. Richte sie neu ein.',
     'authentication.two_factor.start': 'Einrichten',
     'authentication.two_factor.restart': 'Neu einrichten',
     'authentication.two_factor.scan': 'Scanne den QR-Code mit deiner Authenticator-App oder tippe den Schlüssel ab.',

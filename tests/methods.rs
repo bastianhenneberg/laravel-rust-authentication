@@ -164,7 +164,9 @@ fn loosens_names_every_loosening() {
         .with_two_factor(TwoFactor::Optional)
         .with_managers_need_second_factor(false)
         .with_magic_link(MagicLink::Everyone)
-        .with_magic_link_minutes(LinkLifetime::minutes(15).expect("15 minutes"));
+        .with_magic_link_minutes(LinkLifetime::minutes(15).expect("15 minutes"))
+        .with_registration(true)
+        .with_new_device_mail(false);
     let required = before.with_two_factor(TwoFactor::Required);
 
     assert_eq!(
@@ -174,6 +176,8 @@ fn loosens_names_every_loosening() {
             Loosening::ManagersNoLongerNeedSecondFactor,
             Loosening::MagicLinkForEveryone,
             Loosening::MagicLinkLongerThanRecommended,
+            Loosening::RegistrationOpened,
+            Loosening::NewDeviceMailOff,
         ]
     );
     let off = before.with_two_factor(TwoFactor::Off);
@@ -322,6 +326,25 @@ async fn a_token_may_make_sign_in_stricter(app: Application) -> laravel::Result<
         .assert_no_content();
 
     assert_eq!(read(&app).await?.two_factor(), TwoFactor::Required);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_token_can_neither_open_registration_nor_switch_the_new_device_mail_off(
+    app: Application,
+) -> laravel::Result<()> {
+    let opened = Methods::default().with_registration(true);
+    let quiet = Methods::default().with_new_device_mail(false);
+
+    let registration = app.scope(async move || opened.save_without_sudo().await).await;
+    let mail = app.scope(async move || quiet.save_without_sudo().await).await;
+
+    assert!(registration.is_err());
+    assert!(mail.is_err());
+    let methods = read(&app).await?;
+    assert!(!methods.registration());
+    assert!(methods.new_device_mail());
 
     Ok(())
 }

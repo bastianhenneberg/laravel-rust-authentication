@@ -154,7 +154,7 @@ export type AuthenticationTwoFactorState = "off" | "pending" | "on";
  */
 export type AuthenticationTwoFactorStatus = { state: AuthenticationTwoFactorState, 
 /**
- * Whether 100 wrong codes spent the app's secret: set it up again.
+ * Whether 100 wrong codes from new devices spent the app's secret for them: set it up again.
  */
 app_spent: boolean, recovery_codes_left: number, 
 /**

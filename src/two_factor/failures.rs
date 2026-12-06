@@ -1,7 +1,8 @@
 //! Wrong codes in a row from new devices, of the app and of the recovery codes apart (NIST SP 800-63B §3.2.2 counts per
 //! authenticator). From five the owner gets a mail, at most one an hour: someone who knows the password is trying. At
-//! 100 that kind is spent: the app's secret takes no code any more, the recovery codes are deleted. Only a code of the
-//! same kind that works starts the count anew; a new password doesn't, or each reset would bring 100 more tries.
+//! 100 that kind is spent for new devices, as 100 wrong passwords lock them out: they get no further with it, while
+//! the owner's known devices still sign in with it. Only a code of the same kind that works starts the count anew; a
+//! new password doesn't, or each reset would bring 100 more tries.
 //!
 //! A wrong code from a known device counts toward forgetting the device, as a wrong password does, not toward spending:
 //! someone who knows the password can't spend what the owner needs on their own browser.
@@ -10,7 +11,7 @@ use laravel::db::{self, col, values};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
-use super::{TABLE, codes, notify};
+use super::{TABLE, notify};
 use crate::device::{self, KnownDevice};
 use crate::events::{SecondFactorFailed, SecondFactorSpent};
 use crate::mail::TwoFactorNews;
@@ -44,6 +45,16 @@ impl Kind {
             Self::Recovery => "recovery_spent_at",
         }
     }
+}
+
+/// Whether 100 wrong codes of `kind` from new devices spent it for them.
+pub(super) async fn spent(user_id: i64, kind: Kind) -> laravel::Result<bool> {
+    Ok(db::table(TABLE)
+        .filter(col("user_id").eq(user_id))
+        .value::<Option<Timestamp>>(kind.spent_at())
+        .await?
+        .flatten()
+        .is_some())
 }
 
 /// Counts a wrong code of `kind` from `device`, or from a new device; the database adds one at a time, so parallel
@@ -125,10 +136,11 @@ pub(super) async fn failed<U: AuthenticationUser>(
 
 async fn spend<U: AuthenticationUser>(user: &U, kind: Kind, origin: &Origin) -> laravel::Result<()> {
     let user_id = user.auth_id();
-    tracing::warn!(user = user_id, kind = ?kind, "100 wrong codes in a row spent a second factor.");
-    if kind == Kind::Recovery {
-        codes::forget(user_id).await?;
-    }
+    tracing::warn!(
+        user = user_id,
+        kind = ?kind,
+        "100 wrong codes in a row spent a second factor for new devices."
+    );
     security_log::record(user_id, security_log::Kind::SecondFactorSpent, origin).await?;
     SecondFactorSpent { user_id }.dispatch().await?;
 

@@ -30,10 +30,12 @@ magic links besides. [Deutsch](README.de.md)
 - **Staying signed in, per browser.** With `"remember": true` at `POST /login` (also through the code step), the
   browser stays signed in for 30 days from then, never longer (OWASP ASVS 7.3.2). Its cookie holds a selector and a
   verifier the database keeps only as SHA-256; each use renews the verifier. An old verifier that comes back means the
-  cookie was copied: every remembered browser of the account ends, the owner gets a mail (`StolenRememberCookie`) and
-  the event `RememberedDeviceStolen` fires; one used within a minute after the renewal still counts, for requests that
-  crossed. A remembered browser signs in only while `may_sign_in` says yes and the password is the one it was
-  remembered with; a new password, switching on a second factor and a sign-in as anyone in that browser end it.
+  cookie was copied: every remembered browser and every session of the account ends, the thief's too, the owner gets a
+  mail (`StolenRememberCookie`) and the event `RememberedDeviceStolen` fires (OWASP Session Management). Within a
+  minute after the renewal the one before still counts, for requests that crossed, but only from the address and with
+  the user agent that renewed it. A remembered browser signs in only while `may_sign_in` says yes and the password is
+  the one it was remembered with; a new password, switching on a second factor and a sign-in as anyone in that browser
+  end it. A session the remembered browser signed in ends with it, also when it is ended in the list of devices.
   Signing out ends only this browser. The framework's remember cookie, one token for all browsers of an account, is
   never used.
 - **The account's devices.** Among `account_routes`, `GET /devices` lists the browsers signed in now (browser, IP,
@@ -47,7 +49,9 @@ magic links besides. [Deutsch](README.de.md)
   verification, password reset, a second factor (off, optional, required; required of those who manage others by
   default), magic links (off, only for accounts with a second factor, everyone) and how long they work (5–15 minutes,
   10 by default), passkeys, and a mail on sign-in from a new device. A setting that can't be read is taken in its safe
-  direction. `Methods::loosens` names each change that opens something. `Methods::save` stores them after the
+  direction. `Methods::loosens` names each change that opens something: a second factor no longer required of
+  everyone or of the managers, magic links for everyone or longer than 10 minutes, registration opened, and the mail
+  on a new device switched off, the owner's warning before an attack. `Methods::save` stores them after the
   saver's sudo and logs each change that opens something (`SettingLoosened`); `Methods::save_without_sudo`, for an API
   token, stores only what opens nothing and refuses the rest with `403` (OWASP ASVS 6.1.3).
 - **A forgotten password.** `POST /forgot-password` mails a link, the same answer for every address and as fast: the
@@ -102,8 +106,9 @@ magic links besides. [Deutsch](README.de.md)
   (RFC 6238). Codes are counted like passwords: 5 a minute and 20 an hour per known device of the account, and from
   new devices 5 a minute per IP and 20 an hour over all of them, so someone who knows the password never holds the
   owner back on their own browser. Wrong codes in a row from new devices: from five the owner gets a mail (at most one
-  an hour), and at 100 the app's secret takes no code any more or the recovery codes are deleted (NIST SP 800-63B
-  §3.2.2), each counted apart. Only a code of the same kind that works starts its count anew; a new password doesn't.
+  an hour), and at 100 the app's secret or the recovery codes take no code from a new device any more (NIST SP 800-63B
+  §3.2.2), each counted apart; as with 100 wrong passwords, the owner's known devices go on using them, and a new setup
+  or new recovery codes bring them back for new devices. Only a code of the same kind that works starts its count anew; a new password doesn't.
   Wrong codes from a known device spend nothing: they count with its wrong passwords, and ten in a row make it a new
   device, with a mail to the owner.
 - **Recovery codes** as `XXXXXX-XXXXXX-XXXXXX` in Crockford's base32: case, spaces and dashes don't matter, and `O`
