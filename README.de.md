@@ -231,10 +231,10 @@ Das Crate hinzufügen, mit den Seiten, wenn man sie will, und seinen Hilfen für
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.1", features = ["ui"] }
+laravel-rust-authentication = { version = "0.2", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.1", features = ["testing"] }
+laravel-rust-authentication = { version = "0.2", features = ["testing"] }
 ```
 
 `AuthenticationUser` für den Benutzertyp umsetzen: seine Adresse, sein Name, ob er sich anmelden darf, die Sprache

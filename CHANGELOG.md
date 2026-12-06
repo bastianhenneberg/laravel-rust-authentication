@@ -4,7 +4,9 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-06
+
+Run `laravel migrate` after updating: the sign-in links have a table of their own. Nothing of 0.1.0 changes.
 
 ### Added
 
@@ -16,6 +18,8 @@ All notable changes to this crate are documented here. The format follows
 - The settings `magic_link` (`MagicLink`: off, with a second factor, everyone) and `magic_link_minutes`
   (`LinkLifetime`, 5–15, default 10), with the loosenings `Loosening::MagicLinkForEveryone` and
   `Loosening::MagicLinkLongerThanRecommended`. While mail doesn't go out, `Methods::in_effect` switches links off.
+  `PUT /authentication` takes both; a client that leaves them out, as one written for 0.1.0 does, keeps them as they
+  are.
 - The README says what the `testing` feature brings serves tests only and may change in any release, outside semantic
   versioning.
 - `Factor::MagicLink`, `Kind::MagicLinkSent`, the mail `MagicLinkMail` and the messages

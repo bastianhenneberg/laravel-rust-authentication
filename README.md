@@ -209,10 +209,10 @@ Add the crate, with the pages if you want them, and its helpers for your tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.1", features = ["ui"] }
+laravel-rust-authentication = { version = "0.2", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.1", features = ["testing"] }
+laravel-rust-authentication = { version = "0.2", features = ["testing"] }
 ```
 
 Implement `AuthenticationUser` for your user type: its address, its name, whether it may sign in, the language of its
