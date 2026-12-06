@@ -10,7 +10,7 @@ use laravel::testing::prelude::*;
 use laravel::{event, mail};
 use laravel_rust_authentication::events::{LockedOut, SignInFailed, SignedIn, SignedOut};
 use laravel_rust_authentication::passwords::INVALID_LINK;
-use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::security_log::{Kind, SecurityEntry, SecurityEvent, Whose, visible};
 use laravel_rust_authentication::{NewDeviceSignIn, NewDevicesLockedOut, ResetPasswordLink, revoke_everything};
 use serde_json::json;
 
@@ -525,6 +525,54 @@ async fn a_hidden_account_stays_out_of_everyones_log(app: Application) -> larave
     json(&root, format!("/admin/security-log?user={}", root.id))
         .await
         .assert_ok();
+
+    Ok(())
+}
+
+/// The entries `reader` may see, on page `page`, as [`visible`] lists them outside a request.
+async fn visible_to(app: &Application, reader: &User, whose: Whose, page: u64) -> laravel::Result<Vec<SecurityEntry>> {
+    app.scope(async || Ok(visible(reader, whose, Some(page)).await?.into_items()))
+        .await
+}
+
+/// The status a refused listing fails with.
+fn refused(listed: laravel::Result<Vec<SecurityEntry>>) -> Option<u16> {
+    listed.err().map(|error| error.status().as_u16())
+}
+
+// What an application lists, such as through MCP, follows the same rule as the pages, from the one function...
+#[laravel::test(app = common::create)]
+async fn the_entries_an_application_lists_follow_the_same_rule(app: Application) -> laravel::Result<()> {
+    let (ada, root, bob) = root_among_managers().await?;
+
+    let everyone = visible_to(&app, &ada, Whose::Everyone, 1).await?;
+    assert_eq!(everyone.len(), 1);
+    assert_eq!(
+        (everyone[0].user_id, everyone[0].kind),
+        (bob.id, Kind::FirstPasswordLinkSent)
+    );
+    assert_eq!((everyone[0].by_user_id, everyone[0].by_token_id), (None, None));
+    assert!(everyone[0].by_someone_else);
+    assert!(visible_to(&app, &ada, Whose::Everyone, 2).await?.is_empty());
+    assert_eq!(
+        refused(visible_to(&app, &ada, Whose::Account(root.id), 1).await),
+        Some(404)
+    );
+    assert_eq!(
+        refused(visible_to(&app, &ada, Whose::Account(999_999), 1).await),
+        Some(404)
+    );
+    assert_eq!(refused(visible_to(&app, &bob, Whose::Everyone, 1).await), Some(403));
+    assert_eq!(
+        refused(visible_to(&app, &bob, Whose::Account(bob.id), 1).await),
+        Some(403)
+    );
+
+    let own = visible_to(&app, &bob, Whose::Own, 1).await?;
+    assert_eq!((own[0].by_user_id, own[0].by_someone_else), (None, true));
+    let all = visible_to(&app, &root, Whose::Everyone, 1).await?;
+    assert_eq!(all.len(), 2);
+    assert_eq!((all[0].by_user_id, all[0].by_token_id), (Some(root.id), Some(5)));
 
     Ok(())
 }

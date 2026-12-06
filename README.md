@@ -164,8 +164,10 @@ link by mail and with passkeys are not in this release. [Deutsch](README.de.md)
   `authentication:reset-two-factor {email}` does the same from the console, also for the last manager.
 - **A security log** of sign-ins, failures, locks and sign-outs with IP and browser, kept 90 days and pruned every
   day (`authentication:prune`). `account_routes` lists the owner's own entries, `admin_routes` everyone's, only to an
-  account whose `manages_accounts` says so (`403` for any other); the events `SignedIn`, `SignInFailed`, `LockedOut`,
-  `SignInRefused`, `DeviceForgotten` and `SignedOut` are there for the application's listeners.
+  account whose `manages_accounts` says so (`403` for any other). Only the package writes the log: an application
+  reads it with `security_log::visible(reader, whose, page)`, which lists the entries `reader` may see by the same
+  rule as the pages, such as for an API. The events `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`,
+  `DeviceForgotten` and `SignedOut` are there for the application's listeners.
 - **A mail on a sign-in from a new device**, in the account's language, with time, browser, IP and what to do if it
   wasn't them; at most one in ten minutes, switched off with the setting `new_device_mail`. Security mails name the
   contact the application gives with `security_contact`.
