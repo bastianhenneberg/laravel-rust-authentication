@@ -81,6 +81,8 @@ pub struct SecurityEvent {
     pub user_id: i64,
     /// Someone else who did it, such as an administrator.
     pub by_user_id: Option<i64>,
+    /// The MCP token they did it with, if not in the browser.
+    pub by_token_id: Option<i64>,
     /// What happened.
     pub kind: Kind,
     /// Where the request came from.
@@ -124,9 +126,25 @@ pub(crate) async fn record(user_id: i64, kind: Kind, origin: &Origin) -> laravel
 
 /// Logs what `by`, someone else such as an administrator, did to the account.
 pub(crate) async fn record_by(user_id: i64, by: Option<i64>, kind: Kind, origin: &Origin) -> laravel::Result<()> {
+    store(user_id, by, None, kind, origin).await
+}
+
+/// Notes `kind` for `user_id`, done by `by` with the MCP token `token`, or in the browser without one.
+pub(crate) async fn record_by_token(
+    user_id: i64,
+    by: i64,
+    token: Option<i64>,
+    kind: Kind,
+    origin: &Origin,
+) -> laravel::Result<()> {
+    store(user_id, Some(by), token, kind, origin).await
+}
+
+async fn store(user_id: i64, by: Option<i64>, token: Option<i64>, kind: Kind, origin: &Origin) -> laravel::Result<()> {
     create!(SecurityEvent {
         user_id: user_id,
         by_user_id: by,
+        by_token_id: token,
         kind: kind,
         ip: origin.ip.clone(),
         user_agent: origin.user_agent.clone(),

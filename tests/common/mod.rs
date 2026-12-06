@@ -7,7 +7,8 @@ use laravel::testing::prelude::*;
 use laravel_rust_authentication::passwords;
 use laravel_rust_authentication::two_factor::RequireSecondFactor;
 use laravel_rust_authentication::{
-    AuthenticationServiceProvider, AuthenticationUser, EmailAddress, Locale, Methods, SignUp, Sudo, TwoFactor,
+    AuthenticationServiceProvider, AuthenticationUser, EmailAddress, Locale, ManageProof, Methods, SignUp, Sudo,
+    TwoFactor,
 };
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
@@ -208,8 +209,10 @@ async fn first_password_link(
     let Some(user) = User::find(id).await? else {
         return Err(laravel::abort(404));
     };
-    let sent =
-        passwords::send_first_password_link(&sudo, &passwords, &user, |_, url| Welcome { url }, &request).await?;
+    let Some(proof) = ManageProof::confirmed(&sudo, &user).await? else {
+        return Err(laravel::abort(403));
+    };
+    let sent = passwords::send_first_password_link(&proof, &passwords, |_, url| Welcome { url }, &request).await?;
 
     Ok(format!("{sent:?}").into_response())
 }

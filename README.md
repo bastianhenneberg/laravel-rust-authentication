@@ -64,9 +64,12 @@ magic links besides. [Deutsch](README.de.md)
   a second factor. The event `PasswordChanged` lets the application end what the old password let in, such as API
   tokens; its `by_link` says the password came by a link from the account's mail, which proves the address.
 - **A first password.** For an account an administrator created, `passwords::send_first_password_link` mails a link in
-  the application's own mail. It is a reset link to the same page, and it works while resetting is switched off, for an
-  account whose `awaits_first_password` says yes. It shares the window of reset links: one per account in 15 minutes,
-  and the answer says how long to wait.
+  the application's own mail. It takes a `ManageProof`: the administrator may look after this account, as for resetting
+  a second factor, and confirmed who they are, with `ManageProof::confirmed` from their `Sudo`, or, with the
+  `mcp-access` feature, with `ManageProof::by_token` from an MCP call whose token is their own and may write in the
+  area. The log notes who sent it and the token. It is a reset link to the same page, and it works while resetting is
+  switched off, for an account whose `awaits_first_password` says yes. It shares the window of reset links: one per
+  account in 15 minutes, and the answer says how long to wait.
 - **Passwords as NIST asks.** At least 15 characters whatever the second factor's setting, no composition rules,
   at most 72 bytes (bcrypt's limit, refused rather than cut). That is 72 letters of plain ASCII, but fewer with
   umlauts or other scripts, which take two to four bytes each: a long passphrase full of them can hit it before NIST's
@@ -167,6 +170,7 @@ magic links besides. [Deutsch](README.de.md)
 | Feature | Default | What it does |
 | --- | --- | --- |
 | `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
+| `mcp-access` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.2: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
 
 ## Install
 
@@ -273,7 +277,12 @@ The pages show these messages as the server sends them, so a language without th
 - Mount `settings_routes` only behind a check that the user is the installation's super admin: the package doesn't
   know who that is.
 - Tell the package with `mail_works` whether mail goes out, if it can fail: while it says no, resetting and registering
-  are off, as their links would never arrive, and the settings page says why. Without it, mail counts as working.
+  are off, as their links would never arrive, and the settings page says why. Without it, mail counts as working. It
+  is asked on every visit to the sign-in, forgot-password and sign-up pages and their requests, so answer from
+  something stored, such as the last test mail, never by sending one.
+- Answer `awaits_first_password` with no once the account has a password of its own: listen for `PasswordChanged`
+  and clear the application's marker there. Otherwise the first-password link keeps working while resetting is
+  switched off.
 - A list of accounts reads who has a second factor with `two_factor::enabled_since`, in one query. A tool no browser
   uses, such as one for MCP, reads `two_factor::status_of` and `devices::list`: the status without the secret of a
   waiting setup, the devices without one of them being this browser. Changing them stays in the browser, after sudo.

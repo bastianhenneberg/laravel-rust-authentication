@@ -25,21 +25,21 @@ use crate::{AuthenticationUser, EmailAddress, ManageProof};
 ///
 /// # Errors
 ///
-/// `404` for no such account; `403` when [`ManageProof::of`] gives none, also for the manager's own account; `423`
-/// without sudo; [`NOT_ON`] while the account has none.
+/// `404` for no such account; `403` when [`ManageProof::confirmed`] gives none, also for the manager's own account;
+/// `423` without sudo; [`NOT_ON`] while the account has none.
 pub async fn destroy<U: AuthenticationUser>(
     manager: Authenticated<U>,
     session: Session,
     Params(user): Params<i64>,
     request: Request,
 ) -> laravel::Result<Response> {
-    let Some(_sudo) = Sudo::current(&session, &*manager) else {
+    let Some(sudo) = Sudo::current(&session, &*manager) else {
         return sudo::required(&request);
     };
     let Some(target) = U::find_by_id(user).await? else {
         return Err(laravel::abort(StatusCode::NOT_FOUND));
     };
-    let Some(proof) = ManageProof::of(&*manager, &target).await? else {
+    let Some(proof) = ManageProof::confirmed(&sudo, &target).await? else {
         return Err(laravel::abort(StatusCode::FORBIDDEN));
     };
 

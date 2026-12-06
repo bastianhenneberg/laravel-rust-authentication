@@ -19,7 +19,7 @@ use crate::mail::{PasswordChangedNotice, ResetPasswordLink};
 use crate::password_rules::{Context, normalized, refusal};
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
-use crate::{AuthenticationUser, EmailAddress, Methods, SecurityContact, device, throttle, toast};
+use crate::{AuthenticationUser, EmailAddress, ManageProof, Methods, SecurityContact, device, throttle, toast};
 
 /// How long a reset link waits at least before a new one replaces it.
 const LINK_LASTS_AT_LEAST_MINUTES: i64 = 15;
@@ -347,12 +347,12 @@ pub enum FirstPasswordLink {
     NotAwaited,
 }
 
-/// Mails `user`, which an administrator created, a link to choose its first password.
+/// Mails the proof's target, an account an administrator created, a link to choose its first password.
 ///
-/// The mail is the one `mail` makes from the account and the link. The administrator confirmed who they are with
-/// `sudo`; whether they may look after `user` at all, the application decides before. The link opens the page of a reset link, also while resetting is switched
-/// off, and works like one: its token in the fragment, once, for 60 minutes. One link of either kind goes out per
-/// account in 15 minutes. The account's log notes who sent it.
+/// The mail is the one `mail` makes from the account and the link. The [`ManageProof`] says that the administrator
+/// may look after the account and confirmed who they are. The link opens the page of a reset link, also while
+/// resetting is switched off, and works like one: its token in the fragment, once, for 60 minutes. One link of either
+/// kind goes out per account in 15 minutes. The account's log notes who sent it, and the MCP token they sent it with.
 ///
 /// Only a confirmation the session holds makes a [`Sudo`]; no code can make one up:
 ///
@@ -366,9 +366,8 @@ pub enum FirstPasswordLink {
 ///
 /// Fails when the link can't be stored or the mail can't be queued.
 pub async fn send_first_password_link<U, M>(
-    sudo: &Sudo<'_, U>,
+    proof: &ManageProof<'_, U>,
     passwords: &Passwords<U>,
-    user: &U,
     mail: impl FnOnce(&U, String) -> M + Send,
     request: &Request,
 ) -> laravel::Result<FirstPasswordLink>
@@ -376,6 +375,7 @@ where
     U: AuthenticationUser,
     M: Mailable + 'static,
 {
+    let user = proof.target();
     if !user.awaits_first_password() || !user.may_sign_in() {
         return Ok(FirstPasswordLink::NotAwaited);
     }
@@ -394,9 +394,10 @@ where
             mail::to(user.email()).queue(mail(&user, url)).await
         })
         .await?;
-    security_log::record_by(
+    security_log::record_by_token(
         user.auth_id(),
-        Some(sudo.user().auth_id()),
+        proof.actor().auth_id(),
+        proof.token(),
         Kind::FirstPasswordLinkSent,
         &Origin::of(request),
     )

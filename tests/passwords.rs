@@ -390,20 +390,45 @@ fn welcome_fragment(mail: &mail::MailFake) -> (String, String) {
 }
 
 async fn switch_resetting_off(app: &Application) -> laravel::Result<()> {
+    switch(app, "password_reset", false).await
+}
+
+/// Sets one of the sign-in switches, the others as they are.
+async fn switch(app: &Application, name: &str, on: bool) -> laravel::Result<()> {
     app.scope(laravel_rust_authentication::Methods::current).await?;
+    let stored: Option<String> = laravel::db::table("features")
+        .filter(laravel::db::col("name").eq("authentication_methods"))
+        .value("value")
+        .await?;
+    let mut methods: serde_json::Value = serde_json::from_str(&stored.unwrap_or_default())?;
+    methods[name] = json!(on);
     laravel::db::table("features")
         .filter(laravel::db::col("name").eq("authentication_methods"))
-        .update(laravel::db::values! { value: json!({ "password_reset": false }).to_string() })
+        .update(laravel::db::values! { value: methods.to_string() })
         .await?;
 
     Ok(())
 }
 
-/// An administrator signed in, who confirmed who they are and mails `user` the link to its first password.
+/// `name`, an administrator who signs in without a second factor.
+async fn administrator(app: &Application, name: &str) -> laravel::Result<User> {
+    let mut user = User::named(name).await?;
+    update!(user { is_admin: true }).await?;
+    switch(app, "managers_need_second_factor", false).await?;
+
+    Ok(user)
+}
+
+/// Root, an administrator, signed in, who confirmed who they are and mails `user` the link to its first password.
 async fn first_password_link(app: &Application, user: &User) -> TestResponse {
+    first_password_link_by(app, "root@example.com", user).await
+}
+
+/// `email` signed in, who confirmed who they are and mails `user` the link to its first password.
+async fn first_password_link_by(app: &Application, email: &str, user: &User) -> TestResponse {
     let admin = app
         .post("/login")
-        .json(json!({ "email": "root@example.com", "password": PASSWORD }))
+        .json(json!({ "email": email, "password": PASSWORD }))
         .await;
     admin.assert_no_content();
     let confirmed = app
@@ -421,7 +446,7 @@ async fn first_password_link(app: &Application, user: &User) -> TestResponse {
 
 #[laravel::test(app = common::create)]
 async fn a_first_password_link_works_while_resetting_is_switched_off(app: Application) -> laravel::Result<()> {
-    User::named("Root").await?;
+    let root = administrator(&app, "Root").await?;
     let newcomer = User::named("Newcomer").await?;
     switch_resetting_off(&app).await?;
     let mail = mail::fake();
@@ -438,17 +463,12 @@ async fn a_first_password_link_works_while_resetting_is_switched_off(app: Applic
                 .is_some_and(|text| text.contains("http://localhost/reset-password#token="))
     });
     let (token, email) = welcome_fragment(&mail);
-    let root = User::query()
-        .filter(User::name.eq("Root"))
-        .first()
-        .await?
-        .map(|root| root.id);
     let logged = SecurityEvent::query()
         .filter(SecurityEvent::user_id.eq(newcomer.id))
         .filter(SecurityEvent::kind.eq(Kind::FirstPasswordLinkSent))
         .first()
         .await?;
-    assert_eq!(logged.and_then(|entry| entry.by_user_id), root);
+    assert_eq!(logged.and_then(|entry| entry.by_user_id), Some(root.id));
 
     reset(&app, &token, &email, NEW_PASSWORD).await.assert_no_content();
     events.assert_dispatched_where::<PasswordChanged>(|event| event.user_id == newcomer.id && event.by_link);
@@ -476,7 +496,7 @@ async fn a_reset_link_of_an_account_that_awaits_nothing_stops_when_resetting_is_
 
 #[laravel::test(app = common::create)]
 async fn an_account_gets_one_first_password_link_in_fifteen_minutes(app: Application) -> laravel::Result<()> {
-    User::named("Root").await?;
+    administrator(&app, "Root").await?;
     let newcomer = User::named("Newcomer").await?;
     let mail = mail::fake();
 
@@ -491,8 +511,43 @@ async fn an_account_gets_one_first_password_link_in_fifteen_minutes(app: Applica
 }
 
 #[laravel::test(app = common::create)]
+async fn only_a_manager_who_may_look_after_the_account_sends_its_first_password_link(
+    app: Application,
+) -> laravel::Result<()> {
+    let newcomer = User::named("Newcomer").await?;
+    User::named("Ada").await?;
+    let bob = administrator(&app, "Bob").await?;
+    let other_manager = administrator(&app, "Cleo").await?;
+    let mail = mail::fake();
+
+    // Confirmed who she is, but manages no accounts...
+    first_password_link_by(&app, "ada@example.com", &newcomer)
+        .await
+        .assert_forbidden();
+    // A manager, but not of another manager...
+    first_password_link_by(&app, "bob@example.com", &other_manager)
+        .await
+        .assert_forbidden();
+
+    mail.assert_queued_times::<common::Welcome>(0);
+    first_password_link_by(&app, "bob@example.com", &newcomer)
+        .await
+        .assert_see("Sent");
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::user_id.eq(newcomer.id))
+        .first()
+        .await?;
+    assert_eq!(
+        logged.map(|entry| (entry.by_user_id, entry.by_token_id)),
+        Some((Some(bob.id), None))
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn no_first_password_link_for_an_account_that_awaits_none(app: Application) -> laravel::Result<()> {
-    User::named("Root").await?;
+    administrator(&app, "Root").await?;
     let ada = User::named("Ada").await?;
     let mail = mail::fake();
 
