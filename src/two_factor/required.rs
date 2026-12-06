@@ -21,7 +21,7 @@ pub const SET_UP_FIRST: &str = "Set up two-factor sign-in first.";
 /// The service provider adds it to the `web` group. The package's own routes for setting one up, confirming the
 /// password and signing out stay open, and so does the setup page the application named with
 /// [`two_factor_setup`](crate::AuthenticationServiceProvider::two_factor_setup); a JSON client gets `403` with
-/// [`SET_UP_FIRST`], a browser goes to that page. Leave another route of the application open with
+/// [`SET_UP_FIRST`] in the account's language, as its mails, a browser goes to that page. Leave another route of the application open with
 /// `without_middleware::<RequireSecondFactor<User>>()`, such as a page that explains why.
 ///
 /// An account that becomes a manager has to set one up from its next request on.
@@ -53,16 +53,17 @@ impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
             return Ok(next.run(request).await);
         }
 
+        let message = crate::translated_for(&user, "authentication_set_up_two_factor", SET_UP_FIRST).await;
         if request.wants_json() {
             return Ok((
                 StatusCode::FORBIDDEN,
-                Json(serde_json::json!({ "message": set_up_first(), "two_factor_setup": true })),
+                Json(serde_json::json!({ "message": message, "two_factor_setup": true })),
             )
                 .into_response());
         }
         match setup {
             Some(page) => Ok(Redirect::to(page).into_response()),
-            None => Err(laravel::abort_with(403, set_up_first())),
+            None => Err(laravel::abort_with(403, message)),
         }
     }
 }
@@ -90,8 +91,4 @@ fn is_page(request: &Request, url: &str) -> bool {
     let path = path.split(['?', '#']).next().unwrap_or(path);
 
     request.method() == Method::GET && request.uri().path() == path
-}
-
-fn set_up_first() -> String {
-    crate::translated("authentication_set_up_two_factor", SET_UP_FIRST)
 }

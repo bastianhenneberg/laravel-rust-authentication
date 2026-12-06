@@ -115,6 +115,21 @@ pub(crate) fn translated(name: &str, english: &str) -> String {
     if text == key { english.to_owned() } else { text }
 }
 
+/// [`translated`] in the language of `user`'s mails: for an answer of the package's middleware, which may run before
+/// the application's own sets the request to the account's language.
+pub(crate) async fn translated_for<U: AuthenticationUser>(user: &U, name: &str, english: &str) -> String {
+    let scope = laravel_rust_localization::Scope::current();
+    let locale = laravel_rust_localization::Locale::parse(user.mail_locale().code());
+    match (scope, locale) {
+        (Some(scope), Ok(locale)) => {
+            laravel_rust_localization::Scope::new(scope.translator().clone(), locale)
+                .run(async { translated(name, english) })
+                .await
+        }
+        _ => translated(name, english),
+    }
+}
+
 /// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.
 #[derive(Clone)]
 pub struct Home(Option<Arc<dyn Fn() -> laravel::Result<String> + Send + Sync>>);

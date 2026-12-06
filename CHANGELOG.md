@@ -21,7 +21,8 @@ All notable changes to this crate are documented here. The format follows
   sudo, under whoever moved someone else's account.
 - Resetting the second factor of an account hidden from the manager answers `404`, as for one that doesn't exist.
 - The JSON answers without sudo (`423`), without a second factor (`403`) and to a loosening with a token (`403`) come
-  in the request's language, as the validation messages do.
+  in the request's language, as the validation messages do; the one without a second factor, which the package's
+  middleware gives before the application sets the request's language, in the account's.
 
 - The `ui` feature: the pages for signing in (login, code step, new recovery code, forgotten password and reset,
   registration and its confirmation), the account's security page and log, everyone's log and the sign-in settings,
