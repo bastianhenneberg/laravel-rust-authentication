@@ -193,7 +193,10 @@ a link by mail besides. Passkeys are not in this release. [Deutsch](README.de.md
 
 ## Requirements
 
-- laravel-rust 0.2, Rust 1.99, PostgreSQL (or another database the framework supports).
+- laravel-rust 0.2, Rust 1.99, PostgreSQL (or another database the framework supports). The tests run on PostgreSQL;
+  migrations and signing in with a link were also tried on MySQL 8, MariaDB 11 and SQLite. For MariaDB the connection
+  URL starts with `mariadb://`: with `mysql://` the framework writes MySQL 8's syntax, which MariaDB refuses as soon as
+  a setting is saved.
 - With `ui`: `laravel-rust-wayfinder` 0.2 in the application, for the pages' types, and `react` 19 and
   `@inertiajs/react` 3.
 

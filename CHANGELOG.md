@@ -6,7 +6,15 @@ All notable changes to this crate are documented here. The format follows
 
 ## [0.2.0] - 2026-12-06
 
-Run `laravel migrate` after updating: the sign-in links have a table of their own. Nothing of 0.1.0 changes.
+Updating from 0.1.0, in the application:
+
+1. `laravel migrate`: the sign-in links have a table of their own.
+2. With `ui`, `laravel authentication:ui`: it writes the new page `MagicLink.tsx` and the changed `Login.tsx`,
+   `i18n.ts`, `toasts.ts` and `EventTable.tsx`.
+3. With `ui`, `laravel wayfinder:generate`: the new page's props and route functions.
+
+Nothing of 0.1.0 changes: its routes, settings, stored data and public API work as before; links stay off until a
+super admin switches them on.
 
 ### Added
 
@@ -21,8 +29,8 @@ Run `laravel migrate` after updating: the sign-in links have a table of their ow
   `PUT /authentication` takes both; a client that leaves them out, as one written for 0.1.0 does, keeps them as they
   are.
 - The README says what the `testing` feature brings serves tests only and may change in any release, outside semantic
-  versioning.
-- `Factor::MagicLink`, `Kind::MagicLinkSent`, the mail `MagicLinkMail` and the messages
+  versioning, and that MariaDB needs a `mariadb://` connection URL.
+- `Factor::MagicLink`, `Kind::MagicLinkSent`, `Kind::MagicLinkUsed`, the mail `MagicLinkMail` and the messages
   `authentication_invalid_magic_link` and `authentication_magic_link_other_browser`.
 
 ## [0.1.0] - 2026-12-06
