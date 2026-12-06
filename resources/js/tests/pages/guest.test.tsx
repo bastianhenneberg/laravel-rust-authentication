@@ -26,6 +26,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
                 action="/login"
                 forgot_password="/forgot-password"
                 register={null}
+                magic_link={null}
             />,
             {
                 wrapper: Ui,
@@ -37,6 +38,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
         ).toBeTruthy();
         expect(screen.getByRole('link', { name: text(locale, 'authentication.login.forgot') })).toBeTruthy();
         expect(screen.queryByRole('link', { name: text(locale, 'authentication.login.register') })).toBeNull();
+        expect(screen.queryByRole('link', { name: text(locale, 'authentication.login.magic_link') })).toBeNull();
         expect(screen.queryByText(text(locale, 'authentication.login.deactivated'))).toBeNull();
         expect(screen.queryByText(text(locale, 'authentication.login.known_password'))).toBeNull();
         await userEvent.type(screen.getByLabelText(text(locale, 'authentication.login.email')), 'ada@example.com');
@@ -51,7 +53,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
         );
     });
 
-    it('links to signing up only while registration is open', () => {
+    it('links to signing up and to a link by mail only while they are open', () => {
         render(
             <Login
                 deactivated={false}
@@ -59,6 +61,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
                 action="/login"
                 forgot_password={null}
                 register="/register"
+                magic_link="/magic-link"
             />,
             {
                 wrapper: Ui,
@@ -67,20 +70,43 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
 
         expect(screen.getByRole('link', { name: text(locale, 'authentication.login.register') })).toBeTruthy();
         expect(screen.queryByRole('link', { name: text(locale, 'authentication.login.forgot') })).toBeNull();
+        expect(
+            screen.getByRole('link', { name: text(locale, 'authentication.login.magic_link') }).getAttribute('href'),
+        ).toBe('/magic-link');
     });
 
     it('says why a deactivated account was signed out', () => {
-        render(<Login deactivated known_password={false} action="/login" forgot_password={null} register={null} />, {
-            wrapper: Ui,
-        });
+        render(
+            <Login
+                deactivated
+                known_password={false}
+                action="/login"
+                forgot_password={null}
+                register={null}
+                magic_link={null}
+            />,
+            {
+                wrapper: Ui,
+            },
+        );
 
         expect(screen.getByRole('alert').textContent).toBe(text(locale, 'authentication.login.deactivated'));
     });
 
     it('says why a password from a data breach was signed out, and where the way back is', () => {
-        render(<Login deactivated={false} known_password action="/login" forgot_password={null} register={null} />, {
-            wrapper: Ui,
-        });
+        render(
+            <Login
+                deactivated={false}
+                known_password
+                action="/login"
+                forgot_password={null}
+                register={null}
+                magic_link={null}
+            />,
+            {
+                wrapper: Ui,
+            },
+        );
 
         expect(screen.getByRole('alert').textContent).toBe(text(locale, 'authentication.login.known_password'));
     });

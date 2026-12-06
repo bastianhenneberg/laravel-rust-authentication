@@ -59,6 +59,8 @@ struct LoginPage {
     forgot_password: Option<String>,
     /// The page to sign up on, while registration is open.
     register: Option<String>,
+    /// The page that mails a link to sign in with, while the settings allow one.
+    magic_link: Option<String>,
 }
 
 /// `GET /login`, with the `ui` feature: the login page, where `Authenticate` sends guests once the application
@@ -78,6 +80,9 @@ pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> larave
         action: links.login()?,
         forgot_password: methods.password_reset().then(|| links.forgot_password()).transpose()?,
         register: methods.registration().then(|| links.register()).transpose()?,
+        magic_link: (methods.magic_link() != crate::MagicLink::Off)
+            .then(|| links.magic_link())
+            .transpose()?,
     }
     .render()
     // A session ended elsewhere, by a theft or an administrator, left the key to the account's pages in this

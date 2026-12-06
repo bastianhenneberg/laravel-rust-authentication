@@ -15,8 +15,10 @@ use crate::two_factor::reset::{self, ConsoleReset};
 pub async fn prune(console: &mut Console) -> laravel::Result<()> {
     let deleted = security_log::prune().await?;
     let sign_ups = crate::registration::prune().await?;
+    let links = crate::magic_link::prune().await?;
     console.success(format!(
-        "Deleted {deleted} entries of the security log and {sign_ups} unconfirmed sign-ups."
+        "Deleted {deleted} entries of the security log, {sign_ups} unconfirmed sign-ups and {links} links to sign in that \
+         no longer work."
     ));
 
     Ok(())

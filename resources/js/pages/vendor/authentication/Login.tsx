@@ -17,6 +17,7 @@ export default function Login({
     action,
     forgot_password,
     register,
+    magic_link,
 }: PageProps<'vendor/authentication/Login'>) {
     const { t } = useTranslation();
     const form = useForm({ email: '', password: '', remember: false });
@@ -90,6 +91,14 @@ export default function Login({
                     {t('authentication.login.submit')}
                 </Button>
             </form>
+
+            {magic_link && (
+                <p className="text-center text-sm">
+                    <Link href={magic_link} className="underline underline-offset-4">
+                        {t('authentication.login.magic_link')}
+                    </Link>
+                </p>
+            )}
 
             {register && (
                 <p className="text-center text-sm text-muted-foreground">

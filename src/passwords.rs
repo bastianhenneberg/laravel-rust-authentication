@@ -92,6 +92,7 @@ pub async fn change<U: AuthenticationUser>(
         };
         device::forget_all(&changed).await?;
         crate::revoke::drop_reset_link(changed.auth_id()).await?;
+        crate::magic_link::drop_open(changed.auth_id()).await?;
         security_log::record(sudo.user().auth_id(), Kind::PasswordChanged, &origin).await?;
         PasswordChanged {
             user_id: changed.auth_id(),
@@ -262,6 +263,7 @@ pub async fn update<U: AuthenticationUser>(
             .reset(email, &chosen.token, &normalized(&chosen.password))
             .await?;
         device::forget_all(&user).await?;
+        crate::magic_link::drop_open(user.auth_id()).await?;
         security_log::record(user.auth_id(), Kind::PasswordReset, &origin).await?;
         PasswordChanged {
             user_id: user.auth_id(),

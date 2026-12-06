@@ -266,7 +266,6 @@ async fn create_key(
     Ok(format!("{checked:?}"))
 }
 
-/// The provider of the test application; it asks no breach service, so no test goes onto the network unfaked.
 /// The settings page of the application: it turns the rule for managers off, after sudo.
 async fn managers_rule_off(
     user: Authenticated<User>,
@@ -306,6 +305,7 @@ async fn two_factor_required_by_token() -> laravel::Result<StatusCode> {
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The provider of the test application; it asks no breach service, so no test goes onto the network unfaked.
 pub fn provider() -> AuthenticationServiceProvider<User> {
     AuthenticationServiceProvider::<User>::new()
         .home(home)

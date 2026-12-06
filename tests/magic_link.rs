@@ -1,0 +1,473 @@
+//! Signing in with a link by mail: who gets one, that it works once, in time and only in the browser that asked, that
+//! opening it spends nothing, and that the second factor still follows.
+
+mod common;
+mod mailed;
+
+use common::{PASSWORD, User};
+use laravel::db::{self, col, values};
+use laravel::mail;
+use laravel::model::update;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use laravel_rust_authentication::magic_link::{INVALID_LINK, OTHER_BROWSER};
+use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::{LinkLifetime, MagicLink, MagicLinkMail, Methods};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::fmt::Write;
+
+const TABLE: &str = "authentication_magic_links";
+
+/// Stores the settings for links as the settings page would, past its sudo.
+async fn allow(app: &Application, who: MagicLink, minutes: u8) -> laravel::Result<()> {
+    app.scope(Methods::current).await?;
+    let lifetime = LinkLifetime::minutes(minutes).ok_or_else(|| laravel::abort(500))?;
+    let methods = Methods::default()
+        .with_magic_link(who)
+        .with_magic_link_minutes(lifetime);
+    db::table("features")
+        .filter(col("name").eq("authentication_methods"))
+        .update(values! { value: serde_json::to_string(&methods)? })
+        .await?;
+
+    Ok(())
+}
+
+/// Asks for a link for `email` from a browser of its own, or from the one `browser` answered.
+async fn ask(app: &Application, email: &str, browser: Option<&TestResponse>) -> TestResponse {
+    let request = app.post("/magic-link").json(json!({ "email": email }));
+    match browser {
+        Some(browser) => request.with_cookies_from(browser).await,
+        None => request.await,
+    }
+}
+
+async fn redeem(app: &Application, browser: Option<&TestResponse>, token: &str) -> TestResponse {
+    let request = app.post("/magic-link/redeem").json(json!({ "token": token }));
+    match browser {
+        Some(browser) => request.with_cookies_from(browser).await,
+        None => request.await,
+    }
+}
+
+/// The link of the `nth` mail with a link, counted from 1.
+fn link(mail: &mail::MailFake, nth: usize) -> String {
+    let queued = mail.queued::<MagicLinkMail>();
+    let text = queued.get(nth - 1).and_then(|queued| queued.text()).unwrap_or_default();
+
+    text.split_whitespace()
+        .find(|word| word.starts_with("http"))
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn token_of(link: &str) -> String {
+    link.split_once("#token=").map_or_default(|(_, token)| token.to_owned())
+}
+
+/// Waits for the `nth` mail with a link and gives its token.
+async fn mailed_token(mail: &mail::MailFake, nth: usize) -> String {
+    mailed::mailed::<MagicLinkMail>(mail, nth).await;
+    token_of(&link(mail, nth))
+}
+
+fn assert_refused(response: &TestResponse, message: &str) {
+    response.assert_unprocessable();
+    assert_eq!(response.json()["errors"]["token"][0], message);
+}
+
+async fn signed_in_as(app: &Application, session: &TestResponse) -> String {
+    app.get("/home").with_cookies_from(session).await.text()
+}
+
+async fn open_links() -> laravel::Result<u64> {
+    db::table(TABLE).filter(col("used_at").is_null()).count().await
+}
+
+/// Turns two-factor sign-in on for `user` without a secret anyone could type: what matters here is only that a code is
+/// asked for.
+async fn with_second_factor(user: &User) -> laravel::Result<()> {
+    let now = laravel::time::Timestamp::from(laravel::now());
+    db::table("authentication_two_factor")
+        .insert(values! { user_id: user.id, confirmed_at: now })
+        .await?;
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_link_signs_in_once_in_the_browser_that_asked_for_it(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    asked.assert_status(202);
+    let token = mailed_token(&mail, 1).await;
+    mail.assert_queued_where::<MagicLinkMail>(|queued| {
+        queued.has_to("ada@example.com")
+            && queued.text().is_some_and(|text| {
+                text.contains("http://localhost/magic-link#token=")
+                    && !text.contains('?')
+                    && text.contains("10 minutes")
+                    && text.contains("security@example.com")
+            })
+    });
+    assert_eq!(token.len(), 64);
+
+    let signed_in = redeem(&app, Some(&asked), &token).await;
+    signed_in.assert_no_content();
+    assert_eq!(signed_in_as(&app, &signed_in).await, "signed in as Ada");
+    let again = redeem(&app, Some(&asked), &token).await;
+    assert_refused(&again, INVALID_LINK);
+
+    // The database keeps the token only as its digest, and the log knows of the link and the sign-in...
+    let stored = db::table(TABLE)
+        .filter(col("user_id").eq(ada.id))
+        .value::<String>("token_hash")
+        .await?
+        .unwrap_or_default();
+    let digest = Sha256::digest(token.as_bytes())
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        });
+    assert_eq!(stored, digest);
+    let kinds: Vec<Kind> = SecurityEvent::query()
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .order_by(SecurityEvent::id.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|event| event.kind)
+        .collect();
+    assert_eq!(kinds, [Kind::MagicLinkSent, Kind::SignedIn]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn another_browser_is_refused_and_the_link_keeps_working(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let token = mailed_token(&mail, 1).await;
+    // A browser without the cookie, and one with another browser's cookie...
+    assert_refused(&redeem(&app, None, &token).await, OTHER_BROWSER);
+    let other = ask(&app, "nobody@example.com", None).await;
+    assert_refused(&redeem(&app, Some(&other), &token).await, OTHER_BROWSER);
+
+    redeem(&app, Some(&asked), &token).await.assert_no_content();
+
+    Ok(())
+}
+
+#[cfg(feature = "ui")]
+#[laravel::test(app = common::create)]
+async fn opening_the_link_spends_nothing(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let token = mailed_token(&mail, 1).await;
+    // A mail scanner fetches the link, with or without the browser's cookie; the fragment never reaches the server...
+    let page = app.get("/magic-link").with_cookies_from(&asked).await;
+    page.assert_ok();
+    page.assert_header("referrer-policy", "no-referrer");
+    app.get(format!("/magic-link?token={token}")).await.assert_ok();
+    assert_eq!(open_links().await?, 1);
+
+    redeem(&app, Some(&asked), &token).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_link_works_for_the_minutes_the_settings_say(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    allow(&app, MagicLink::Everyone, 5).await?;
+    User::named("Ada").await?;
+    User::named("Bob").await?;
+    let mail = mail::fake();
+
+    let ada = ask(&app, "ada@example.com", None).await;
+    let ada_token = mailed_token(&mail, 1).await;
+    let bob = ask(&app, "bob@example.com", None).await;
+    let bob_token = mailed_token(&mail, 2).await;
+    mail.assert_queued_where::<MagicLinkMail>(|queued| queued.text().is_some_and(|text| text.contains("5 minutes")));
+
+    app.travel(299.seconds());
+    redeem(&app, Some(&ada), &ada_token).await.assert_no_content();
+    app.travel(2.seconds());
+    assert_refused(&redeem(&app, Some(&bob), &bob_token).await, INVALID_LINK);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_second_factor_still_follows_the_link(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::WithSecondFactor, 10).await?;
+    let ada = User::named("Ada").await?;
+    with_second_factor(&ada).await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let token = mailed_token(&mail, 1).await;
+    let waiting = redeem(&app, Some(&asked), &token).await;
+
+    waiting.assert_ok();
+    assert_eq!(waiting.json(), json!({ "two_factor": true }));
+    assert_ne!(signed_in_as(&app, &waiting).await, "signed in as Ada");
+    let wrong = app
+        .post("/two-factor-challenge")
+        .with_cookies_from(&waiting)
+        .json(json!({ "code": "000000" }))
+        .await;
+    wrong.assert_unprocessable();
+    assert_ne!(signed_in_as(&app, &wrong).await, "signed in as Ada");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn only_accounts_that_may_use_a_link_get_one_and_everyone_the_same_answer(
+    app: Application,
+) -> laravel::Result<()> {
+    allow(&app, MagicLink::WithSecondFactor, 10).await?;
+    let ada = User::named("Ada").await?;
+    with_second_factor(&ada).await?;
+    User::named("Bob").await?;
+    let mut eve = User::named("Eve").await?;
+    with_second_factor(&eve).await?;
+    update!(eve { is_active: false }).await?;
+    let mail = mail::fake();
+
+    let answers = [
+        ask(&app, "nobody@example.com", None).await,
+        ask(&app, "bob@example.com", None).await,
+        ask(&app, "eve@example.com", None).await,
+        // Ada's link goes out after theirs were dealt with...
+        ask(&app, "ada@example.com", None).await,
+    ];
+    mailed::mailed::<MagicLinkMail>(&mail, 1).await;
+    laravel::task::sleep(50.milliseconds()).await;
+
+    for answer in &answers {
+        answer.assert_status(202);
+        assert!(
+            answer.cookie("authentication_magic_link").is_some(),
+            "every answer gives the cookie"
+        );
+    }
+    mail.assert_queued_times::<MagicLinkMail>(1);
+    mail.assert_queued_where::<MagicLinkMail>(|queued| queued.has_to("ada@example.com"));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn everyone_gets_a_link_only_while_the_settings_say_so(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    ask(&app, "ada@example.com", None).await.assert_not_found();
+    redeem(&app, None, "anything").await.assert_not_found();
+
+    allow(&app, MagicLink::Everyone, 10).await?;
+    laravel::cache::put(common::MAIL_BROKEN, true, 1.hours()).await?;
+    ask(&app, "ada@example.com", None).await.assert_not_found();
+    laravel::cache::forget(common::MAIL_BROKEN).await?;
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let token = mailed_token(&mail, 1).await;
+    allow(&app, MagicLink::Off, 10).await?;
+    redeem(&app, Some(&asked), &token).await.assert_not_found();
+    allow(&app, MagicLink::WithSecondFactor, 10).await?;
+    assert_refused(&redeem(&app, Some(&asked), &token).await, INVALID_LINK);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn an_account_that_changed_since_the_link_signs_in_no_more(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let mut ada = User::named("Ada").await?;
+    let mut bob = User::named("Bob").await?;
+    let mail = mail::fake();
+
+    let ada_browser = ask(&app, "ada@example.com", None).await;
+    let ada_token = mailed_token(&mail, 1).await;
+    let bob_browser = ask(&app, "bob@example.com", None).await;
+    let bob_token = mailed_token(&mail, 2).await;
+    update!(ada {
+        email: "ada@elsewhere.example"
+    })
+    .await?;
+    update!(bob { is_active: false }).await?;
+
+    assert_refused(&redeem(&app, Some(&ada_browser), &ada_token).await, INVALID_LINK);
+    assert_refused(&redeem(&app, Some(&bob_browser), &bob_token).await, INVALID_LINK);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_new_password_and_revoking_drop_open_links(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = User::named("Ada").await?;
+    User::named("Bob").await?;
+    let mail = mail::fake();
+
+    ask(&app, "ada@example.com", None).await;
+    ask(&app, "bob@example.com", None).await;
+    mailed::mailed::<MagicLinkMail>(&mail, 2).await;
+    assert_eq!(open_links().await?, 2);
+
+    app.scope(async || laravel_rust_authentication::revoke_everything(&ada).await)
+        .await?;
+    assert_eq!(open_links().await?, 1);
+
+    let session = app
+        .post("/login")
+        .json(json!({ "email": "bob@example.com", "password": PASSWORD }))
+        .await;
+    let confirmed = app
+        .post("/profile/confirm-password")
+        .with_cookies_from(&session)
+        .json(json!({ "password": PASSWORD }))
+        .await;
+    let new_password = "another long enough password";
+    app.put("/profile/password")
+        .with_cookies_from(&confirmed)
+        .json(json!({ "password": new_password, "password_confirmation": new_password }))
+        .await
+        .assert_no_content();
+    assert_eq!(open_links().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn signing_in_with_one_link_spends_the_others(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let first = ask(&app, "ada@example.com", None).await;
+    let first_token = mailed_token(&mail, 1).await;
+    app.travel(61.seconds());
+    let second = ask(&app, "ada@example.com", None).await;
+    let second_token = mailed_token(&mail, 2).await;
+
+    redeem(&app, Some(&second), &second_token).await.assert_no_content();
+    assert_refused(&redeem(&app, Some(&first), &first_token).await, INVALID_LINK);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn asking_again_in_the_same_browser_keeps_its_cookie(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let first = ask(&app, "ada@example.com", None).await;
+    let first_token = mailed_token(&mail, 1).await;
+    app.travel(61.seconds());
+    let second = ask(&app, "ada@example.com", Some(&first)).await;
+    mailed::mailed::<MagicLinkMail>(&mail, 2).await;
+
+    redeem(&app, Some(&second), &first_token).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn an_address_gets_one_link_a_minute_and_five_an_hour(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    ask(&app, "ada@example.com", None).await;
+    ask(&app, "ada@example.com", None).await;
+    mailed::mailed::<MagicLinkMail>(&mail, 1).await;
+    laravel::task::sleep(50.milliseconds()).await;
+    mail.assert_queued_times::<MagicLinkMail>(1);
+
+    for _ in 0..6 {
+        app.travel(61.seconds());
+        ask(&app, "ada@example.com", None).await;
+    }
+    laravel::task::sleep(100.milliseconds()).await;
+    mail.assert_queued_times::<MagicLinkMail>(5);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn parallel_redeems_sign_in_once(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let token = mailed_token(&mail, 1).await;
+    let answers = laravel::task::map(0..4, 4, async |_| {
+        Ok::<_, laravel::Error>(redeem(&app, Some(&asked), &token).await.status())
+    })
+    .await?;
+
+    assert_eq!(
+        answers.iter().filter(|status| **status == 204).count(),
+        1,
+        "{answers:?}"
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_link_passes_the_lock_on_new_devices(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = User::named("Ada").await?;
+    db::table("authentication_accounts")
+        .insert(values! {
+            user_id: ada.id,
+            password_failures: 100,
+            password_locked_at: laravel::time::Timestamp::from(laravel::now()),
+        })
+        .await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let token = mailed_token(&mail, 1).await;
+
+    redeem(&app, Some(&asked), &token).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_answer_to_a_browser_goes_back_and_says_a_link_may_be_on_its_way(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let _mail = mail::fake();
+
+    let asked = app
+        .post("/magic-link")
+        .header("referer", "http://localhost/magic-link")
+        .form([("email", "nobody@example.com")])
+        .await;
+
+    asked.assert_redirect_to("http://localhost/magic-link");
+    assert!(asked.cookie("authentication_magic_link").is_some());
+
+    Ok(())
+}

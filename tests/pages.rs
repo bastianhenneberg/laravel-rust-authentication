@@ -86,7 +86,9 @@ async fn the_pages_for_guests_show_what_the_settings_offer(app: Application) -> 
         .component("vendor/authentication/Login")
         .equals("action", "http://localhost/login")
         .equals("forgot_password", "http://localhost/forgot-password")
-        .equals("register", Value::Null);
+        .equals("register", Value::Null)
+        .equals("magic_link", Value::Null);
+    app.get("/magic-link").await.assert_not_found();
     app.get("/forgot-password")
         .await
         .assert_inertia()
@@ -115,8 +117,81 @@ async fn the_pages_for_guests_show_what_the_settings_offer(app: Application) -> 
         .component("vendor/authentication/Register")
         .equals("action", "http://localhost/register");
 
+    set_methods(&app, json!({ "magic_link": "with_second_factor" })).await?;
+    app.get("/login")
+        .await
+        .assert_inertia()
+        .equals("magic_link", "http://localhost/magic-link");
+    let page = app.get("/magic-link").await;
+    page.assert_header("referrer-policy", "no-referrer");
+    page.assert_inertia()
+        .component("vendor/authentication/MagicLink")
+        .equals("action", "http://localhost/magic-link")
+        .equals("redeem", "http://localhost/magic-link/redeem")
+        .equals("login", "http://localhost/login");
+    // While mail doesn't go out, no link would arrive...
+    laravel::cache::put(common::MAIL_BROKEN, true, 1.hours()).await?;
+    app.get("/login")
+        .await
+        .assert_inertia()
+        .equals("magic_link", Value::Null);
+    app.get("/magic-link").await.assert_not_found();
+    laravel::cache::forget(common::MAIL_BROKEN).await?;
+
     laravel::feature::deactivate(laravel_rust_authentication::pages).await?;
     app.get("/login").await.assert_not_found();
+    app.get("/magic-link").await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test(app = stored)]
+async fn a_link_by_mail_and_the_code_after_it_sign_in_with_both_factors(app: Application) -> laravel::Result<()> {
+    set_methods(&app, json!({ "magic_link": "with_second_factor" })).await?;
+    User::named("Ada").await?;
+    let two_factor = with_two_factor(&app, "ada@example.com").await?;
+    let mail = laravel::mail::fake();
+
+    let asked = app
+        .post("/magic-link")
+        .json(json!({ "email": "ada@example.com" }))
+        .await;
+    for _ in 0..500 {
+        if !mail.queued::<laravel_rust_authentication::MagicLinkMail>().is_empty() {
+            break;
+        }
+        laravel::task::sleep(10.milliseconds()).await;
+    }
+    let queued = mail.queued::<laravel_rust_authentication::MagicLinkMail>();
+    let text = queued.first().and_then(|queued| queued.text()).unwrap_or_default();
+    let token = text
+        .split_once("#token=")
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .unwrap_or_default()
+        .to_owned();
+    let waiting = app
+        .post("/magic-link/redeem")
+        .with_cookies_from(&asked)
+        .form([("token", token.as_str())])
+        .await;
+    waiting.assert_redirect_to("http://localhost/two-factor-challenge");
+
+    let signed_in = app
+        .post("/two-factor-challenge")
+        .with_cookies_from(&waiting)
+        .json(json!({ "code": code_now(&two_factor.otpauth_url) }))
+        .await;
+    signed_in.assert_no_content();
+    assert!(
+        signed_in
+            .cookie("authentication_magic_link")
+            .is_none_or(|value| value.is_empty()),
+        "the redeem took the link's cookie off the browser before"
+    );
+    assert_eq!(
+        app.get("/home").with_cookies_from(&signed_in).await.text(),
+        "signed in as Ada"
+    );
 
     Ok(())
 }

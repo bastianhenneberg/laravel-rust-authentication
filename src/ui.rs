@@ -15,7 +15,7 @@ use laravel::config::Section;
 use laravel::config::app::App;
 use laravel::console::{Console, command};
 
-use crate::{AuthenticationUser, passwords, registration, sessions, two_factor};
+use crate::{AuthenticationUser, magic_link, passwords, registration, sessions, two_factor};
 
 /// A page of the account: kept encrypted in the browser's history, so the back button after signing out shows none of
 /// it, and kept in no cache (OWASP ASVS 14.3.2). Its props can hold a secret, such as recovery codes.
@@ -33,6 +33,8 @@ pub struct Links {
     register: Link,
     confirm_registration: Link,
     challenge: Link,
+    magic_link: Link,
+    redeem_magic_link: Link,
 }
 
 type Link = fn() -> laravel::Result<String>;
@@ -46,6 +48,8 @@ impl Links {
             register: || laravel::url::route(registration::store::<U>, ()),
             confirm_registration: || laravel::url::route(registration::update::<U>, ()),
             challenge: || laravel::url::route(two_factor::challenge::store::<U>, ()),
+            magic_link: || laravel::url::route(magic_link::store::<U>, ()),
+            redeem_magic_link: || laravel::url::route(magic_link::update::<U>, ()),
         }
     }
 
@@ -72,6 +76,14 @@ impl Links {
     pub(crate) fn challenge(&self) -> laravel::Result<String> {
         (self.challenge)()
     }
+
+    pub(crate) fn magic_link(&self) -> laravel::Result<String> {
+        (self.magic_link)()
+    }
+
+    pub(crate) fn redeem_magic_link(&self) -> laravel::Result<String> {
+        (self.redeem_magic_link)()
+    }
 }
 
 /// The folders under `resources/js` that belong to the package.
@@ -85,10 +97,11 @@ macro_rules! ui_file {
 
 /// Every file the package writes, by its path under `resources/js`, the same in this repository and in the
 /// application. A test checks the list against the folders.
-const FILES: [(&str, &str); 22] = [
+const FILES: [(&str, &str); 23] = [
     ui_file!("pages/vendor/authentication/ConfirmRegistration.tsx"),
     ui_file!("pages/vendor/authentication/ForgotPassword.tsx"),
     ui_file!("pages/vendor/authentication/Login.tsx"),
+    ui_file!("pages/vendor/authentication/MagicLink.tsx"),
     ui_file!("pages/vendor/authentication/NewRecoveryCode.tsx"),
     ui_file!("pages/vendor/authentication/Register.tsx"),
     ui_file!("pages/vendor/authentication/ResetPassword.tsx"),

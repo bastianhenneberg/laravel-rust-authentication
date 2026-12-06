@@ -73,6 +73,8 @@ pub enum Kind {
     FirstPasswordLinkSent,
     /// Its address changed, by its owner or by whoever looks after accounts.
     AddressChanged,
+    /// It was mailed a link to sign in with.
+    MagicLinkSent,
 }
 
 /// The log as stored: only the package writes it. Tests read it with the `testing` feature.

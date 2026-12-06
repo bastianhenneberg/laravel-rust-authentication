@@ -37,6 +37,8 @@ pub enum Factor {
     RecoveryCode,
     /// A browser that stayed signed in after signing in with every factor.
     RememberedDevice,
+    /// A link sent to its address, in place of its password.
+    MagicLink,
 }
 
 /// How a try at signing in with a password ended.

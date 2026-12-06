@@ -24,6 +24,7 @@ pub mod events;
 mod known_password;
 mod lockout;
 pub mod login;
+pub mod magic_link;
 mod mail;
 mod manage;
 mod methods;
@@ -61,8 +62,9 @@ pub use account::{AuthenticationUser, Locale, SignUp};
 use breaches::BreachCheck;
 pub use email::{EmailAddress, InvalidEmail};
 pub use mail::{
-    AlreadyRegistered, ConfirmSignUp, ForgottenDevice, KnownPasswordLink, NewDeviceSignIn, NewDevicesLockedOut,
-    PasswordChangedNotice, ResetPasswordLink, SecurityContact, StolenRememberCookie, TwoFactorNews, TwoFactorNotice,
+    AlreadyRegistered, ConfirmSignUp, ForgottenDevice, KnownPasswordLink, MagicLinkMail, NewDeviceSignIn,
+    NewDevicesLockedOut, PasswordChangedNotice, ResetPasswordLink, SecurityContact, StolenRememberCookie,
+    TwoFactorNews, TwoFactorNotice,
 };
 pub use manage::ManageProof;
 pub use methods::{
@@ -85,6 +87,8 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_failed", sessions::FAILED),
     ("authentication_throttled", sessions::THROTTLED),
     ("authentication_invalid_link", passwords::INVALID_LINK),
+    ("authentication_invalid_magic_link", magic_link::INVALID_LINK),
+    ("authentication_magic_link_other_browser", magic_link::OTHER_BROWSER),
     ("authentication_wrong_password", sudo::WRONG_PASSWORD),
     ("authentication_confirm_first", sudo::REQUIRED),
     ("authentication_not_confirmed", registration::NOT_CONFIRMED),
@@ -421,12 +425,13 @@ pub fn settings_routes<U: AuthenticationUser>(route: &mut Router) {
 /// The routes for signing in and out and for a forgotten password, for users of type `U`.
 ///
 /// They are `POST /login`, `POST` and `DELETE /two-factor-challenge`, `POST /logout`, `POST /forgot-password`,
-/// `PUT /reset-password`, `POST /register` and `PUT /register/confirmation`. Mount them among the application's web
+/// `PUT /reset-password`, `POST /register`, `PUT /register/confirmation`, `POST /magic-link` and
+/// `POST /magic-link/redeem`. Mount them among the application's web
 /// routes; with the [switch](pages) off, all but `POST /logout` answer `404`. After the right password of an account
 /// with a second factor, a browser goes to `GET /two-factor-challenge`: the application's page that asks for the code.
 ///
 /// With the `ui` feature each of them gets its page: `GET /login`, `/two-factor-challenge`, `/forgot-password`,
-/// `/reset-password`, `/register` and `/register/confirmation`, and `GET /new-recovery-code`, which shows the code that
+/// `/reset-password`, `/register`, `/register/confirmation` and `/magic-link`, and `GET /new-recovery-code`, which shows the code that
 /// replaced a recovery code used to sign in.
 ///
 /// ```ignore
@@ -443,6 +448,8 @@ pub fn routes<U: AuthenticationUser>(route: &mut Router) {
             route.put("/register/confirmation", registration::update::<U>);
             route.post("/two-factor-challenge", two_factor::challenge::store::<U>);
             route.delete("/two-factor-challenge", two_factor::challenge::destroy::<U>);
+            route.post("/magic-link", magic_link::store::<U>);
+            route.post("/magic-link/redeem", magic_link::update::<U>);
             #[cfg(feature = "ui")]
             {
                 route.get("/login", sessions::create);
@@ -452,6 +459,7 @@ pub fn routes<U: AuthenticationUser>(route: &mut Router) {
                 route.get("/register/confirmation", registration::edit);
                 route.get("/two-factor-challenge", two_factor::challenge::create);
                 route.get("/new-recovery-code", two_factor::challenge::new_code);
+                route.get("/magic-link", magic_link::show);
             }
         });
     route.post("/logout", sessions::destroy::<U>);

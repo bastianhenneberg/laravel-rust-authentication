@@ -4,19 +4,22 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import ConfirmRegistration from '../../pages/vendor/authentication/ConfirmRegistration';
+import MagicLink from '../../pages/vendor/authentication/MagicLink';
 import ResetPassword from '../../pages/vendor/authentication/ResetPassword';
 import { onPage, text, Ui } from '../ui';
 
 const put = vi.spyOn(router, 'put');
+const post = vi.spyOn(router, 'post');
 const replace = vi.spyOn(router, 'replace');
 
-function opened(fragment: string) {
-    window.history.replaceState(null, '', `/reset-password${fragment}`);
+function opened(fragment: string, page = '/reset-password') {
+    window.history.replaceState(null, '', `${page}${fragment}`);
 }
 
 describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
     beforeEach(() => {
         put.mockClear();
+        post.mockClear();
         replace.mockClear();
         onPage(locale, '/reset-password');
     });
@@ -97,5 +100,29 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
         render(<ConfirmRegistration action="/register/confirmation" register="/register" />, { wrapper: Ui });
 
         expect(await screen.findByText(text(locale, 'authentication.confirm_registration.missing'))).toBeTruthy();
+    });
+
+    it('signs in with the token of a sign-in link only at the press of the button, and takes it out of the address bar', async () => {
+        opened('#token=def456', '/magic-link');
+        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" login="/login" />, { wrapper: Ui });
+
+        const button = await screen.findByRole('button', { name: text(locale, 'authentication.magic_link.redeem') });
+        expect(replace).toHaveBeenCalledWith(expect.objectContaining({ url: '/magic-link' }));
+        expect(post).not.toHaveBeenCalled();
+
+        await userEvent.click(button);
+
+        expect(post).toHaveBeenCalledWith('/magic-link/redeem', { token: 'def456' }, expect.anything());
+    });
+
+    it('asks for a sign-in link when the page is opened without one', async () => {
+        opened('', '/magic-link');
+        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" login="/login" />, { wrapper: Ui });
+
+        await userEvent.type(screen.getByLabelText(text(locale, 'authentication.magic_link.email')), 'ada@example.com');
+        await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.magic_link.submit') }));
+
+        expect(post).toHaveBeenCalledWith('/magic-link', { email: 'ada@example.com' }, expect.anything());
+        expect(screen.getByRole('link', { name: text(locale, 'authentication.magic_link.back') })).toBeTruthy();
     });
 });

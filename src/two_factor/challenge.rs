@@ -38,18 +38,34 @@ struct Waiting {
     email: EmailAddress,
     until: Timestamp,
     remember: bool,
+    /// What took the password's place, if anything did.
+    #[serde(default = "password")]
+    first: Factor,
 }
 
-/// An account whose password was right and that signs in only with its second factor too.
+const fn password() -> Factor {
+    Factor::Password
+}
+
+/// An account whose password was right, or a link in its place, and that signs in only with its second factor too.
 #[derive(Debug)]
 #[must_use = "the account signs in only after its code: `ask` for it"]
 pub struct SecondFactor<U> {
     user: U,
+    first: Factor,
 }
 
 impl<U: AuthenticationUser> SecondFactor<U> {
     pub(crate) const fn new(user: U) -> Self {
-        Self { user }
+        Self {
+            user,
+            first: Factor::Password,
+        }
+    }
+
+    /// The same, after `first` took the password's place.
+    pub(crate) fn after(self, first: Factor) -> Self {
+        Self { first, ..self }
     }
 
     /// Notes in `session` that the account waits for its code, for five minutes, and whether the browser is to stay
@@ -66,6 +82,7 @@ impl<U: AuthenticationUser> SecondFactor<U> {
                 email: EmailAddress::parse(self.user.email())?,
                 until: Timestamp::from(laravel::now() + LASTS_MINUTES.minutes()),
                 remember: stay_signed_in,
+                first: self.first,
             },
         );
 
@@ -239,7 +256,7 @@ pub async fn store<U: AuthenticationUser>(
     input: ValidRequest<Code>,
 ) -> laravel::Result<Response> {
     let request = input.request();
-    let Some((user, stay)) = waiting::<U>(&session).await? else {
+    let Some((user, stay, first)) = waiting::<U>(&session).await? else {
         session.forget(KEY);
         invalid!(code => EXPIRED);
     };
@@ -259,14 +276,14 @@ pub async fn store<U: AuthenticationUser>(
         super::missing_codes(&user, &origin).await?.map(ShowOnce::FirstSet)
     };
     let device = device::known(request, Some(&user)).await?;
-    let verified = Verified::new(user, vec![Factor::Password, factor], device, origin).stay_signed_in(stay);
+    let verified = Verified::new(user, vec![first, factor], device, origin).stay_signed_in(stay);
 
     sessions::signed_in(verified, &auth, &session, &home, request, shown).await
 }
 
-/// The account that waits for its code in `session`, if it still may sign in with one, and whether the browser is to
-/// stay signed in.
-async fn waiting<U: AuthenticationUser>(session: &Session) -> laravel::Result<Option<(U, bool)>> {
+/// The account that waits for its code in `session`, if it still may sign in with one, whether the browser is to stay
+/// signed in, and what came before the code.
+async fn waiting<U: AuthenticationUser>(session: &Session) -> laravel::Result<Option<(U, bool, Factor)>> {
     let Some(waiting) = session.get::<Waiting>(KEY) else {
         return Ok(None);
     };
@@ -278,7 +295,7 @@ async fn waiting<U: AuthenticationUser>(session: &Session) -> laravel::Result<Op
     };
     let still = user.auth_id() == waiting.user && user.may_sign_in() && is_on(waiting.user).await?;
 
-    Ok(still.then_some((user, waiting.remember)))
+    Ok(still.then_some((user, waiting.remember, waiting.first)))
 }
 
 /// Gives the account a new recovery code for the one it used, logs it and tells the owner, without the code.

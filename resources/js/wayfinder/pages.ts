@@ -27,7 +27,7 @@ export type AuthenticationDevices = { sessions: Array<AuthenticationSignedInDevi
 /**
  * What happened.
  */
-export type AuthenticationEventKind = "signed_in" | "sign_in_failed" | "locked_out" | "signed_out" | "sessions_ended" | "revoked" | "breach_check_failed" | "known_password" | "sign_in_refused" | "device_forgotten" | "password_reset" | "password_changed" | "registered" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "second_factor_failed" | "second_factor_spent" | "remembered" | "remember_cookie_stolen" | "devices_ended" | "setting_loosened" | "first_password_link_sent" | "address_changed";
+export type AuthenticationEventKind = "signed_in" | "sign_in_failed" | "locked_out" | "signed_out" | "sessions_ended" | "revoked" | "breach_check_failed" | "known_password" | "sign_in_refused" | "device_forgotten" | "password_reset" | "password_changed" | "registered" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "second_factor_failed" | "second_factor_spent" | "remembered" | "remember_cookie_stolen" | "devices_ended" | "setting_loosened" | "first_password_link_sent" | "address_changed" | "magic_link_sent";
 
 /**
  * Where the list stands among its pages, with the links to the one before and after.
@@ -197,6 +197,18 @@ export type VendorAuthenticationLogin = {
     forgot_password: string | null;
     /** The page to sign up on, while registration is open. */
     register: string | null;
+    /** The page that mails a link to sign in with, while the settings allow one. */
+    magic_link: string | null;
+};
+
+/** The props of the page `vendor/authentication/MagicLink`. */
+export type VendorAuthenticationMagicLink = {
+    /** Where the form asks for a link. */
+    action: string;
+    /** Where the button signs in with the token from the fragment. */
+    redeem: string;
+    /** The login page. */
+    login: string;
 };
 
 /** The page right after signing in with new recovery codes. */
@@ -280,6 +292,7 @@ export type PagePropsByComponent = {
     'vendor/authentication/ConfirmRegistration': VendorAuthenticationConfirmRegistration;
     'vendor/authentication/ForgotPassword': VendorAuthenticationForgotPassword;
     'vendor/authentication/Login': VendorAuthenticationLogin;
+    'vendor/authentication/MagicLink': VendorAuthenticationMagicLink;
     'vendor/authentication/NewRecoveryCode': VendorAuthenticationNewRecoveryCode;
     'vendor/authentication/Register': VendorAuthenticationRegister;
     'vendor/authentication/ResetPassword': VendorAuthenticationResetPassword;

@@ -34,6 +34,7 @@ const KINDS: Record<AuthenticationEventKind, MessageKey> = {
     setting_loosened: 'authentication.kinds.setting_loosened',
     first_password_link_sent: 'authentication.kinds.first_password_link_sent',
     address_changed: 'authentication.kinds.address_changed',
+    magic_link_sent: 'authentication.kinds.magic_link_sent',
 };
 
 // The entries of the security log, newest first, 25 to a page, in the application's table.

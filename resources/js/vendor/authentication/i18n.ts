@@ -17,6 +17,17 @@ const en = {
     'authentication.login.forgot': 'Forgot your password?',
     'authentication.login.no_account': 'No account yet?',
     'authentication.login.register': 'Sign up',
+    'authentication.login.magic_link': 'Sign in with a link by mail instead',
+    'authentication.magic_link.title': 'Sign in with a link',
+    'authentication.magic_link.description':
+        'Enter your email address. We send you a link that signs you in on this browser, without your password.',
+    'authentication.magic_link.email': 'Email address',
+    'authentication.magic_link.submit': 'Send the link',
+    'authentication.magic_link.back': 'Back to sign in',
+    'authentication.magic_link.redeem_title': 'Sign in with your link',
+    'authentication.magic_link.redeem_description':
+        'The link works once. If you set up a second factor, your code comes next.',
+    'authentication.magic_link.redeem': 'Sign in',
     'authentication.login.deactivated':
         'This account is deactivated, so it was signed out. Ask whoever looks after this application.',
     'authentication.login.known_password':
@@ -160,6 +171,7 @@ const en = {
     'authentication.kinds.setting_loosened': 'Sign-in setting opened',
     'authentication.kinds.first_password_link_sent': 'Link to the first password sent',
     'authentication.kinds.address_changed': 'Address changed',
+    'authentication.kinds.magic_link_sent': 'Link to sign in sent',
     'authentication.settings.title': 'Sign-in',
     'authentication.settings.description': 'How people sign in to this installation.',
     'authentication.settings.accounts': 'Accounts',
@@ -198,6 +210,17 @@ const de: Record<MessageKey, string> = {
     'authentication.login.forgot': 'Passwort vergessen?',
     'authentication.login.no_account': 'Noch kein Konto?',
     'authentication.login.register': 'Registrieren',
+    'authentication.login.magic_link': 'Stattdessen mit einem Link per Mail anmelden',
+    'authentication.magic_link.title': 'Mit einem Link anmelden',
+    'authentication.magic_link.description':
+        'Gib deine E-Mail-Adresse ein. Wir schicken dir einen Link, der dich in diesem Browser anmeldet, ohne Passwort.',
+    'authentication.magic_link.email': 'E-Mail-Adresse',
+    'authentication.magic_link.submit': 'Link schicken',
+    'authentication.magic_link.back': 'Zurück zur Anmeldung',
+    'authentication.magic_link.redeem_title': 'Mit deinem Link anmelden',
+    'authentication.magic_link.redeem_description':
+        'Der Link gilt einmal. Hast du einen zweiten Faktor eingerichtet, kommt danach dein Code.',
+    'authentication.magic_link.redeem': 'Anmelden',
     'authentication.login.deactivated':
         'Dieses Konto ist deaktiviert und wurde darum abgemeldet. Wende dich an die Verwaltung dieser Anwendung.',
     'authentication.login.known_password':
@@ -347,6 +370,7 @@ const de: Record<MessageKey, string> = {
     'authentication.kinds.setting_loosened': 'Anmelde-Einstellung geöffnet',
     'authentication.kinds.first_password_link_sent': 'Link zum ersten Passwort verschickt',
     'authentication.kinds.address_changed': 'Adresse geändert',
+    'authentication.kinds.magic_link_sent': 'Link zum Anmelden verschickt',
     'authentication.settings.title': 'Anmeldung',
     'authentication.settings.description': 'Wie man sich bei dieser Installation anmeldet.',
     'authentication.settings.accounts': 'Konten',

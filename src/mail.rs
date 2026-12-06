@@ -4,8 +4,8 @@
 use laravel::mail::{Mailable, Message};
 use laravel::time::Timestamp;
 
-use crate::Locale;
 use crate::security_log::Origin;
+use crate::{LinkLifetime, Locale};
 
 /// Whom an account's owner reaches when a mail tells of something they didn't do, if the application named someone.
 #[derive(Debug, Clone, Default)]
@@ -214,6 +214,61 @@ impl Mailable for ResetPasswordLink {
                     "A new password was asked for your account. Choose it with this link, within 60 minutes and \
                      once:\n\n{}\n\n\
                      If you didn't ask, there is nothing to do: your password stays as it is.\n\n{}",
+                    self.url,
+                    self.contact.line(self.locale)
+                ),
+            ),
+        };
+
+        Ok(Message::new().subject(subject).text(text))
+    }
+}
+
+/// A link to sign in with in place of the password, for the minutes the settings say, once, in the browser that asked
+/// for it.
+#[derive(Debug)]
+pub struct MagicLinkMail {
+    locale: Locale,
+    url: String,
+    minutes: LinkLifetime,
+    contact: SecurityContact,
+}
+
+impl MagicLinkMail {
+    pub(crate) fn new(locale: Locale, url: String, minutes: LinkLifetime, contact: SecurityContact) -> Self {
+        Self {
+            locale,
+            url,
+            minutes,
+            contact,
+        }
+    }
+}
+
+impl Mailable for MagicLinkMail {
+    fn build(&self) -> laravel::Result<Message> {
+        let minutes = u8::from(self.minutes);
+        let (subject, text) = match self.locale {
+            Locale::German => (
+                "Dein Link zum Anmelden",
+                format!(
+                    "Mit diesem Link meldest du dich an, {minutes} Minuten lang, einmal und nur in dem Browser, in dem \
+                     du ihn angefordert hast:\n\n{}\n\n\
+                     Hast du zwei Faktoren eingerichtet, fragt die Seite danach noch nach deinem Code.\n\n\
+                     Hast du keinen Link angefordert, ist nichts zu tun: Er verfällt von selbst, und ohne den Browser, \
+                     der ihn angefordert hat, meldet er niemanden an.\n\n{}",
+                    self.url,
+                    self.contact.line(self.locale)
+                ),
+            ),
+            Locale::English => (
+                "Your link to sign in",
+                format!(
+                    "This link signs you in, within {minutes} minutes, once, and only in the browser you asked for it \
+                     in:\n\n{}\n\n\
+                     If you set up a second factor, the page asks for your code after it.\n\n\
+                     If you didn't ask for a link, there is nothing to do: it runs out by itself, and without the \
+                     browser that asked for it, it signs nobody in.\n\n{}",
                     self.url,
                     self.contact.line(self.locale)
                 ),

@@ -208,8 +208,8 @@ impl Methods {
         Ok(Self::read(stored))
     }
 
-    /// The settings as they act now: as [`current`](Self::current), with resetting a password and registering off while
-    /// the application says mail doesn't go out
+    /// The settings as they act now: as [`current`](Self::current), with resetting a password, registering and links to
+    /// sign in off while the application says mail doesn't go out
     /// ([`mail_works`](crate::AuthenticationServiceProvider::mail_works)).
     ///
     /// # Errors
@@ -224,6 +224,7 @@ impl Methods {
         Ok(Self {
             registration: false,
             password_reset: false,
+            magic_link: MagicLink::Off,
             ..stored
         })
     }
