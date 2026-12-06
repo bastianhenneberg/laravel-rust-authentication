@@ -27,21 +27,28 @@ Link per Mail und mit Passkeys sind in dieser Version nicht enthalten. [English]
   Geräte gesperrt sind oder das Konto sich nicht anmelden darf, bekommt dieselbe Antwort wie ein falsches; das
   Protokoll hält es aber fest und das Ereignis `SignInRefused` kommt, denn jemand kennt das Passwort.
 - **Sitzungen, die enden.** 12 Stunden nach der Anmeldung, egal wie aktiv (`sessions_last`), und bei der nächsten
-  Anfrage, sobald `may_sign_in` nein sagt, etwa bei einem deaktivierten Konto. Länger als `SESSION_LIFETIME` untätig
-  endet sie schon vorher.
+  Anfrage, sobald `may_sign_in` nein sagt, etwa bei einem deaktivierten Konto; dann sagt die Anmeldeseite dem Browser
+  einmal, warum. Länger als `SESSION_LIFETIME` untätig endet sie schon vorher.
 - **Angemeldet bleiben, je Browser.** Mit `"remember": true` bei `POST /login` (auch über den Code-Schritt) bleibt der
   Browser 30 Tage ab dann angemeldet, nie länger (OWASP ASVS 7.3.2). Sein Cookie enthält einen Selektor und einen
   Prüfteil, den die Datenbank nur als SHA-256 kennt; jede Benutzung erneuert den Prüfteil. Kommt ein alter Prüfteil
-  zurück, wurde das Cookie kopiert: Jeder gemerkte Browser des Kontos endet, der Besitzer bekommt eine Mail
-  (`StolenRememberCookie`), und das Ereignis `RememberedDeviceStolen` wird ausgelöst; einer, der innerhalb einer Minute
-  nach dem Erneuern kommt, gilt noch, für Anfragen, die sich gekreuzt haben. Ein gemerkter Browser meldet nur an,
+  zurück, wurde das Cookie kopiert: Jeder gemerkte Browser und jede Sitzung des Kontos endet, auch die des Diebs, der
+  Besitzer bekommt eine Mail (`StolenRememberCookie`), und das Ereignis `RememberedDeviceStolen` wird ausgelöst (OWASP
+  Session Management). Innerhalb einer Minute nach dem Erneuern gilt der vorige noch, für Anfragen, die sich gekreuzt
+  haben, aber nur von der Adresse und mit dem User-Agent, die ihn erneuert haben. Ein gemerkter Browser meldet nur an,
   solange `may_sign_in` ja sagt und das Passwort dasselbe ist wie beim Merken; ein neues Passwort, das Einschalten
-  eines zweiten Faktors und eine Anmeldung als irgendwer in diesem Browser beenden ihn. Abmelden beendet nur diesen
+  eines zweiten Faktors und eine Anmeldung als irgendwer in diesem Browser beenden ihn. Eine Sitzung, die der gemerkte
+  Browser angemeldet hat, endet mit ihm, auch wenn er in der Geräteliste beendet wird. Abmelden beendet nur diesen
   Browser. Das Remember-Cookie des Frameworks, ein Token für alle Browser eines Kontos, wird nie benutzt.
+- **Cookies, die an diesen Host gebunden sind.** Über HTTPS heißen das Remember- und das Geräte-Cookie `__Host-…`
+  (RFC 6265bis): Ein Browser nimmt sie nur über HTTPS an, für diesen Host und jeden Pfad, so kann eine Seite auf einer
+  Nachbar-Subdomain oder über einfaches HTTP keines setzen oder überschreiben. Mit einer `SESSION_DOMAIN` heißen sie
+  `__Secure-…`, weil eine Domain `__Host-` ausschließt. Über einfaches HTTP, in der Entwicklung, behalten sie ihre
+  schlichten Namen.
 - **Die Geräte des Kontos.** Unter `account_routes` listet `GET /devices` die gerade angemeldeten Browser (Browser,
-  IP, letzte Aktivität, unter einem Schlüssel, der nicht die Sitzungs-ID ist) und die gemerkten. `DELETE
-  /devices/{key}`, `DELETE /remembered-devices/{id}` und `DELETE /devices` (alle anderen) beenden sie, nur nach Sudo,
-  damit wer eine Sitzung übernommen hat, den Besitzer nicht hinauswirft (OWASP ASVS 7.5.2).
+  IP, letzte Aktivität, unter einem Schlüssel, der nicht die Sitzungs-ID ist) und die gemerkten.
+  `DELETE /devices/{key}`, `DELETE /remembered-devices/{id}` und `DELETE /devices` (alle anderen) beenden sie, nur
+  nach Sudo, damit wer eine Sitzung übernommen hat, den Besitzer nicht hinauswirft (OWASP ASVS 7.5.2).
 - **Eine Prüfung der Sitzung.** `Auth::login` ist öffentliche Framework-API: Code der Anwendung, ein anderes Paket
   oder das Remember-Cookie des Frameworks können jemanden ohne das Paket anmelden. Der Service Provider hängt an die
   `web`-Gruppe eine Prüfung, die eine solche Sitzung bei der nächsten Anfrage beendet. Eine Test-Anfrage mit
@@ -49,10 +56,14 @@ Link per Mail und mit Passkeys sind in dieser Version nicht enthalten. [English]
 - **Einstellungen, die sicher ausfallen.** `Methods` hält, was der Super-Admin der Installation gewählt hat:
   Registrierung, E-Mail-Bestätigung, Passwort zurücksetzen, zweiter Faktor (aus, freiwillig, Pflicht; für Verwalter
   anderer Konten standardmäßig Pflicht) und eine Mail bei Anmeldung von einem neuen Gerät. Eine Einstellung, die sich
-  nicht lesen lässt, gilt in ihrer sicheren Richtung. `Methods::loosens` nennt jede Änderung,
-  die etwas öffnet. `Methods::save` speichert sie nach dem Sudo dessen, der speichert, und protokolliert jede Änderung,
-  die etwas öffnet (`SettingLoosened`); `Methods::save_without_sudo`, für ein API-Token, speichert nur, was nichts
-  öffnet, und lehnt den Rest mit `403` ab (OWASP ASVS 6.1.3).
+  nicht lesen lässt, gilt in ihrer sicheren Richtung. `Methods::loosens` nennt jede Änderung, die etwas öffnet: ein
+  zweiter Faktor, der nicht mehr für alle oder für die Verwalter Pflicht ist, der abgeschaltete zweite Faktor, die
+  geöffnete Registrierung, das wieder eingeschaltete Zurücksetzen per Mail und die abgeschaltete Mail bei einem neuen
+  Gerät, die Warnung an den Besitzer vor einem Angriff. `Methods::save` speichert sie nach dem Sudo dessen, der
+  speichert, und protokolliert jede Änderung, die etwas öffnet (`SettingLoosened`); `Methods::save_without_sudo`, für
+  ein API-Token, speichert nur, was nichts öffnet, und lehnt den Rest mit `403` ab (OWASP ASVS 6.1.3). Der zweite Faktor
+  kann nicht aus sein, solange die Verwalter einen brauchen: Sie hätten dann keinen Ort, ihn einzurichten, darum lehnt
+  `store` das mit `422` ab, und eine so gespeicherte Einstellung gilt als freiwillig.
 - **Ein vergessenes Passwort.** `POST /forgot-password` schickt einen Link, mit derselben Antwort für jede Adresse und
   ebenso schnell: Das Konto wird erst nach der Antwort gesucht und die Mail dann eingereiht; `PUT /reset-password` setzt
   damit das neue Passwort. Der Link trägt Token und Adresse im Fragment (`/reset-password#token=…&email=…`), das kein
@@ -61,27 +72,41 @@ Link per Mail und mit Passkeys sind in dieser Version nicht enthalten. [English]
   eine fremde Adresse anfordert den des Besitzers nicht sofort verderben, und ein Postfach bekommt höchstens vier je
   Stunde. Ein Zurücksetzen beendet jede Sitzung, macht jedes andere Gerät neu, hebt die Sperre für neue Geräte auf und
   schreibt dem Besitzer; es meldet niemanden an, umgeht also nie einen zweiten Faktor. Mit dem Ereignis
-  `PasswordChanged` beendet die Anwendung, was das alte Passwort öffnete, etwa API-Tokens.
+  `PasswordChanged` beendet die Anwendung, was das alte Passwort öffnete, etwa API-Tokens; sein `by_link` sagt, dass
+  das Passwort über einen Link aus der Mail des Kontos kam, was die Adresse beweist.
+- **Gast-Formulare, die ein einzelner Client nicht blockiert.** Einen Link zum Zurücksetzen anfordern, Zurücksetzen
+  und Registrieren nehmen sechs Anfragen je Minute je Adresse und Client und 30 je Minute je Client insgesamt; so hält
+  eine Person hinter der IP eines Büros niemand anderen auf. Ein IPv6-Client zählt nach seinem /64, dem Netz, das eine
+  Verbindung ganz bekommt (RFC 6177).
+- **Ein erstes Passwort.** Für ein Konto, das ein Administrator angelegt hat, schickt
+  `passwords::send_first_password_link` einen Link in der eigenen Mail der Anwendung. Es nimmt einen `ManageProof`:
+  Der Administrator darf dieses Konto betreuen, wie beim Zurücksetzen eines zweiten Faktors, und hat bestätigt, wer er
+  ist, mit `ManageProof::confirmed` aus seinem `Sudo` oder, mit dem Feature `mcp-access`, mit `ManageProof::by_token`
+  aus einem MCP-Aufruf, dessen Token sein eigenes ist und im Bereich schreiben darf. Das Protokoll hält fest, wer ihn
+  geschickt hat, und das Token. Es ist ein Link zum Zurücksetzen auf dieselbe Seite und gilt auch bei abgeschaltetem
+  Zurücksetzen, für ein Konto, dessen `awaits_first_password` ja sagt. Er teilt sich das Fenster der Links zum
+  Zurücksetzen: einer je Konto in 15 Minuten, und die Antwort sagt, wie lange zu warten ist.
 - **Passwörter, wie NIST es verlangt.** Mindestens 15 Zeichen, gleich wie der zweite Faktor eingestellt ist, keine
   Zusammensetzungsregeln, höchstens 72 Byte (Grenze von bcrypt, abgelehnt statt gekürzt). Das sind 72 Zeichen in
   einfachem ASCII, aber weniger mit Umlauten oder anderen Schriften, die zwei bis vier Byte je Zeichen brauchen: Eine
   lange Passphrase voller Umlaute stößt früher an als an die 64 Zeichen von NIST. Das Framework hasht nur mit bcrypt;
-  ein Hash ohne diese Grenze, etwa Argon2id, höbe sie auf. Jedes Passwort, das das
-  Paket setzt, wird in Unicode-NFKC gespeichert und erst wie getippt, dann in NFKC verglichen, so meldet ein Umlaut
-  oder ein Buchstabe in voller Breite von jeder Tastatur an; ein früher ohne Normalisierung gesetzter Hash passt wie
-  getippt weiter.
-- **Kein Passwort, das Angreifer zuerst probieren.** Ein neues Passwort wird auf jedem Weg abgelehnt, wenn es zu den
-  häufigsten gehört (10 898 mit 15 Zeichen oder mehr, eingebettet), wenn es vor allem aus dem Namen der Anwendung,
-  der Person oder ihrer Adresse besteht (`AuthenticationUser::name`, `context_words`) oder wenn es in einem Datenleck
-  vorkam. Beide Listen sehen es auch ohne Leer- und Satzzeichen, so rutschen `password password` oder `p.e.p.p.e.r`
-  nicht durch. Die Meldung nennt den Grund und schlägt einen Satz aus mehreren Wörtern vor. Ein richtiges Passwort, das
-  Angreifer kennen (häufig oder aus einem Leck), meldet beim Anmelden niemanden an und bekommt dieselbe Antwort wie ein
-  falsches, bestätigt also niemandem, der geleakte Paare durchprobiert, etwas; es kostet auch einen Versuch wie eines.
-  Der Besitzer bekommt eine Mail, die den Grund nennt, mit einem Link für ein neues, so kann sich wer es sonst kennt
-  weder anmelden noch das Konto übernehmen. Anmelden und sofort
-  ein neues Passwort verlangen ließe jeden herein, der es getippt hat, ob Besitzer oder nicht, und ihn das neue
-  wählen; erst das Postfach unterscheidet den Besitzer. Ist das Zurücksetzen abgeschaltet, gibt es diesen Weg nicht,
-  dann meldet das Passwort an, und das Protokoll hält es fest.
+  ein Hash ohne diese Grenze, etwa Argon2id, höbe sie auf. Jedes Passwort, das das Paket setzt, wird in Unicode-NFKC
+  gespeichert und erst wie getippt, dann in NFKC verglichen, so meldet ein Umlaut oder ein Buchstabe in voller Breite
+  von jeder Tastatur an; ein früher ohne Normalisierung gesetzter Hash passt wie getippt weiter.
+- **Kein Passwort, das Angreifer zuerst probieren.** Ein neues Passwort wird auf jedem Weg, der eines setzt,
+  abgelehnt, wenn es zu den häufigsten gehört (10 898 mit 15 Zeichen oder mehr, eingebettet), wenn es vor allem aus dem
+  Namen der Anwendung, der Person oder ihrer Adresse besteht (`AuthenticationUser::name`, `context_words`) oder wenn
+  es in einem Datenleck vorkam. Beide Listen sehen es auch ohne Leer- und Satzzeichen, so rutschen `password password`
+  oder `p.e.p.p.e.r` nicht durch. Die Meldung nennt den Grund und schlägt einen Satz aus mehreren Wörtern vor. Ein
+  richtiges Passwort, das zu den häufigen gehört, meldet beim Anmelden niemanden an und bekommt dieselbe Antwort wie
+  ein falsches, bestätigt also niemandem, der geleakte Paare durchprobiert, etwas; es kostet auch einen Versuch wie
+  eines. Der Besitzer bekommt eine Mail, die den Grund nennt, mit einem Link für ein neues, so kann sich wer es sonst
+  kennt weder anmelden noch das Konto übernehmen. Anmelden und sofort ein neues Passwort verlangen ließe jeden herein,
+  der es getippt hat, ob Besitzer oder nicht, und ihn das neue wählen; erst das Postfach unterscheidet den Besitzer.
+  Have I Been Pwned wird nach der Antwort gefragt, so verlangsamt ein Ausfall nie eine Anmeldung: Ein Passwort, das es
+  kennt, wird protokolliert, seine Sitzung endet bei der nächsten Anfrage mit einem Hinweis auf der Anmeldeseite, der
+  Browser ist nicht mehr gemerkt, und der Besitzer bekommt dieselbe Mail. Ist das Zurücksetzen abgeschaltet, gibt es
+  diesen Weg nicht, dann meldet das Passwort an, und das Protokoll hält es fest.
 - **Registrierung, die erst die Adresse beweist.** Ist die Registrierung offen, legt `POST /register` die Anmeldung in
   eine eigene Tabelle und schickt einen Link (Token im Fragment, aus `APP_URL`, 60 Minuten); erst mit diesem Link und
   dem gewählten Passwort ruft `PUT /register/confirmation` `AuthenticationUser::register` auf. Eine Adresse, die
@@ -96,41 +121,57 @@ Link per Mail und mit Passkeys sind in dieser Version nicht enthalten. [English]
   Passwort ändert nichts.
 - **Sudo und ein neues Passwort.** Unter `account_routes` fragt `POST /confirm-password` vor einer Änderung an dem, was
   das Konto schützt, das Passwort noch einmal ab, bei einem Konto mit zweitem Faktor auch einen Code; das gilt 15
-  Minuten, gibt der Sitzung eine neue ID und zählt ein falsches Passwort zur Sperre. `Sudo` gilt nur für das Konto, für
-  das es bestätigt wurde. `PUT /password` setzt danach ein neues Passwort, meldet jede andere Sitzung ab und lässt
-  diesen Browser angemeldet und bekannt (`423` ohne Sudo, wie in Laravel). Die 15 Minuten sind der Preis dafür, nicht in
-  jedem Formular das aktuelle Passwort zu verlangen: Wer die Sitzung in dieser Spanne übernimmt, ändert das Passwort,
-  ohne es zu kennen. Sie zählen ab der Bestätigung und wachsen nicht mit der Nutzung.
+  Minuten, gibt der Sitzung eine neue ID und zählt das Passwort wie die Anmeldung: 5 Versuche je Minute je Client und
+  20 je Stunde für das Konto über alle IPs oder je bekanntem Gerät, so rät wer die Sitzung übernommen hat durch
+  Wechseln der Adresse nicht schneller. Solange neue Geräte gesperrt sind, wird das richtige Passwort eines neuen Geräts
+  abgelehnt wie bei der Anmeldung. `Sudo` gilt nur für das Konto, für das es bestätigt wurde. `PUT /password` setzt
+  danach ein neues Passwort, meldet jede andere Sitzung ab und lässt diesen Browser angemeldet und bekannt (`423` ohne
+  Sudo, wie in Laravel). Die 15 Minuten sind der Preis dafür, nicht in jedem Formular das aktuelle Passwort zu
+  verlangen: Wer die Sitzung in dieser Spanne übernimmt, ändert das Passwort, ohne es zu kennen. Sie zählen ab der
+  Bestätigung und wachsen nicht mit der Nutzung. Die eigenen Änderungen der Anwendung, die ein Fremder an einem offenen
+  Bildschirm nicht machen darf, verlangen dasselbe `Sudo`: `Sudo::current` vor der Änderung, `sudo::required` als
+  Antwort ohne es und mit dem Feature `ui` die Prop `security::Confirmation` für die Komponente `ConfirmAccess` auf
+  ihrer Seite.
+- **Das Passwort für eine einzelne Änderung.** `passwords::check` fragt nur das Passwort ab, für eine Änderung der
+  Anwendung, die ein Fremder an einem offenen Bildschirm nicht machen darf, etwa ein API-Token anlegen. Es zählt und
+  lehnt ab wie das Bestätigen und teilt dessen Budgets. Eine Änderung an dem, was das Konto schützt, verlangt
+  stattdessen ein `Sudo`.
 - **Zwei-Faktor-Anmeldung mit einer Authenticator-App.** Unter `account_routes` beginnt `POST /two-factor` nach Sudo
   eine Einrichtung: ein Geheimnis aus 160 Zufallsbits, mit `APP_KEY` verschlüsselt gespeichert, das `GET /two-factor`
   einer Sitzung mit Sudo als QR-Code in SVG, als `otpauth://`-Link und in Vierergruppen zeigt, bis ein Code es mit
   `PUT /two-factor` bestätigt. Das schaltet sie an, beendet jede andere Sitzung und antwortet mit acht Ersatzcodes,
-  nur dort im Klartext. Nach dem richtigen Passwort meldet `POST /login` niemanden an: Ein JSON-Client bekommt `{
-  "two_factor": true }`, ein Browser geht zu `GET /two-factor-challenge`, und `POST /two-factor-challenge` meldet
+  nur dort im Klartext. Nach dem richtigen Passwort meldet `POST /login` niemanden an: Ein JSON-Client bekommt
+  `{ "two_factor": true }`, ein Browser geht zu `GET /two-factor-challenge`, und `POST /two-factor-challenge` meldet
   innerhalb von fünf Minuten mit einem Code an. Ein Code gilt für seinen 30-Sekunden-Schritt und den davor und danach,
   jeder Schritt nur einmal, auch wenn zwei Anfragen gleichzeitig kommen (RFC 6238). Codes zählen wie Passwörter: 5 je
   Minute und 20 je Stunde je bekanntem Gerät des Kontos, von neuen Geräten 5 je Minute je IP und 20 je Stunde über
   alle; wer das Passwort kennt, hält den Besitzer auf dessen eigenem Browser also nie auf. Falsche Codes in Folge von
-  neuen Geräten: ab fünf bekommt der Besitzer eine Mail (höchstens eine je Stunde), und bei 100 nimmt das Geheimnis
-  der App keinen Code mehr oder die Ersatzcodes sind gelöscht (NIST SP 800-63B §3.2.2), beide getrennt gezählt. Nur
-  ein Code derselben Art, der passt, setzt seine Zählung zurück; ein neues Passwort nicht. Falsche Codes von einem
-  bekannten Gerät verbrauchen nichts: Sie zählen mit seinen falschen Passwörtern, und zehn in Folge machen es zu einem
-  neuen Gerät, mit Mail an den Besitzer.
+  neuen Geräten: ab fünf bekommt der Besitzer eine Mail (höchstens eine je Stunde), und bei 100 nehmen das Geheimnis
+  der App oder die Ersatzcodes von einem neuen Gerät keinen Code mehr (NIST SP 800-63B §3.2.2), beide getrennt
+  gezählt; wie bei 100 falschen Passwörtern benutzen die bekannten Geräte des Besitzers sie weiter, und eine neue
+  Einrichtung oder neue Ersatzcodes geben sie neuen Geräten zurück. Nur ein Code derselben Art, der passt, setzt seine
+  Zählung zurück; ein neues Passwort nicht. Falsche Codes von einem bekannten Gerät verbrauchen nichts: Sie zählen mit
+  seinen falschen Passwörtern, und zehn in Folge machen es zu einem neuen Gerät, mit Mail an den Besitzer.
 - **Ersatzcodes** als `XXXXXX-XXXXXX-XXXXXX` in Crockfords Base32: Groß- und Kleinschreibung, Leerzeichen und Striche
   sind egal, `O` gilt als `0`, `I` und `L` als `1`. Die ersten vier Zeichen finden den Code, die übrigen vierzehn
   liegen als bcrypt-Hash, und ein unbekannter Code kostet trotzdem einen Hash. Ein Ersatzcode gilt einmal; an seine
   Stelle tritt ein neuer, einmal gezeigt: einem JSON-Client in der Antwort, einem Browser auf der nächsten Seite über
   `two_factor::challenge::new_recovery_code`, bis dahin mit `APP_KEY` verschlüsselt aufbewahrt. Der Besitzer bekommt
-  eine Mail ohne ihn. `POST /two-factor/recovery-codes` gibt acht neue, `DELETE /two-factor` schaltet ab und beendet
-  jede andere Sitzung, beides nach Sudo; ein Konto, das einen zweiten Faktor haben muss (die Einstellung `Required`,
-  oder `manages_accounts`, solange `managers_need_second_factor` an ist), kann ihn nicht abschalten. Jede Änderung
-  schickt dem Besitzer eine Mail (`TwoFactorNotice`) und löst ein Ereignis aus.
+  eine Mail ohne ihn. Ein Konto mit eingeschaltetem zweitem Faktor ohne jeden Ersatzcode, etwa eines, dessen
+  Geheimnis aus einer früheren Anmeldung übernommen wurde und dessen Codes nicht, bekommt bei seiner nächsten Anmeldung
+  mit der App acht, auf dieselbe Weise einmal gezeigt (`recovery_codes` für einen JSON-Client,
+  `two_factor::new_recovery_codes` für einen Browser), protokolliert und per Mail gemeldet.
+  `POST /two-factor/recovery-codes` gibt acht neue, `DELETE /two-factor` schaltet ab und beendet jede andere Sitzung,
+  beides nach Sudo; ein Konto, das einen zweiten Faktor haben muss (die Einstellung `Required`, oder
+  `manages_accounts`, solange `managers_need_second_factor` an ist), kann ihn nicht abschalten. Jede Änderung schickt
+  dem Besitzer eine Mail (`TwoFactorNotice`) und löst ein Ereignis aus.
 - **Ein zweiter Faktor, der da sein muss.** Steht die Einstellung auf `Required`, muss jedes Konto einen einrichten; ist
   `managers_need_second_factor` an (die Vorgabe), jedes Konto, dessen `manages_accounts` es sagt, auch wenn ein zweiter
-  Faktor für die übrigen nur möglich ist (NIST SP 800-63B §3.1.7). Bis es einen hat, erreicht ein angemeldetes Konto nur
-  die Routen des Pakets zum Einrichten, zum Bestätigen des Passworts und zum Abmelden: Ein JSON-Client bekommt `403`,
-  ein Browser geht zur Seite, die `two_factor_setup` nennt. Ein Konto, das Verwalter wird, muss ab seiner nächsten
-  Anfrage einrichten. Eine Route der Anwendung bleibt mit `without_middleware::<RequireSecondFactor<User>>()` offen.
+  Faktor für die übrigen nur freiwillig ist (NIST SP 800-63B §3.1.7). Bis es einen hat, erreicht ein angemeldetes Konto
+  nur die Routen des Pakets zum Einrichten, zum Bestätigen des Passworts und zum Abmelden, seine Sicherheitsseite und
+  die Seite, die `two_factor_setup` nennt: Ein JSON-Client bekommt `403`, ein Browser geht zu dieser Seite. Ein Konto,
+  das Verwalter wird, muss ab seiner nächsten Anfrage einen einrichten. Eine Route der Anwendung bleibt mit
+  `without_middleware::<RequireSecondFactor<User>>()` offen.
 - **Den zweiten Faktor eines anderen zurücksetzen**, für einen Besitzer, der Telefon und Ersatzcodes verloren hat.
   Unter `admin_routes` braucht `DELETE /users/{user}/two-factor` das eigene Sudo des Verwalters und einen
   `ManageProof`: nie das eigene Konto, nur solange `manages_accounts` es sagt und `may_manage` der Anwendung diesem
@@ -140,7 +181,10 @@ Link per Mail und mit Passkeys sind in dieser Version nicht enthalten. [English]
   dasselbe in der Konsole, auch für den letzten Verwalter.
 - **Ein Sicherheitsprotokoll** mit Anmeldungen, Fehlversuchen, Sperren und Abmeldungen samt IP und Browser, 90 Tage
   aufbewahrt und täglich bereinigt (`authentication:prune`). `account_routes` zeigt dem Besitzer seine Einträge,
-  `admin_routes` alle, nur einem Konto, dessen `manages_accounts` es sagt (`403` für jedes andere); die Ereignisse
+  `admin_routes` alle, nur einem Konto, dessen `manages_accounts` es sagt (`403` für jedes andere). Nur das Paket
+  schreibt das Protokoll: Eine Anwendung liest es mit `security_log::visible`, das die Einträge, die ein `Reader` sehen
+  darf, nach derselben Regel wie die Seiten auflistet, etwa für eine API. `Reader::of(user)` liest, wie das Konto es
+  darf; `Reader::new`, wie die Anwendung es einschränkt, etwa über ein Token oder als Dienstkonto. Die Ereignisse
   `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`, `DeviceForgotten` und `SignedOut` sind für Listener der
   Anwendung da.
 - **Eine Mail bei Anmeldung von einem neuen Gerät**, in der Sprache des Kontos, mit Zeit, Browser, IP und was zu tun
@@ -160,12 +204,32 @@ Link per Mail und mit Passkeys sind in dieser Version nicht enthalten. [English]
 ## Voraussetzungen
 
 - laravel-rust 0.2, Rust 1.99, PostgreSQL (oder eine andere Datenbank, die das Framework kann).
+- Mit `ui`: `laravel-rust-wayfinder` 0.2 in der Anwendung, für die Typen der Seiten, sowie `react` 19 und
+  `@inertiajs/react` 3.
+
+| Feature | Vorgabe | Was es tut |
+| --- | --- | --- |
+| `ui` | nein | Die Seiten zum Anmelden, für die Sicherheit des Kontos und die Einstellungen, mit Inertia gerendert, und `laravel authentication:ui`. Ohne es antworten dieselben Routen mit JSON. |
+| `mcp-access` | nein | `ManageProof::by_token`, für eine Anwendung, die MCP mit `laravel-rust-mcp-access` 0.2 anbietet: Das Token eines Verwalters, das schreiben darf, schickt einen Link zu einem ersten Passwort, wie sein Sudo im Browser. Eine Anmelde-Einstellung zu öffnen bleibt im Browser. |
+| `testing` | nein | Für die Tests der Anwendung, in ihren `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, ein Have I Been Pwned, das kein Passwort kennt, `testing::breach_service` und `testing::breached` für einen Test, der einen Treffer oder einen Ausfall braucht, und die gespeicherten Einträge des Sicherheitsprotokolls als `security_log::SecurityEvent`, die die Anwendung selbst nur über `security_log::visible` liest. |
 
 ## Installieren
 
-`AuthenticationUser` für den Benutzertyp umsetzen (Adresse, Name, ob er sich anmelden darf, Sprache seiner Mails, wie
-man ihn per Adresse und per Schlüssel findet, wie aus einer bestätigten Anmeldung ein Konto wird, ob er andere Konten
-betreut und welche er schwächen darf), dann den Provider registrieren und die Routen einhängen:
+Das Crate hinzufügen, mit den Seiten, wenn man sie will, und seinen Hilfen für die Tests:
+
+```toml
+[dependencies]
+laravel-rust-authentication = { version = "0.1", features = ["ui"] }
+
+[dev-dependencies]
+laravel-rust-authentication = { version = "0.1", features = ["testing"] }
+```
+
+`AuthenticationUser` für den Benutzertyp umsetzen: seine Adresse, sein Name, ob er sich anmelden darf, die Sprache
+seiner Mails, wie man ihn per Adresse und per Schlüssel findet, die Adressen einer Liste von Konten in einer Abfrage
+(`emails_of`), wie aus einer bestätigten Anmeldung ein Konto wird, ob er andere Konten betreut, welche davon er
+schwächen darf und welche Konten vor ihm verborgen sind (`hidden_accounts`). Dann den Provider registrieren und die
+Routen einhängen:
 
 ```rust
 use laravel_rust_authentication::AuthenticationServiceProvider;
@@ -175,7 +239,9 @@ Application::configure()
         providers.add(
             AuthenticationServiceProvider::<User>::new()
                 .home(dashboard::show)
-                .security_contact("it@example.com"),
+                .security_contact("it@example.com")
+                // Ob Mail hinausgeht, etwa nachdem eine Testmail durchging.
+                .mail_works(|| async { Ok(MailStatus::current().await?.is_working()) }),
         );
     })
     .with_routing(|routing, _| {
@@ -189,11 +255,63 @@ Application::configure()
                 .prefix("/administration")
                 .middleware(Authenticate)
                 .group(laravel_rust_authentication::admin_routes::<User>);
+            // Hinter der eigenen Prüfung, dass der Benutzer der Super-Admin der Installation ist.
+            route
+                .prefix("/super-admin")
+                .middleware((Authenticate, SuperAdmin))
+                .group(laravel_rust_authentication::settings_routes::<User>);
         });
     })
 ```
 
-Die Meldungen des Pakets unter den Namen in `MESSAGES` übersetzen, etwa `validation.authentication_failed`.
+Mit `ui` das Framework außerdem die Anmeldeseite des Pakets finden lassen, damit ein Gast dorthin geschickt wird:
+
+```rust
+.with_auth(|auth| {
+    auth.discover("laravel_rust_authentication");
+})
+```
+
+Die Meldungen des Pakets unter den Namen in `MESSAGES` übersetzen, etwa `validation.authentication_failed`: jede beim
+Framework registrieren und die Übersetzungen unter diesen Namen in die eigenen Sprachdateien legen.
+
+```rust,ignore
+.with_localization_config(|localization| {
+    for (name, english) in laravel_rust_authentication::MESSAGES {
+        localization.add_validation_template(*name, *english);
+    }
+})
+```
+
+Auf Deutsch, für `lang/de/validation.json`:
+
+```json
+{
+    "authentication_failed": "Diese Zugangsdaten passen zu keinem Konto.",
+    "authentication_throttled": "Zu viele Anmeldeversuche. Versuche es in :seconds Sekunden noch einmal.",
+    "authentication_invalid_link": "Dieser Link zum Wählen eines neuen Passworts gilt nicht mehr. Fordere einen neuen an.",
+    "authentication_wrong_password": "Das Passwort ist falsch.",
+    "authentication_confirm_first": "Bestätige zuerst dein Passwort.",
+    "authentication_not_confirmed": "Diese Registrierung lässt sich mit diesem Passwort nicht bestätigen.",
+    "authentication_common_password": "Dieses Passwort gehört zu den häufigsten. Nimm stattdessen einen Satz aus mehreren Wörtern.",
+    "authentication_context_password": "Ohne den Namen dieser Anwendung, deinen Namen und deine Adresse ist dieses Passwort zu kurz. Nimm stattdessen einen Satz aus mehreren Wörtern.",
+    "authentication_breached_password": "Dieses Passwort stand in einem Datenleck, deshalb probieren Angreifer es zuerst. Nimm stattdessen einen Satz aus mehreren Wörtern.",
+    "authentication_wrong_code": "Der Code stimmt nicht.",
+    "authentication_code_required": "Gib einen Code aus deiner Authenticator-App oder einen Ersatzcode ein.",
+    "authentication_two_factor_on": "Die Zwei-Faktor-Anmeldung ist schon an.",
+    "authentication_two_factor_not_pending": "Beginne zuerst mit der Einrichtung der Zwei-Faktor-Anmeldung.",
+    "authentication_two_factor_off": "Die Zwei-Faktor-Anmeldung ist aus.",
+    "authentication_two_factor_required": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, deshalb lässt er sich nicht abschalten.",
+    "authentication_sign_in_again": "Melde dich noch einmal an.",
+    "authentication_set_up_two_factor": "Richte zuerst die Zwei-Faktor-Anmeldung ein.",
+    "authentication_this_device": "Melde dich ab, um die Sitzung dieses Browsers zu beenden.",
+    "authentication_loosening_needs_sudo": "Eine Anmelde-Einstellung zu öffnen verlangt das im Browser bestätigte Passwort.",
+    "authentication_off_while_managers_need_it": "Die Zwei-Faktor-Anmeldung kann nicht aus sein, solange Verwalter sie brauchen. Schalte das zuerst ab."
+}
+```
+
+Die Seiten zeigen diese Meldungen so, wie der Server sie schickt, eine Sprache ohne sie zeigt also Englisch. Ein
+JSON-Client, der warten muss, bekommt `429` mit `authentication_throttled` ebenfalls in der Sprache der Anfrage.
 
 ## Was die Anwendung selbst richtig machen muss
 
@@ -210,18 +328,124 @@ Die Meldungen des Pakets unter den Namen in `MESSAGES` übersetzen, etwa `valida
   Passwort kennt.
 - Die Seite zum Einrichten eines zweiten Faktors mit `two_factor_setup` nennen, sonst bekommt ein Browser, der einen
   einrichten muss, `403`.
-- `GET /two-factor-challenge` bereitstellen, eine Seite, die nach dem Code fragt und ihn an `POST /two-factor-challenge`
-  schickt, und den Ersatzcode aus `two_factor::challenge::new_recovery_code` auf der Seite nach dem Anmelden zeigen.
+- Ohne `ui`: `GET /two-factor-challenge` bereitstellen, eine Seite, die nach dem Code fragt und ihn an
+  `POST /two-factor-challenge` schickt, und den Ersatzcode aus `two_factor::challenge::new_recovery_code` oder den
+  ersten Satz aus `two_factor::new_recovery_codes` auf der Seite nach dem Anmelden zeigen. Das Feature `ui` bringt
+  beide Seiten mit.
+- `settings_routes` nur hinter einer Prüfung einhängen, dass der Benutzer der Super-Admin der Installation ist: Das
+  Paket weiß nicht, wer das ist.
+- Dem Paket mit `mail_works` sagen, ob Mail hinausgeht, wenn das scheitern kann: Solange es nein sagt, sind
+  Zurücksetzen und Registrieren aus, weil ihre Links nie ankämen, und die Einstellungsseite sagt, warum. Ohne es gilt
+  Mail als funktionierend. Gefragt wird bei jedem Besuch der Anmelde-, Passwort-vergessen- und Registrierungsseite und
+  ihren Anfragen, also aus etwas Gespeichertem antworten, etwa der letzten Testmail, nie durch Verschicken einer.
+- `awaits_first_password` mit nein beantworten, sobald das Konto ein eigenes Passwort hat: auf `PasswordChanged`
+  hören und dort die Markierung der Anwendung löschen. Sonst gilt der Link zum ersten Passwort weiter, während das
+  Zurücksetzen abgeschaltet ist.
+- Keinen Test Have I Been Pwned übers Netz fragen lassen: mit dem Feature `testing` den Provider der Test-Anwendung
+  mit `fake_breach_service()` bauen. Den Abgleich stattdessen abzuschalten ließe den Weg durch ihn ungetestet.
+- `emails_of` mit den Adressen der erfragten Konten beantworten, in einer Abfrage: Das Protokoll aller nennt jedes
+  Konto damit.
+- `hidden_accounts` mit den Konten beantworten, die ein Leser nicht sehen darf, etwa die Super-Admins für die
+  Administratoren eines Kunden: Das Protokoll aller lässt sie aus, `?user=` antwortet für sie mit `404` wie für einen
+  Schlüssel ohne Konto, und ein Eintrag, den sie bei jemand anderem verursacht haben, nennt sie nicht mehr
+  (`by_user_id`, `by_token_id`), im Browser wie in JSON. `None` zeigt jedes Konto.
+- API- und MCP-Tokens an denselben zweiten Faktor halten: Ein Token, dessen Besitzer einen haben muss
+  (`two_factor::required_for`) und keinen hat (`two_factor::enabled_since`), wirkt nicht mehr. Das Paket schützt nur
+  Sitzungen.
+- Die eigenen Tokens der Anwendung beenden, wo das Paket Sitzungen beendet: mit `#[listener(at_dispatch)]` auf
+  `PasswordChanged` hören, damit es in derselben Transaktion läuft, und sie dort widerrufen.
+- Eine Adresse nur nach Sudo ändern, die neue mit einem an sie geschickten Link bestätigen und es der alten sagen: Das
+  Paket meldet per Adresse an, ändert sie aber nicht. Jede Änderung mit `security_log::address_changed`
+  protokollieren, das nennt, wer das Konto eines anderen umgezogen hat. Wo ein Administrator eine Adresse ohne Link
+  setzt, stehen nur das Sudo und die Mail an die alte Adresse zwischen einer gestohlenen Sitzung und dem Konto.
+- `revoke_everything` in der Transaktion aufrufen, die ein Konto deaktiviert oder löscht.
+- Eine Liste von Konten liest mit `two_factor::enabled_since` in einer Abfrage, wer einen zweiten Faktor hat. Ein
+  Werkzeug, das kein Browser benutzt, etwa eines für MCP, liest `two_factor::status_of` und `devices::list`: den Status
+  ohne das Geheimnis einer wartenden Einrichtung, die Geräte, ohne dass eines davon dieser Browser ist. Sie zu ändern
+  bleibt im Browser, nach Sudo.
+
+## Seiten
+
+Mit dem Feature `ui` kommen die Seiten mit dem Crate: die Anmeldung, der Code-Schritt, der neue Ersatzcode nach einer
+Anmeldung mit einem, das vergessene Passwort und sein Zurücksetzen, die Registrierung und ihre Bestätigung, die
+Sicherheitsseite und das Protokoll des Kontos, das Protokoll aller und die Anmelde-Einstellungen.
+`laravel authentication:ui` nach dem Installieren und nach jedem Update ausführen: Es schreibt sie nach
+`resources/js/pages/vendor/authentication` und `resources/js/vendor/authentication`, ersetzt, was eine frühere Version
+geschrieben hat, und Vite baut sie mit den eigenen Seiten. Die Dateien einchecken.
+
+Der Befehl ersetzt und entfernt nur Dateien, die mit seiner Zeile `// Generated by laravel-rust-authentication …`
+beginnen. Eine eigene Datei, wo eine Seite hingehört, oder ein symbolischer Link auf dem Weg hält ihn an, bevor er
+etwas schreibt, mit einer Meldung, die den Pfad nennt; eine eigene Datei in diesen Ordnern bleibt, wo sie ist.
+
+Damit kein Update unbemerkt bleibt, einen Test hinzufügen:
+
+```rust,ignore
+#[test]
+fn the_pages_of_the_packages_are_current() {
+    laravel_rust_authentication::assert_ui_current("resources/js");
+}
+```
+
+Die Seiten lesen ihre Props aus `@/wayfinder/pages`, das `laravel wayfinder:generate` aus den Rust-Typen des Pakets
+schreibt; ihre Namen beginnen mit `Authentication`. Sie importieren die shadcn/ui-Komponenten `alert`, `badge`,
+`button`, `checkbox`, `field`, `input`, `input-otp`, `label`, `radio-group` und `switch` aus `@/components/ui`. Solange
+eine fehlt, schreibt der Befehl nichts und nennt die, die hinzuzufügen sind.
+
+Die Listen zeichnet die Tabelle der Anwendung, so sehen sie aus wie alle ihre Listen: die Seiten des Pakets in
+`AuthenticationUi` rendern und ihm die eigene Tabelle übergeben, dazu das eigene Logo für die Seiten, die ein Gast
+sieht.
+
+```tsx
+import { AuthenticationUi } from '@/vendor/authentication/ui';
+
+<AuthenticationUi DataTable={DataTable} Logo={AppLogo}>{page}</AuthenticationUi>
+```
+
+`DataTable` nimmt `AuthenticationTableProps` aus derselben Datei: Spalten, Zeilen, eine Beschriftung, den Text für
+keine Zeilen und die Links zu den Seiten davor und danach.
+
+Die Links zum Zurücksetzen und Bestätigen tragen ihr Token im Fragment der URL, das kein Server und kein `Referer`
+sieht. Ihre Seiten lesen es im Browser, nehmen es aus der Adresszeile und dem Verlaufseintrag von Inertia und
+schicken es im Rumpf der Anfrage; der Server antwortet auf diese Seiten außerdem mit `Referrer-Policy: no-referrer`.
+
+Die Seiten des Kontos, die Ersatzcodes oder das Geheimnis einer Authenticator-App enthalten können, liegen im Verlauf
+des Browsers verschlüsselt und in keinem Cache (`Cache-Control: no-store`), und Abmelden verwirft den Schlüssel des
+Verlaufs, so zeigt der Zurück-Knopf nach dem Abmelden keine von ihnen. Inertia verschlüsselt mit der Web Crypto API des
+Browsers, die nur über HTTPS und auf `localhost` funktioniert.
+
+Nach einer Änderung zeigt das Paket einen Toast, `flash.toast`, dessen `message` ein Schlüssel seiner Texte ist, etwa
+`authentication.toasts.password_changed`. Nur die Texte der Toasts liegen in `@/vendor/authentication/toasts`
+(`toasts`, nach Sprache), klein genug, um mit jeder Seite geladen zu werden. Das Paket bringt seine Texte auf Deutsch
+und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter demselben Schlüssel in den Übersetzungen
+überschreiben, die die eigenen Seiten teilen.
 
 ## Grenzen
 
 - Die Prüfung der Sitzung läuft in der `web`-Gruppe. Eine Anwendung, die sie dort entfernt oder Benutzer mit Sitzung
   auf Routen außerhalb der Gruppe anmeldet, ist durch sie nicht geschützt. laravel-rust 0.2 lässt einen Service
   Provider die endgültige Middleware beim Start nicht lesen, darum lässt sich das beim Start nicht prüfen.
+- Eine von anderswo beendete Sitzung, durch `revoke_everything` oder ein gestohlenes Remember-Cookie, lässt den
+  Schlüssel ihres Verlaufs in diesem Browser, bis der Tab geschlossen wird: Keine Antwort geht an diesen Browser, die
+  ihn verwerfen könnte. Seine nächste Anfrage meldet ihn ab.
 
 ## Entwickeln
 
 Die Befehle dieses Repositorys stehen in `AGENTS.md`; CI führt dieselben Schritte aus.
+
+## Standards und Abweichungen
+
+Das Paket zielt bei allem, was es tut, auf OWASP ASVS 5.0 Stufe 2. Eine Anwendung erfüllt ASVS 6.3.3 (Stufe 2:
+Mehr-Faktor-Anmeldung) nur mit `TwoFactor::Required`, oder für die Verwalter von Konten mit
+`managers_need_second_factor`, das standardmäßig an ist. Wo es einen anderen Weg geht, sagt es das:
+
+| Anforderung | Das Paket | Warum |
+| --- | --- | --- |
+| NIST SP 800-63B AAL2: höchstens 1 Stunde untätig (should) | 2 Stunden | Ein Werkzeug mit langen Formularen; ein Should, kein Shall |
+| NIST SP 800-63B AAL2: höchstens 24 Stunden insgesamt (should) | Ein gemerkter Browser 30 Tage | Jeder Browser lässt sich einzeln beenden, ein gestohlenes Cookie beendet alle, und Sudo schützt alles Kritische |
+| ASVS 6.2.9 (Stufe 2): Passwörter mit 64 Zeichen oder mehr | Höchstens 72 Byte | Das Framework hasht mit bcrypt; längere Passwörter werden mit einer Meldung abgelehnt, nie gekürzt |
+| ASVS 6.2.8 (Stufe 1): das Passwort wie getippt geprüft | Unicode-NFKC, nach einem Versuch wie getippt | NIST empfiehlt das Normalisieren; ohne es scheitern gleich aussehende Passwörter auf einer anderen Tastatur |
+| ASVS 7.1.2: eine Grenze für Sitzungen | Keine Grenze; jede Sitzung ist gelistet und lässt sich beenden | Eine Wahl der Installation statt einer Grenze |
+| ASVS 6.3.3 (Stufe 2): Mehr-Faktor-Anmeldung | Für alle nur mit `TwoFactor::Required` Pflicht; für Verwalter standardmäßig | Jede Installation wählt, mit der sicheren Vorgabe |
 
 ## Was nach außen geht
 
@@ -230,6 +454,13 @@ den ersten fünf Hex-Zeichen des SHA-1 des Passworts, mit `Add-Padding: true` un
 nennt. Passwort, vollständiger Hash und Person bleiben auf dem Server. Antwortet der Dienst nicht binnen 1,5 Sekunden,
 geht das Passwort durch und das Sicherheitsprotokoll vermerkt es. Für eine Anwendung ohne Internet schaltet
 `check_breached_passwords(false)` den Abgleich ab; die lokale Liste gilt immer.
+
+Das Setzen eines Passworts wartet auf die Antwort. Das Anmelden nicht: Eine Aufgabe des laufenden Prozesses fragt nach
+der Antwort, mit dem Hash im Speicher, nie in einer Queue, im Cache oder in der Datenbank, denn der SHA-1 eines
+Passworts verrät es jedem, der die häufigen durchprobiert. Gefragt wird nur nach einem richtigen Passwort. Was die
+Aufgabe behält, ist eine Markierung im Cache für 24 Stunden mit einem Fingerabdruck des gespeicherten Passwort-Hashes,
+so legt ein neues Passwort sie beiseite. Geht der Prozess unter, während er auf die Antwort wartet, bleibt diese
+Anmeldung ungeprüft, wie bei einem Ausfall; die nächste fragt wieder.
 
 ## Lizenz
 

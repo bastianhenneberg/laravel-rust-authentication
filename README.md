@@ -191,13 +191,24 @@ link by mail and with passkeys are not in this release. [Deutsch](README.de.md)
 | --- | --- | --- |
 | `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
 | `mcp-access` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.2: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
-| `testing` | no | For the application's tests, in its `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, a Have I Been Pwned that knows no password, and `testing::breach_service` and `testing::breached` for a test that needs a hit or an outage. |
+| `testing` | no | For the application's tests, in its `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, a Have I Been Pwned that knows no password, `testing::breach_service` and `testing::breached` for a test that needs a hit or an outage, and the security log's stored entries as `security_log::SecurityEvent`, which the application itself only reads through `security_log::visible`. |
 
 ## Install
 
-Implement `AuthenticationUser` for your user type (its address, its name, whether it may sign in, the language of its
-mails, how to find it by address and by key, how to make an account of a confirmed sign-up, whether it looks after other
-accounts, and which of them it may weaken), then register the provider and mount the routes:
+Add the crate, with the pages if you want them, and its helpers for your tests:
+
+```toml
+[dependencies]
+laravel-rust-authentication = { version = "0.1", features = ["ui"] }
+
+[dev-dependencies]
+laravel-rust-authentication = { version = "0.1", features = ["testing"] }
+```
+
+Implement `AuthenticationUser` for your user type: its address, its name, whether it may sign in, the language of its
+mails, how to find it by address and by key, the addresses of a list of accounts in one query (`emails_of`), how to
+make an account of a confirmed sign-up, whether it looks after other accounts, which of them it may weaken, and which
+accounts are hidden from it (`hidden_accounts`). Then register the provider and mount the routes:
 
 ```rust
 use laravel_rust_authentication::AuthenticationServiceProvider;
