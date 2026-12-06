@@ -52,9 +52,15 @@ All notable changes to this crate are documented here. The format follows
 - A forgotten password: `POST /forgot-password` and `PUT /reset-password`, with the link's token and address in its
   fragment and the link built from `APP_URL`, the mails `ResetPasswordLink` and `PasswordChangedNotice`, and the event
   `PasswordChanged`.
-- A right password at sign-in that attackers know signs nobody in, answers like a wrong one and mails the owner a
-  link to choose a new one (`Attempted::KnownToAttackers`, `KnownPasswordLink`); with resetting switched off it signs
-  in and is logged.
+- A right password at sign-in that is one of the common ones signs nobody in, answers like a wrong one and mails the
+  owner a link to choose a new one (`Attempted::KnownToAttackers`, `KnownPasswordLink`); with resetting switched off it
+  signs in and is logged. Have I Been Pwned is asked after the response, in a task of the process, about a right
+  password only: one it knows is logged, and while resetting is on its session ends on the next request, the browser
+  is no longer remembered, the owner gets the same mail and the login page says why.
+- `Loosening::SecondFactorOff`: switching the second factor off asks for sudo and is logged; it can't be off while the
+  managers need one (`OFF_WHILE_MANAGERS_NEED_IT`).
+- `AuthenticationUser::emails_of`: everyone's log names each account by its address, in one query.
+- The sudo dialog says when it also asks for a code.
 - A new reset link replaces a waiting one at the earliest 15 minutes after it went out.
 - New passwords refused when common, mostly context words (`AuthenticationUser::name`, `context_words`) or breached
   (Have I Been Pwned's range API, `check_breached_passwords`, fail-open within 1.5 seconds and logged).

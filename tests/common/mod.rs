@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use laravel::auth::{Auth, Authenticatable, Authenticate, RememberToken};
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
@@ -76,6 +78,12 @@ impl AuthenticationUser for User {
 
     async fn find_by_id(id: i64) -> laravel::Result<Option<Self>> {
         User::find(id).await
+    }
+
+    async fn emails_of(ids: &[i64]) -> laravel::Result<HashMap<i64, String>> {
+        let found = User::query().filter(User::id.is_in(ids.to_vec())).get().await?;
+
+        Ok(found.into_iter().map(|user| (user.id, user.email)).collect())
     }
 
     async fn register(sign_up: SignUp) -> laravel::Result<Self> {
@@ -326,6 +334,9 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
                 route.get("/recovery-code", recovery_code);
                 route
                     .get("/two-factor-setup", two_factor_setup)
+                    .middleware(Authenticate);
+                route
+                    .post("/two-factor-setup", two_factor_setup)
                     .middleware(Authenticate);
                 route
                     .get("/why-two-factor", why_two_factor)

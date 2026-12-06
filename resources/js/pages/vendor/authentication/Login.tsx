@@ -13,6 +13,7 @@ import { useTranslation } from '../../../vendor/authentication/i18n';
 
 export default function Login({
     deactivated,
+    known_password,
     action,
     forgot_password,
     register,
@@ -30,6 +31,11 @@ export default function Login({
             {deactivated && (
                 <Alert variant="destructive">
                     <AlertDescription>{t('authentication.login.deactivated')}</AlertDescription>
+                </Alert>
+            )}
+            {known_password && (
+                <Alert variant="destructive">
+                    <AlertDescription>{t('authentication.login.known_password')}</AlertDescription>
                 </Alert>
             )}
             <form onSubmit={submit} className="grid gap-6">

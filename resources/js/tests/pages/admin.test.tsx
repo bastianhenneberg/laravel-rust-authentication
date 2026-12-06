@@ -99,6 +99,7 @@ describe.each(['de', 'en'])('everyone’s security log (%s)', (locale) => {
         {
             id: 1,
             user_id: 7,
+            email: 'bob@example.com',
             by_someone_else: false,
             kind: 'sign_in_failed' as const,
             browser: 'Chrome on Windows',
@@ -113,6 +114,15 @@ describe.each(['de', 'en'])('everyone’s security log (%s)', (locale) => {
         render(<SecurityLog entries={entries} pages={pages} account={null} />, { wrapper: Ui });
 
         expect(screen.getByRole('heading', { level: 1, name: text(locale, 'authentication.log.title') })).toBeTruthy();
+        expect(screen.getByRole('link', { name: 'bob@example.com' }).getAttribute('href')).toBe('?user=7');
+    });
+
+    it('falls back to the key of an account that is gone', () => {
+        onPage(locale, '/admin/security-log');
+        render(<SecurityLog entries={[{ ...entries[0], email: undefined }]} pages={pages} account={null} />, {
+            wrapper: Ui,
+        });
+
         expect(screen.getByRole('link', { name: '7' }).getAttribute('href')).toBe('?user=7');
     });
 

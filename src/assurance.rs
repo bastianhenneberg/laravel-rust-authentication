@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use laravel::auth::Auth;
+use laravel::auth::{Auth, Passwords};
 use laravel::axum::extract::FromRequestParts;
 use laravel::http::{Middleware, Next};
 use laravel::prelude::*;
@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::login::Factor;
+use crate::mail::{KnownPasswordLink, SecurityContact};
 use crate::remember::{self, Restored};
 use crate::security_log::{self, Kind, Origin};
-use crate::{AuthenticationUser, sessions, two_factor};
+use crate::{AuthenticationUser, Methods, known_password, passwords, sessions, two_factor};
 
 /// Where the framework's session guard keeps the ID of the user it signed in. The framework names it
 /// `laravel::auth::USER_ID_KEY` but doesn't export it in 0.2; a test signs a user in around the package, so a change to
@@ -98,6 +99,17 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
             if reason == MAY_NO_LONGER_SIGN_IN {
                 session.flash(sessions::DEACTIVATED, true);
             }
+            if reason == KNOWN_PASSWORD {
+                // Ended before the remember cookie below could sign the browser in again...
+                remember::forget_all(user.auth_id()).await?;
+                session.flash(sessions::KNOWN_PASSWORD, true);
+                let passwords = Passwords::<U>::from_request_parts(&mut parts, &()).await?;
+                let contact = (*laravel::resolve::<SecurityContact>().await?).clone();
+                passwords::send_link(&passwords, user.email(), |user: &U, url| {
+                    KnownPasswordLink::new(user.mail_locale(), url, contact.clone())
+                })
+                .await?;
+            }
         }
 
         let request = Request::from_http(laravel::axum::http::Request::from_parts(parts, body));
@@ -149,6 +161,13 @@ impl<U: AuthenticationUser> RequireAssurance<U> {
         {
             return Ok(Some("the remembered browser that signed it in was ended"));
         }
+        // Only a session just signed in asks, so the others cost nothing for it...
+        if assurance.signed_in_at >= Timestamp::from(laravel::now() - known_password::fresh())
+            && known_password::is_marked(user).await?
+            && Methods::in_effect().await?.password_reset()
+        {
+            return Ok(Some(KNOWN_PASSWORD));
+        }
 
         Ok(None)
     }
@@ -156,6 +175,9 @@ impl<U: AuthenticationUser> RequireAssurance<U> {
 
 /// Why a session ends that the login then explains.
 const MAY_NO_LONGER_SIGN_IN: &str = "the account may no longer sign in";
+
+/// Why a session ends whose password appeared in a data breach, which the login explains, too.
+const KNOWN_PASSWORD: &str = "its password appeared in a data breach";
 
 /// Whether the request goes to one of the package's routes that sign in.
 fn signs_in<U: AuthenticationUser>(request: &Request) -> bool {

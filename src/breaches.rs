@@ -28,9 +28,14 @@ pub(crate) enum Breached {
     Unknown,
 }
 
-/// Asks whether `password` appeared in a breach.
-pub(crate) async fn check(password: &str) -> Breached {
-    let digest = hex(&Sha1::digest(password.as_bytes())).to_ascii_uppercase();
+/// The SHA-1 of `password` in upper-case hex, as the service lists it; kept in memory only, since it gives the password
+/// away to anyone who tries the common ones.
+pub(crate) fn digest(password: &str) -> String {
+    hex(&Sha1::digest(password.as_bytes())).to_ascii_uppercase()
+}
+
+/// Asks whether the password of the SHA-1 `digest` appeared in a breach.
+pub(crate) async fn check_digest(digest: &str) -> Breached {
     let (prefix, suffix) = digest.split_at(5);
 
     let response = client::get(format!("{RANGE}{prefix}"))

@@ -7,7 +7,9 @@ use laravel::event;
 use laravel::testing::prelude::*;
 use laravel_rust_authentication::events::SettingLoosened;
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
-use laravel_rust_authentication::{LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
+use laravel_rust_authentication::{
+    LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Methods, OFF_WHILE_MANAGERS_NEED_IT, TwoFactor,
+};
 use serde_json::{Value, json};
 
 /// The settings as a request reads them: each request reads the store anew.
@@ -146,6 +148,23 @@ async fn settings_stored_once_and_gone_close_everything(app: Application) -> lar
 }
 
 #[laravel::test(app = common::create)]
+async fn a_second_factor_stored_as_off_while_managers_need_one_is_taken_as_optional(
+    app: Application,
+) -> laravel::Result<()> {
+    store(
+        &app,
+        &json!({ "two_factor": "off", "managers_need_second_factor": true }),
+    )
+    .await?;
+
+    let methods = read(&app).await?;
+    assert_eq!(methods.two_factor(), TwoFactor::Optional);
+    assert!(methods.managers_need_second_factor());
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_setting_a_later_version_added_is_its_default(app: Application) -> laravel::Result<()> {
     store(&app, &json!({ "two_factor": "optional" })).await?;
 
@@ -181,7 +200,12 @@ fn loosens_names_every_loosening() {
         ]
     );
     let off = before.with_two_factor(TwoFactor::Off);
-    assert_eq!(off.loosens(&required), [Loosening::SecondFactorNoLongerRequired]);
+    assert_eq!(
+        off.loosens(&required),
+        [Loosening::SecondFactorNoLongerRequired, Loosening::SecondFactorOff]
+    );
+    assert_eq!(off.loosens(&before), [Loosening::SecondFactorOff]);
+    assert_eq!(before.loosens(&off), [], "switching it back on opens nothing");
 }
 
 #[test]
@@ -383,6 +407,101 @@ async fn while_mail_doesnt_go_out_resetting_and_registering_are_off(app: Applica
         .json(json!({ "email": "ada@example.com" }))
         .await
         .assert_status(202);
+
+    Ok(())
+}
+
+/// Every setting as the form sends them, with the second factor and the rule for managers as given.
+fn form(two_factor: &str, managers: bool) -> Value {
+    json!({
+        "registration": false,
+        "email_verification": true,
+        "password_reset": true,
+        "two_factor": two_factor,
+        "managers_need_second_factor": managers,
+        "magic_link": "off",
+        "magic_link_minutes": 10,
+        "passkeys": false,
+        "new_device_mail": true,
+    })
+}
+
+async fn loosened(by: i64) -> laravel::Result<u64> {
+    SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::SettingLoosened))
+        .filter(SecurityEvent::user_id.eq(by))
+        .count()
+        .await
+}
+
+#[laravel::test(app = common::create)]
+async fn switching_the_second_factor_off_needs_sudo_and_never_strands_the_managers(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = common::User::named("Ada").await?;
+    let signed_in = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": common::PASSWORD }))
+        .await;
+
+    // Off is an opening: without sudo it waits for the password...
+    app.put("/super-admin/authentication")
+        .with_cookies_from(&signed_in)
+        .json(form("off", false))
+        .await
+        .assert_status(423);
+    assert_eq!(read(&app).await?.two_factor(), TwoFactor::Optional);
+
+    // ...with sudo, off is refused while managers need a second factor, since none of them could set one up...
+    let sudo = signed_in_with_sudo(&app).await;
+    let events = event::fake();
+    let stranding = app
+        .put("/super-admin/authentication")
+        .with_cookies_from(&sudo)
+        .json(form("off", true))
+        .await;
+    stranding.assert_unprocessable();
+    assert_eq!(stranding.json()["errors"]["two_factor"][0], OFF_WHILE_MANAGERS_NEED_IT);
+    assert_eq!(read(&app).await?.two_factor(), TwoFactor::Optional);
+    assert_eq!(loosened(ada.id).await?, 0);
+    events.assert_not_dispatched::<SettingLoosened>();
+
+    // ...and goes through once the rule is off too, both openings logged and announced.
+    app.put("/super-admin/authentication")
+        .with_cookies_from(&sudo)
+        .json(form("off", false))
+        .await
+        .assert_no_content();
+    let methods = read(&app).await?;
+    assert_eq!(methods.two_factor(), TwoFactor::Off);
+    assert!(!methods.managers_need_second_factor());
+    assert_eq!(loosened(ada.id).await?, 2);
+    events.assert_dispatched_where::<SettingLoosened>(|event| {
+        event.what == Loosening::SecondFactorOff && event.by == ada.id
+    });
+    events.assert_dispatched_where::<SettingLoosened>(|event| {
+        event.what == Loosening::ManagersNoLongerNeedSecondFactor && event.by == ada.id
+    });
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_token_cannot_switch_the_second_factor_off(app: Application) -> laravel::Result<()> {
+    // The rule for managers already off, so that switching the second factor off is the only opening...
+    store(
+        &app,
+        &json!({ "two_factor": "optional", "managers_need_second_factor": false }),
+    )
+    .await?;
+    let off = Methods::default()
+        .with_managers_need_second_factor(false)
+        .with_two_factor(TwoFactor::Off);
+
+    let refused = app.scope(async move || off.save_without_sudo().await).await;
+
+    assert!(refused.is_err());
+    assert_eq!(read(&app).await?.two_factor(), TwoFactor::Optional);
 
     Ok(())
 }

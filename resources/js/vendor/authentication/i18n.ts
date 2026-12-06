@@ -19,6 +19,8 @@ const en = {
     'authentication.login.register': 'Sign up',
     'authentication.login.deactivated':
         'This account is deactivated, so it was signed out. Ask whoever looks after this application.',
+    'authentication.login.known_password':
+        'Your password appeared in a data breach, so you were signed out. We mailed you a link to choose a new one.',
     'authentication.challenge.title': 'Two-factor sign-in',
     'authentication.challenge.description': 'Enter the code your authenticator app shows.',
     'authentication.challenge.recovery_description': 'Enter one of your recovery codes.',
@@ -72,10 +74,13 @@ const en = {
     'authentication.security.new_recovery_code': 'Your recovery code was used up. This new one takes its place:',
     'authentication.confirm.title': 'Confirm it’s you',
     'authentication.confirm.description': 'Changes on this page ask for your password first. It counts for 15 minutes.',
+    'authentication.confirm.description_with_code':
+        'Changes on this page ask for your password and a code from your app first. It counts for 15 minutes.',
     'authentication.confirm.password': 'Your password',
     'authentication.confirm.code': 'Code from your app, or a recovery code',
     'authentication.confirm.submit': 'Confirm',
     'authentication.confirm.confirmed': 'Confirmed. Changes need no password for 15 minutes.',
+    'authentication.confirm.confirmed_with_code': 'Confirmed. Changes need neither password nor code for 15 minutes.',
     'authentication.password.title': 'Password',
     'authentication.password.description': 'A new password signs you out of every other browser.',
     'authentication.password.new': 'New password',
@@ -173,7 +178,7 @@ const en = {
     'authentication.settings.notices_hint': 'What owners hear of by mail.',
     'authentication.settings.new_device_mail': 'A sign-in on a new device',
     'authentication.settings.opens':
-        'Opening a setting asks for your password and goes into your security log: no longer requiring a second factor of everyone, or of those who manage accounts.',
+        'Opening a setting asks for your password and goes into your security log: no longer requiring a second factor of everyone or of those who manage accounts, or switching it off.',
     'authentication.settings.save': 'Save',
 } as const;
 
@@ -193,6 +198,8 @@ const de: Record<MessageKey, string> = {
     'authentication.login.register': 'Registrieren',
     'authentication.login.deactivated':
         'Dieses Konto ist deaktiviert und wurde darum abgemeldet. Wende dich an die Verwaltung dieser Anwendung.',
+    'authentication.login.known_password':
+        'Dein Passwort stand in einem Datenleck, darum wurdest du abgemeldet. Wir haben dir einen Link geschickt, mit dem du ein neues wählst.',
     'authentication.challenge.title': 'Zwei-Faktor-Anmeldung',
     'authentication.challenge.description': 'Gib den Code ein, den deine Authenticator-App zeigt.',
     'authentication.challenge.recovery_description': 'Gib einen deiner Ersatzcodes ein.',
@@ -251,10 +258,14 @@ const de: Record<MessageKey, string> = {
     'authentication.confirm.title': 'Bestätige, dass du es bist',
     'authentication.confirm.description':
         'Änderungen auf dieser Seite fragen zuerst nach deinem Passwort. Das gilt 15 Minuten.',
+    'authentication.confirm.description_with_code':
+        'Änderungen auf dieser Seite fragen zuerst nach deinem Passwort und einem Code aus deiner App. Das gilt 15 Minuten.',
     'authentication.confirm.password': 'Dein Passwort',
     'authentication.confirm.code': 'Code aus deiner App oder ein Ersatzcode',
     'authentication.confirm.submit': 'Bestätigen',
     'authentication.confirm.confirmed': 'Bestätigt. 15 Minuten lang brauchen Änderungen kein Passwort.',
+    'authentication.confirm.confirmed_with_code':
+        'Bestätigt. 15 Minuten lang brauchen Änderungen weder Passwort noch Code.',
     'authentication.password.title': 'Passwort',
     'authentication.password.description': 'Ein neues Passwort meldet dich in allen anderen Browsern ab.',
     'authentication.password.new': 'Neues Passwort',
@@ -352,7 +363,7 @@ const de: Record<MessageKey, string> = {
     'authentication.settings.notices_hint': 'Wovon Besitzer per Mail erfahren.',
     'authentication.settings.new_device_mail': 'Eine Anmeldung auf einem neuen Gerät',
     'authentication.settings.opens':
-        'Eine Einstellung zu öffnen fragt nach deinem Passwort und steht danach in deinem Sicherheitsprotokoll: den zweiten Faktor nicht mehr von allen oder nicht mehr von Verwaltern zu verlangen.',
+        'Eine Einstellung zu öffnen fragt nach deinem Passwort und steht danach in deinem Sicherheitsprotokoll: den zweiten Faktor nicht mehr von allen oder nicht mehr von Verwaltern zu verlangen oder ihn abzuschalten.',
     'authentication.settings.save': 'Speichern',
 };
 

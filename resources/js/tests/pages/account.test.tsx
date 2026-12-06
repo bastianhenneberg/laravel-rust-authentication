@@ -92,6 +92,32 @@ describe.each(['de', 'en'])('the security page (%s)', (locale) => {
         );
 
         expect(screen.getByLabelText(text(locale, 'authentication.confirm.code'))).toBeTruthy();
+        expect(screen.getByText(text(locale, 'authentication.confirm.description_with_code'))).toBeTruthy();
+        expect(screen.queryByText(text(locale, 'authentication.confirm.description'))).toBeNull();
+    });
+
+    it('says what the confirmation asks for and what it spares', () => {
+        const { unmount } = render(<Security {...props(false)} />, { wrapper: Ui });
+        expect(screen.getByText(text(locale, 'authentication.confirm.description'))).toBeTruthy();
+        expect(screen.queryByLabelText(text(locale, 'authentication.confirm.code'))).toBeNull();
+        unmount();
+
+        render(<Security {...props(true)} />, { wrapper: Ui });
+        expect(screen.getByText(text(locale, 'authentication.confirm.confirmed'))).toBeTruthy();
+    });
+
+    it('tells an account with a second factor that neither password nor code is asked again for a while', () => {
+        render(
+            <Security
+                {...props(true, {
+                    confirmation: { action: '/profile/confirm-password', confirmed: true, needs_code: true },
+                })}
+            />,
+            { wrapper: Ui },
+        );
+
+        expect(screen.getByText(text(locale, 'authentication.confirm.confirmed_with_code'))).toBeTruthy();
+        expect(screen.queryByText(text(locale, 'authentication.confirm.confirmed'))).toBeNull();
     });
 
     it('ends another browser, but offers no way to end this one', async () => {

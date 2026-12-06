@@ -51,10 +51,12 @@ magic links besides. [Deutsch](README.de.md)
   default), magic links (off, only for accounts with a second factor, everyone) and how long they work (5–15 minutes,
   10 by default), passkeys, and a mail on sign-in from a new device. A setting that can't be read is taken in its safe
   direction. `Methods::loosens` names each change that opens something: a second factor no longer required of
-  everyone or of the managers, magic links for everyone or longer than 10 minutes, registration opened, and the mail
+  everyone or of the managers, the second factor switched off, magic links for everyone or longer than 10 minutes, registration opened, and the mail
   on a new device switched off, the owner's warning before an attack. `Methods::save` stores them after the
   saver's sudo and logs each change that opens something (`SettingLoosened`); `Methods::save_without_sudo`, for an API
-  token, stores only what opens nothing and refuses the rest with `403` (OWASP ASVS 6.1.3).
+  token, stores only what opens nothing and refuses the rest with `403` (OWASP ASVS 6.1.3). The second factor can't
+  be off while the managers need one: that would leave them nowhere to set it up, so `store` refuses it with `422`, and
+  a stored setting like that is taken as optional.
 - **A forgotten password.** `POST /forgot-password` mails a link, the same answer for every address and as fast: the
   account is looked up and the mail queued after the answer went out; `PUT /reset-password` sets the new password with
   it. The link carries its token and the address in the fragment (`/reset-password#token=…&email=…`), which no browser
@@ -81,12 +83,15 @@ magic links besides. [Deutsch](README.de.md)
   the most common (10,898 of 15 characters or more, embedded), when it is mostly the name of the application, the
   person or their address (`AuthenticationUser::name`, `context_words`), or when it appeared in a data breach. Both
   lists also see it without spaces and punctuation, so `password password` or `p.e.p.p.e.r` don't slip through. The
-  message says which, and suggests a sentence of several words. A right password at sign-in that attackers know
-  (common, or from a breach) signs nobody in and gets the same answer as a wrong one, so it confirms nothing to whoever
-  tries leaked pairs; it also costs a try like one. The owner gets a mail that says why, with a link to choose a new
-  one, so whoever else knows it can neither sign in nor take the account over. Signing in and asking for a new password right away would
-  let in whoever typed it, the owner or not, and let them choose the new one; the mailbox tells the owner apart. With
-  password reset switched off there is no such way, so the password signs in, and the log records it.
+  message says which, and suggests a sentence of several words. A right password at sign-in that is one of the
+  common ones signs nobody in and gets the same answer as a wrong one, so it confirms nothing to whoever tries leaked
+  pairs; it also costs a try like one. The owner gets a mail that says why, with a link to choose a new one, so whoever
+  else knows it can neither sign in nor take the account over. Signing in and asking for a new password right away
+  would let in whoever typed it, the owner or not, and let them choose the new one; the mailbox tells the owner apart.
+  Have I Been Pwned is asked after the response, so an outage never slows a sign-in down: a password it knows is
+  logged, its session ends on the next request with a notice on the sign-in page, the browser is no longer remembered,
+  and the owner gets the same mail. With password reset switched off there is no such way, so the password signs in,
+  and the log records it.
 - **Registration that proves the address first.** While registration is open, `POST /register` keeps a sign-up in a
   table of its own and mails a link (token in the fragment, from `APP_URL`, for 60 minutes); only with that link and
   the chosen password does `PUT /register/confirmation` call `AuthenticationUser::register`. An address someone else
@@ -257,7 +262,8 @@ In German, for `lang/de/validation.json`:
     "authentication_sign_in_again": "Melde dich noch einmal an.",
     "authentication_set_up_two_factor": "Richte zuerst die Zwei-Faktor-Anmeldung ein.",
     "authentication_this_device": "Melde dich ab, um die Sitzung dieses Browsers zu beenden.",
-    "authentication_loosening_needs_sudo": "Eine Anmelde-Einstellung zu öffnen verlangt das im Browser bestätigte Passwort."
+    "authentication_loosening_needs_sudo": "Eine Anmelde-Einstellung zu öffnen verlangt das im Browser bestätigte Passwort.",
+    "authentication_off_while_managers_need_it": "Die Zwei-Faktor-Anmeldung kann nicht aus sein, solange Verwalter sie brauchen. Schalte das zuerst ab."
 }
 ```
 
@@ -288,6 +294,8 @@ that has to wait gets `429` with `authentication_throttled` in the request's lan
 - Answer `awaits_first_password` with no once the account has a password of its own: listen for `PasswordChanged`
   and clear the application's marker there. Otherwise the first-password link keeps working while resetting is
   switched off.
+- Answer `emails_of` with the addresses of the accounts asked for, in one query: everyone's log names each account by
+  it.
 - A list of accounts reads who has a second factor with `two_factor::enabled_since`, in one query. A tool no browser
   uses, such as one for MCP, reads `two_factor::status_of` and `devices::list`: the status without the secret of a
   waiting setup, the devices without one of them being this browser. Changing them stays in the browser, after sudo.
@@ -363,6 +371,12 @@ To check a new password against data breaches, the server asks Have I Been Pwned
 `User-Agent` naming the package. The password, its full hash and the person stay on the server. When the service
 doesn't answer within 1.5 seconds, the password is let through and the security log says so. Switch it off with
 `check_breached_passwords(false)` for an application without internet access; the local list applies either way.
+
+Setting a password waits for the answer. Signing in doesn't: a task of the running process asks after the response,
+with the hash kept in memory, never in a queue, the cache or the database, since the SHA-1 of a password gives it away
+to anyone who tries the common ones. Only a right password is asked about. What the task keeps is a mark in the cache
+for 24 hours, holding a fingerprint of the stored password hash, so a new password sets it aside. Should the process go
+down while it waits for the answer, that sign-in goes unchecked, as during an outage; the next one asks again.
 
 ## License
 

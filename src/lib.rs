@@ -20,6 +20,7 @@ mod device;
 pub mod devices;
 mod email;
 pub mod events;
+mod known_password;
 mod lockout;
 pub mod login;
 mod mail;
@@ -61,7 +62,9 @@ pub use mail::{
     PasswordChangedNotice, ResetPasswordLink, SecurityContact, StolenRememberCookie, TwoFactorNews, TwoFactorNotice,
 };
 pub use manage::ManageProof;
-pub use methods::{LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Methods, TwoFactor};
+pub use methods::{
+    LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Methods, OFF_WHILE_MANAGERS_NEED_IT, TwoFactor,
+};
 pub use revoke::revoke_everything;
 pub use sudo::Sudo;
 pub use switch::pages;
@@ -95,6 +98,10 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_set_up_two_factor", two_factor::SET_UP_FIRST),
     ("authentication_this_device", devices::THIS_DEVICE),
     ("authentication_loosening_needs_sudo", methods::LOOSENING_NEEDS_SUDO),
+    (
+        "authentication_off_while_managers_need_it",
+        methods::OFF_WHILE_MANAGERS_NEED_IT,
+    ),
 ];
 
 /// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.

@@ -769,7 +769,7 @@ async fn nobody_sets_it_up_while_the_settings_offer_none(app: Application) -> la
     app.scope(laravel_rust_authentication::Methods::current).await?;
     db::table("features")
         .filter(col("name").eq("authentication_methods"))
-        .update(values! { value: json!({ "two_factor": "off" }).to_string() })
+        .update(values! { value: json!({ "two_factor": "off", "managers_need_second_factor": false }).to_string() })
         .await?;
     let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
 
@@ -859,11 +859,18 @@ async fn a_manager_reaches_only_the_setup_until_a_second_factor_is_on(app: Appli
         .with_cookies_from(&session)
         .await
         .assert_redirect_to(route!(common::two_factor_setup)?);
-    // ...where the redirect ends: the page itself isn't held back, or it would lead to itself forever...
+    // ...where the redirect ends: the page itself isn't held back, or it would lead to itself forever; only to look at
+    // it, though, not to send anything to its address...
     app.get(route!(common::two_factor_setup)?)
         .with_cookies_from(&session)
         .await
         .assert_ok();
+    assert_held_back(
+        &app.post(route!(common::two_factor_setup)?)
+            .with_cookies_from(&session)
+            .json(json!({}))
+            .await,
+    );
     app.get("/why-two-factor").with_cookies_from(&session).await.assert_ok();
     assert_eq!(status(&app, &session).await["state"], "off");
 

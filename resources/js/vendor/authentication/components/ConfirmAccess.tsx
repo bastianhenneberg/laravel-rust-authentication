@@ -21,9 +21,22 @@ export function ConfirmAccess({ confirmation }: { confirmation: AuthenticationCo
     }
 
     return (
-        <FormSection title={t('authentication.confirm.title')} description={t('authentication.confirm.description')}>
+        <FormSection
+            title={t('authentication.confirm.title')}
+            description={t(
+                confirmation.needs_code
+                    ? 'authentication.confirm.description_with_code'
+                    : 'authentication.confirm.description',
+            )}
+        >
             {confirmation.confirmed ? (
-                <FieldDescription>{t('authentication.confirm.confirmed')}</FieldDescription>
+                <FieldDescription>
+                    {t(
+                        confirmation.needs_code
+                            ? 'authentication.confirm.confirmed_with_code'
+                            : 'authentication.confirm.confirmed',
+                    )}
+                </FieldDescription>
             ) : (
                 <form onSubmit={submit} className="grid gap-4">
                     <Field data-invalid={form.errors.password ? true : undefined}>

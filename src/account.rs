@@ -1,5 +1,7 @@
 //! What the package needs to know about the application's users.
 
+use std::collections::HashMap;
+
 use laravel::auth::Authenticatable;
 use laravel::hash::PasswordHash;
 
@@ -149,6 +151,14 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
     ///
     /// Fails when the account can't be looked up.
     fn find_by_id(id: i64) -> impl Future<Output = laravel::Result<Option<Self>>> + Send;
+
+    /// The addresses of the accounts with the keys `ids`, all in one query, for a list that names many accounts at once,
+    /// such as everyone's security log. A key without an account is left out.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the accounts can't be looked up.
+    fn emails_of(ids: &[i64]) -> impl Future<Output = laravel::Result<HashMap<i64, String>>> + Send;
 
     /// Makes an account of a sign-up its person confirmed: its address is proven, and it may sign in. Only called while
     /// registration is open.

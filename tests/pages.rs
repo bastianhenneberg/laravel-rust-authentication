@@ -5,6 +5,8 @@ mod common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::{PASSWORD, User};
 use laravel::db::{self, col, values};
@@ -611,6 +613,45 @@ async fn the_logs_are_pages_in_the_browser(app: Application) -> laravel::Result<
         .equals("account", "bob@example.com")
         .has_count("entries", 1)
         .equals("entries.0.kind", "sign_in_failed");
+
+    Ok(())
+}
+
+#[laravel::test(app = stored)]
+async fn everyones_log_names_each_account_by_its_address_in_one_query(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+    update!(ada { is_admin: true }).await?;
+    db::table("authentication_two_factor")
+        .insert(values! { user_id: ada.id, confirmed_at: laravel::time::Timestamp::from(laravel::now()) })
+        .await?;
+    let queries = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&queries);
+    db::listen(move |_| {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+    let visit = async || {
+        queries.swap(0, Ordering::SeqCst);
+        let page = app.get("/admin/security-log").with_cookies_from(&session).await;
+        (page, queries.swap(0, Ordering::SeqCst))
+    };
+
+    let (_, alone) = visit().await;
+    for name in ["Bob", "Cleo", "Dan"] {
+        User::named(name).await?;
+        app.post("/login")
+            .json(json!({ "email": format!("{}@example.com", name.to_lowercase()), "password": "a wrong password" }))
+            .await;
+    }
+    let (page, with_three_more) = visit().await;
+
+    page.assert_inertia()
+        .has_count("entries", 4)
+        .equals("entries.0.email", "dan@example.com")
+        .equals("entries.1.email", "cleo@example.com")
+        .equals("entries.2.email", "bob@example.com")
+        .equals("entries.3.email", "ada@example.com");
+    assert_eq!(with_three_more, alone, "three more accounts cost no query more");
 
     Ok(())
 }

@@ -234,7 +234,11 @@ pub async fn index<U: AuthenticationUser>(
             Some(id) => U::find_by_id(id).await?.map(|account| account.email().to_owned()),
             None => None,
         };
-        return Ok(crate::ui::of_the_account(page::Everyone::of(entries, account)?.render()).into_response());
+        let mut ids: Vec<i64> = entries.items().iter().map(|entry| entry.user_id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let emails = U::emails_of(&ids).await?;
+        return Ok(crate::ui::of_the_account(page::Everyone::of(entries, account, &emails)?.render()).into_response());
     }
 
     Ok(Json(entries).into_response())
@@ -243,6 +247,8 @@ pub async fn index<U: AuthenticationUser>(
 /// The pages of the log, with the `ui` feature.
 #[cfg(feature = "ui")]
 mod page {
+    use std::collections::HashMap;
+
     use laravel::pagination::Paginator;
     use serde::Serialize;
 
@@ -255,6 +261,10 @@ mod page {
     struct Entry {
         id: i64,
         user_id: i64,
+        /// The account's address, on the list of everyone's entries while the account is there.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        email: Option<String>,
         /// Whether someone else did it, such as an administrator.
         by_someone_else: bool,
         kind: Kind,
@@ -274,7 +284,7 @@ mod page {
         next: Option<String>,
     }
 
-    fn listed(found: Paginator<SecurityEvent>) -> laravel::Result<(Pages, Vec<Entry>)> {
+    fn listed(found: Paginator<SecurityEvent>, emails: &HashMap<i64, String>) -> laravel::Result<(Pages, Vec<Entry>)> {
         laravel::abort_if(found.current_page() > found.last_page().max(1), 404)?;
         let found = found.with_query_string();
         let pages = Pages {
@@ -290,6 +300,7 @@ mod page {
             .map(|event| Entry {
                 id: event.id,
                 user_id: event.user_id,
+                email: emails.get(&event.user_id).cloned(),
                 by_someone_else: event.by_user_id.is_some_and(|by| by != event.user_id),
                 kind: event.kind,
                 browser: describe(event.user_agent.as_deref()),
@@ -311,7 +322,7 @@ mod page {
 
     impl Mine {
         pub(super) fn of(found: Paginator<SecurityEvent>) -> laravel::Result<Self> {
-            let (pages, entries) = listed(found)?;
+            let (pages, entries) = listed(found, &HashMap::new())?;
 
             Ok(Self { entries, pages })
         }
@@ -328,8 +339,12 @@ mod page {
     }
 
     impl Everyone {
-        pub(super) fn of(found: Paginator<SecurityEvent>, account: Option<String>) -> laravel::Result<Self> {
-            let (pages, entries) = listed(found)?;
+        pub(super) fn of(
+            found: Paginator<SecurityEvent>,
+            account: Option<String>,
+            emails: &HashMap<i64, String>,
+        ) -> laravel::Result<Self> {
+            let (pages, entries) = listed(found, emails)?;
 
             Ok(Self {
                 entries,

@@ -91,10 +91,10 @@ export const twoFactorRequiredByToken = $action<void, ['post']>({
     segments: ['api-tool', 'settings', 'two-factor-required'],
 });
 
-/** `GET|HEAD /two-factor-setup`: `pages::common::two_factor_setup` */
-export const twoFactorSetup = $action<void, ['get', 'head']>({
+/** `GET|HEAD|POST /two-factor-setup`: `pages::common::two_factor_setup` */
+export const twoFactorSetup = $action<void, ['get', 'head', 'post']>({
     handler: 'pages::common::two_factor_setup',
-    methods: ['get', 'head'],
+    methods: ['get', 'head', 'post'],
     uri: '/two-factor-setup',
     segments: ['two-factor-setup'],
 });

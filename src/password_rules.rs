@@ -87,42 +87,32 @@ pub(crate) async fn refusal(
     Ok(None)
 }
 
-/// Whether attackers know the password `user` just signed in with: it is among the most common ones, or appeared in a
-/// data breach. A breach service that doesn't answer counts as no, and is logged.
-pub(crate) async fn known_to_attackers(
-    password: &Password,
-    breach: Option<Breached>,
-    user: i64,
-    origin: &Origin,
-) -> laravel::Result<bool> {
-    if is_common(&normalized(password).as_str().to_lowercase()) {
-        return Ok(true);
-    }
-
-    judge(breach, Some(user), origin).await
+/// Whether the password someone just signed in with is among the most common ones, which attackers try first.
+pub(crate) fn is_common_password(password: &Password) -> bool {
+    is_common(&normalized(password).as_str().to_lowercase())
 }
 
-/// What Have I Been Pwned says about `password`, or `None` when the application doesn't ask it.
-///
-/// Signing in asks it for every password it compares, right or wrong, while bcrypt hashes, so the time of the answer
-/// tells nothing about which was asked; only a right one's answer counts.
-pub(crate) async fn ask_breaches(password: &Password) -> laravel::Result<Option<Breached>> {
+/// The SHA-1 to ask Have I Been Pwned about `password` with, or `None` when the application doesn't ask it.
+pub(crate) async fn breach_digest(password: &Password) -> laravel::Result<Option<String>> {
     if !laravel::resolve::<BreachCheck>().await?.0 {
         return Ok(None);
     }
 
-    Ok(Some(breaches::check(normalized(password).as_str()).await))
+    Ok(Some(breaches::digest(normalized(password).as_str())))
 }
 
 /// Whether Have I Been Pwned knows `password` from a data breach, if the application asks it.
 async fn breached(password: &Password, user: Option<i64>, origin: &Origin) -> laravel::Result<bool> {
-    let breach = ask_breaches(password).await?;
+    let breach = match breach_digest(password).await? {
+        Some(digest) => Some(breaches::check_digest(&digest).await),
+        None => None,
+    };
 
     judge(breach, user, origin).await
 }
 
-/// Whether the service's answer counts `password` as breached; an outage lets it through and is logged.
-async fn judge(breach: Option<Breached>, user: Option<i64>, origin: &Origin) -> laravel::Result<bool> {
+/// Whether the service's answer counts a password as breached; an outage lets it through and is logged.
+pub(crate) async fn judge(breach: Option<Breached>, user: Option<i64>, origin: &Origin) -> laravel::Result<bool> {
     match breach {
         None | Some(Breached::No) => Ok(false),
         Some(Breached::Yes) => Ok(true),

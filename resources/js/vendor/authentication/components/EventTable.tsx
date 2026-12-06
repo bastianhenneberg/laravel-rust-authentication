@@ -64,7 +64,7 @@ export function EventTable({
                       header: t('authentication.log.user'),
                       cell: (entry: AuthenticationLoggedEvent) => (
                           <a href={`?user=${entry.user_id}`} className="underline underline-offset-4">
-                              {entry.user_id}
+                              {entry.email ?? entry.user_id}
                           </a>
                       ),
                   },

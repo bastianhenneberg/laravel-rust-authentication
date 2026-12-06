@@ -9,11 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use laravel::mail;
 use laravel::rate_limit::{self, Limit};
-use laravel::task;
 
 use crate::assurance::Assurance;
 use crate::device::{self, KnownDevice};
 use crate::events::{DeviceForgotten, LockedOut, SignInFailed, SignInRefused, SignedIn};
+use crate::known_password;
 use crate::lockout::{self, Failure};
 use crate::mail::{ForgottenDevice, NewDeviceSignIn, NewDevicesLockedOut, SecurityContact};
 use crate::password_rules;
@@ -50,9 +50,10 @@ pub enum Attempted<U> {
     /// a guesser nothing about the account: an unknown address, a wrong password, an account that may not sign in,
     /// and new devices locked out after 100 wrong passwords alike.
     Failed,
-    /// The password is right, but attackers know it: it is among the most common ones or appeared in a data breach.
-    /// Nobody is signed in; mail the owner a link to choose a new one, as `POST /login` does. Only while resetting is
-    /// switched on: without it, such a password signs in and the security log says so.
+    /// The password is right, but it is among the most common ones, which attackers try first. Nobody is signed in;
+    /// mail the owner a link to choose a new one, as `POST /login` does. Only while resetting is switched on: without
+    /// it, such a password signs in and the security log says so. A password that appeared in a data breach signs in,
+    /// and its session ends on the next request once Have I Been Pwned has answered.
     KnownToAttackers(KnownPassword<U>),
     /// The password is right and the account has a second factor: [`SecondFactor::ask`] notes it in the session, and
     /// `POST /two-factor-challenge` signs it in with a code.
@@ -133,25 +134,18 @@ pub async fn attempt<U: AuthenticationUser>(
         });
     }
 
-    // Have I Been Pwned is asked for every password compared, while it hashes, and its answer counts only for a right
-    // one: a right password attackers know takes as long as a wrong one...
-    let breach = password_rules::ask_breaches(password);
     let Some(user) = user else {
         // Hashed for an unknown address too, so the answer takes as long...
-        let (hashed, _) = task::join!(hash::make(password), breach);
-        hashed?;
+        hash::make(password).await?;
         return Ok(Attempted::Failed);
     };
-    let compared = async {
-        if let Some(stored) = user.auth_password() {
-            Ok(password_rules::matches(password, stored).await)
-        } else {
-            // An account without a password takes as long as one with...
-            hash::make(password).await.map(|_| false)
-        }
+    let matches = if let Some(stored) = user.auth_password() {
+        password_rules::matches(password, stored).await
+    } else {
+        // An account without a password takes as long as one with...
+        hash::make(password).await?;
+        false
     };
-    let (matches, breach) = task::join!(compared, breach);
-    let (matches, breach) = (matches?, breach?);
 
     // A known device passes the lock on new devices; the owner's own browser is never locked out...
     let new_device = device.is_none();
@@ -177,8 +171,7 @@ pub async fn attempt<U: AuthenticationUser>(
     }
     // Asked before anything counts as a success: a known password costs a try like a wrong one, so nothing tells it
     // apart...
-    let known = password_rules::known_to_attackers(password, breach, user.auth_id(), &origin).await?;
-    if known {
+    if password_rules::is_common_password(password) {
         security_log::record(user.auth_id(), Kind::KnownPassword, &origin).await?;
         if Methods::in_effect().await?.password_reset() {
             return Ok(Attempted::KnownToAttackers(KnownPassword { user }));
@@ -187,6 +180,11 @@ pub async fn attempt<U: AuthenticationUser>(
     attempt.succeeded().await?;
     lockout::succeeded(user.auth_id()).await?;
     let user = rehashed(auth, email, password, user).await?;
+    // Have I Been Pwned answers after the response, so an outage never slows a sign-in down; a password it knows ends
+    // the session on its next request...
+    if let Some(digest) = password_rules::breach_digest(password).await? {
+        known_password::check_later(&user, digest, origin.clone())?;
+    }
     // The device's wrong tries in a row end only with every factor: the right password alone would start them anew
     // before each wrong code...
     if two_factor::is_on(user.auth_id()).await? {

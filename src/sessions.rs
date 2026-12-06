@@ -40,6 +40,9 @@ pub struct Login {
 /// Marks, for the next page, a browser signed out because its account may no longer sign in.
 pub(crate) const DEACTIVATED: &str = "authentication.deactivated";
 
+/// Marks, for the next page, a browser signed out because its password appeared in a data breach.
+pub(crate) const KNOWN_PASSWORD: &str = "authentication.known_password";
+
 /// The login page.
 #[cfg(feature = "ui")]
 #[derive(laravel_rust_wayfinder::Page)]
@@ -47,6 +50,9 @@ pub(crate) const DEACTIVATED: &str = "authentication.deactivated";
 struct LoginPage {
     /// Whether this browser was just signed out because its account may no longer sign in, such as a deactivated one.
     deactivated: bool,
+    /// Whether this browser was just signed out because its password appeared in a data breach; a link to choose a new
+    /// one went out by mail.
+    known_password: bool,
     /// Where the form signs in.
     action: String,
     /// The page that mails a link to choose a new password, while resetting is on.
@@ -68,6 +74,7 @@ pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> larave
 
     Ok(LoginPage {
         deactivated: session.get::<bool>(DEACTIVATED).unwrap_or_default(),
+        known_password: session.get::<bool>(KNOWN_PASSWORD).unwrap_or_default(),
         action: links.login()?,
         forgot_password: methods.password_reset().then(|| links.forgot_password()).transpose()?,
         register: methods.registration().then(|| links.register()).transpose()?,

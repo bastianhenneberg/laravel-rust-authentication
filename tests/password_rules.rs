@@ -14,7 +14,6 @@ use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::sessions::FAILED;
 use laravel_rust_authentication::{ConfirmSignUp, KnownPasswordLink, Methods, ResetPasswordLink};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
 
 /// „Grüße aus dem Süden, Ada“ with each umlaut as one character, as most keyboards type it.
 const COMPOSED: &str = "Gr\u{fc}\u{df}e aus dem S\u{fc}den, Ada";
@@ -35,6 +34,25 @@ async fn log_in(app: &Application, password: &str) -> TestResponse {
     app.post("/login")
         .json(json!({ "email": "ada@example.com", "password": password }))
         .await
+}
+
+/// Waits for the work after the response until the log holds `times` entries of `kind`, and checks it does.
+async fn logged(kind: Kind, times: u64) -> laravel::Result<()> {
+    let count = async || {
+        SecurityEvent::query()
+            .filter(SecurityEvent::kind.eq(kind))
+            .count()
+            .await
+    };
+    for _ in 0..200 {
+        if count().await? >= times {
+            break;
+        }
+        laravel::task::sleep(10.milliseconds()).await;
+    }
+    assert_eq!(count().await?, times, "{kind:?}");
+
+    Ok(())
 }
 
 /// Resets Ada's password to `password` with the link from her mail.
@@ -374,23 +392,37 @@ async fn hibp_switched_off_sends_nothing(app: Application) -> laravel::Result<()
 }
 
 #[laravel::test(app = checking_breaches)]
-async fn a_breached_password_must_be_changed_after_sign_in(app: Application) -> laravel::Result<()> {
+async fn a_breached_password_signs_in_and_is_signed_out_on_the_next_request(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
     let _http = client::fake().with("api.pwnedpasswords.com/range/*", listing(PASSWORD, 52));
     let mail = mail::fake();
 
-    log_in(&app, PASSWORD)
-        .await
-        .assert_invalid_messages(&[("email", FAILED)])
-        .assert_guest();
-    mailed::mailed::<KnownPasswordLink>(&mail, 1).await;
+    // The answer doesn't wait for the service; the browser even asked to stay signed in...
+    let signed_in = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD, "remember": true }))
+        .await;
+    signed_in.assert_no_content();
+    logged(Kind::KnownPassword, 1).await?;
 
+    // ...and its next request ends the session, says why and mails the way back...
+    let ended = app.get("/home").with_cookies_from(&signed_in).json(json!({})).await;
+    ended.assert_unauthorized();
+    assert_eq!(ended.session("authentication.known_password"), Some(&json!(true)));
+    mailed::mailed::<KnownPasswordLink>(&mail, 1).await;
     mail.assert_queued_where::<KnownPasswordLink>(|queued| {
         queued.has_to("ada@example.com")
             && queued.text().is_some_and(|text| {
                 text.contains("http://localhost/reset-password#token=") && text.contains("security@example.com")
             })
     });
+    // ...where the remembered browser doesn't sign in again...
+    app.get("/home")
+        .with_cookies_from(&ended)
+        .json(json!({}))
+        .await
+        .assert_unauthorized();
+
     let queued = mail.queued::<KnownPasswordLink>();
     let text = queued.last().and_then(|queued| queued.text()).unwrap_or_default();
     let token = text
@@ -407,12 +439,29 @@ async fn a_breached_password_must_be_changed_after_sign_in(app: Application) -> 
         )
         .await
         .assert_no_content();
-    log_in(&app, chosen).await.assert_no_content();
-    let logged = SecurityEvent::query()
-        .filter(SecurityEvent::kind.eq(Kind::KnownPassword))
-        .count()
-        .await?;
-    assert_eq!(logged, 1);
+
+    // ...and a new password stays signed in.
+    let renewed = log_in(&app, chosen).await;
+    renewed.assert_no_content();
+    app.get("/home").with_cookies_from(&renewed).await.assert_ok();
+    logged(Kind::KnownPassword, 1).await?;
+
+    Ok(())
+}
+
+#[laravel::test(app = checking_breaches)]
+async fn a_breached_password_stays_signed_in_while_resetting_is_off(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    settings(&app, json!({ "password_reset": false })).await?;
+    let _http = client::fake().with("api.pwnedpasswords.com/range/*", listing(PASSWORD, 52));
+    let mail = mail::fake();
+
+    let signed_in = log_in(&app, PASSWORD).await;
+    signed_in.assert_no_content();
+    logged(Kind::KnownPassword, 1).await?;
+
+    app.get("/home").with_cookies_from(&signed_in).await.assert_ok();
+    mail.assert_not_sent::<KnownPasswordLink>();
 
     Ok(())
 }
@@ -470,14 +519,19 @@ async fn the_service_down_at_sign_in_signs_in_and_logs(app: Application) -> lara
     let ada = User::named("Ada").await?;
     let _http = client::fake().with("api.pwnedpasswords.com/*", client::failed_connection());
 
-    log_in(&app, PASSWORD).await.assert_no_content();
+    let signed_in = log_in(&app, PASSWORD).await;
+    signed_in.assert_no_content();
 
-    let logged = SecurityEvent::query()
-        .filter(SecurityEvent::kind.eq(Kind::BreachCheckFailed))
-        .filter(SecurityEvent::user_id.eq(ada.id))
-        .count()
-        .await?;
-    assert_eq!(logged, 1);
+    logged(Kind::BreachCheckFailed, 1).await?;
+    assert_eq!(
+        SecurityEvent::query()
+            .filter(SecurityEvent::kind.eq(Kind::BreachCheckFailed))
+            .filter(SecurityEvent::user_id.eq(ada.id))
+            .count()
+            .await?,
+        1
+    );
+    app.get("/home").with_cookies_from(&signed_in).await.assert_ok();
 
     Ok(())
 }
@@ -612,33 +666,36 @@ async fn disguised_common_and_context_passwords_are_refused(app: Application) ->
 }
 
 #[laravel::test(app = checking_breaches)]
-async fn every_compared_password_asks_the_breach_service_once(app: Application) -> laravel::Result<()> {
-    const SLOW: Duration = Duration::from_millis(300);
+async fn only_a_right_password_asks_the_breach_service(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
-    // The service answers slowly, and lists Ada's right password...
-    let http = client::fake().with("api.pwnedpasswords.com/range/*", |_: &client::Request| {
-        std::thread::sleep(SLOW);
-        listing(PASSWORD, 52)
-    });
+    let http = client::fake().with("api.pwnedpasswords.com/range/*", listing("a password nobody uses", 1));
 
     let mut answers = Vec::new();
-    for (address, password, asked) in [
+    for (address, password, ip) in [
         ("ada@example.com", "a wrong but long password", 1),
         ("nobody@example.com", PASSWORD, 2),
-        ("ada@example.com", PASSWORD, 3),
     ] {
-        let started = Instant::now();
         let answer = app
             .post("/login")
-            .with_ip([198, 51, 100, asked])
+            .with_ip([198, 51, 100, ip])
             .json(json!({ "email": address, "password": password }))
             .await;
-        assert!(started.elapsed() >= SLOW, "{address} waited for the service");
-        http.assert_sent_count(usize::from(asked));
         answers.push((answer.status(), answer.json()));
     }
+    assert_eq!(
+        answers[0], answers[1],
+        "a wrong password and an unknown address answer alike"
+    );
+    http.assert_nothing_sent();
 
-    assert!(answers.windows(2).all(|pair| pair[0] == pair[1]), "{answers:?}");
+    log_in(&app, PASSWORD).await.assert_no_content();
+    for _ in 0..200 {
+        if http.sent().len() == 1 {
+            break;
+        }
+        laravel::task::sleep(10.milliseconds()).await;
+    }
+    http.assert_sent_count(1);
 
     Ok(())
 }

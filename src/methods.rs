@@ -1,5 +1,6 @@
 use laravel::feature::{self, flag};
 use laravel::prelude::*;
+use laravel::validation::invalid;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -142,6 +143,8 @@ pub struct Methods {
 pub enum Loosening {
     /// A second factor is no longer required of everyone.
     SecondFactorNoLongerRequired,
+    /// Nobody can set up a second factor any more.
+    SecondFactorOff,
     /// The accounts that manage others no longer need a second factor.
     ManagersNoLongerNeedSecondFactor,
     /// Magic links now sign in accounts without a second factor, too.
@@ -172,6 +175,11 @@ impl Default for Methods {
 
 /// The message for a change that opens something, saved without sudo, such as with an API token.
 pub const LOOSENING_NEEDS_SUDO: &str = "Opening a sign-in setting needs the password confirmed in the browser.";
+
+/// The message for switching the second factor off while those who manage others need one: none of them could set
+/// one up, and each would be held back from everything.
+pub const OFF_WHILE_MANAGERS_NEED_IT: &str =
+    "Two-factor sign-in can't be off while those who manage accounts need it. Switch that off first.";
 
 impl Methods {
     /// The settings as stored; read from the store once per request however often asked.
@@ -388,6 +396,10 @@ impl Methods {
     }
 
     async fn store(self) -> laravel::Result<()> {
+        if self.holds_back_managers() {
+            invalid!(two_factor => OFF_WHILE_MANAGERS_NEED_IT);
+        }
+
         feature::activate_with(methods, serde_json::to_value(self)?).await
     }
 
@@ -413,6 +425,9 @@ impl Methods {
         let mut opened = Vec::new();
         if before.two_factor == TwoFactor::Required && two_factor != TwoFactor::Required {
             opened.push(Loosening::SecondFactorNoLongerRequired);
+        }
+        if before.two_factor != TwoFactor::Off && two_factor == TwoFactor::Off {
+            opened.push(Loosening::SecondFactorOff);
         }
         if before.managers_need_second_factor && !managers_need_second_factor {
             opened.push(Loosening::ManagersNoLongerNeedSecondFactor);
@@ -446,6 +461,11 @@ impl Methods {
             passkeys: false,
             new_device_mail: true,
         }
+    }
+
+    /// Whether these settings require a second factor of those who manage others, yet let nobody set one up.
+    const fn holds_back_managers(&self) -> bool {
+        self.managers_need_second_factor && matches!(self.two_factor, TwoFactor::Off)
     }
 
     fn read(stored: Option<Value>) -> Self {
@@ -490,6 +510,17 @@ impl Methods {
             new_device_mail: entries.get("new_device_mail", defaults.new_device_mail, closed.new_device_mail),
         };
 
+        let read = if read.holds_back_managers() {
+            tracing::warn!(
+                "The second factor is stored as off while those who manage accounts need one, so it is taken as optional."
+            );
+            Self {
+                two_factor: TwoFactor::Optional,
+                ..read
+            }
+        } else {
+            read
+        };
         if read.registration && !read.email_verification {
             tracing::warn!("Registration is stored as open without email verification, so it is taken as closed.");
             return Self {

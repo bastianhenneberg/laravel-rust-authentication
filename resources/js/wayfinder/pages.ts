@@ -39,6 +39,10 @@ export type AuthenticationLogPages = { current: number, last: number, total: num
  */
 export type AuthenticationLoggedEvent = { id: number, user_id: number, 
 /**
+ * The account's address, on the list of everyone's entries while the account is there.
+ */
+email?: string, 
+/**
  * Whether someone else did it, such as an administrator.
  */
 by_someone_else: boolean, kind: AuthenticationEventKind, browser: string, ip: string | null, created_at: string, };
@@ -186,6 +190,11 @@ export type VendorAuthenticationForgotPassword = {
 export type VendorAuthenticationLogin = {
     /** Whether this browser was just signed out because its account may no longer sign in, such as a deactivated one. */
     deactivated: boolean;
+    /**
+     * Whether this browser was just signed out because its password appeared in a data breach; a link to choose a new
+     * one went out by mail.
+     */
+    known_password: boolean;
     /** Where the form signs in. */
     action: string;
     /** The page that mails a link to choose a new password, while resetting is on. */
