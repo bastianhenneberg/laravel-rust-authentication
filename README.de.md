@@ -4,9 +4,6 @@ Anmeldung für Anwendungen mit [Laravel for Rust](https://github.com/laravel/rus
 Laravel bringt: Anmelden, Registrieren, Passwort zurücksetzen, E-Mail bestätigen und Zwei-Faktor. Anmelden mit einem
 Link per Mail und mit Passkeys sind in dieser Version nicht enthalten. [English](README.md)
 
-> **Noch nicht veröffentlicht.** Das Crate entsteht öffentlich, Schritt für Schritt; nichts davon ist auf crates.io,
-> und die API kann sich noch ändern. Diese Seite beschreibt, was es bisher gibt.
-
 ## Was es gibt
 
 - **Anmelden mit Passwort.** `POST /login` und `POST /logout` (`routes::<User>`). Ein Browser kehrt zu der Seite

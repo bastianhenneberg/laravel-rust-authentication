@@ -4,9 +4,6 @@ Sign-in for [Laravel for Rust](https://github.com/laravel/rust-framework) applic
 Laravel: login, registration, password reset, email verification and two-factor authentication. Signing in with a
 link by mail and with passkeys are not in this release. [Deutsch](README.de.md)
 
-> **Not released yet.** The crate is being built in the open, step by step; nothing here is on crates.io, and its API
-> may still change. This README describes what is there so far.
-
 ## What is there
 
 - **Signing in with a password.** `POST /login` and `POST /logout` (`routes::<User>`). A browser goes back to the page

@@ -4,7 +4,7 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-06
 
 ### Added
 
@@ -23,7 +23,6 @@ All notable changes to this crate are documented here. The format follows
 - The JSON answers without sudo (`423`), without a second factor (`403`) and to a loosening with a token (`403`) come
   in the request's language, as the validation messages do; the one without a second factor, which the package's
   middleware gives before the application sets the request's language, in the account's.
-
 - The `ui` feature: the pages for signing in (login, code step, new recovery code, forgotten password and reset,
   registration and its confirmation), the account's security page and log, everyone's log and the sign-in settings,
   rendered with Inertia, their props typed in Rust for `wayfinder:generate`; `laravel authentication:ui` writes them

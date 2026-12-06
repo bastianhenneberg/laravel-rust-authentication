@@ -1809,7 +1809,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-authentication"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "email_address",
  "form_urlencoded",
