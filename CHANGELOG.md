@@ -16,6 +16,8 @@ All notable changes to this crate are documented here. The format follows
 - The settings `magic_link` (`MagicLink`: off, with a second factor, everyone) and `magic_link_minutes`
   (`LinkLifetime`, 5–15, default 10), with the loosenings `Loosening::MagicLinkForEveryone` and
   `Loosening::MagicLinkLongerThanRecommended`. While mail doesn't go out, `Methods::in_effect` switches links off.
+- The README says what the `testing` feature brings serves tests only and may change in any release, outside semantic
+  versioning.
 - `Factor::MagicLink`, `Kind::MagicLinkSent`, the mail `MagicLinkMail` and the messages
   `authentication_invalid_magic_link` and `authentication_magic_link_other_browser`.
 

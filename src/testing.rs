@@ -1,5 +1,8 @@
 //! For the application's tests, with the `testing` feature: Have I Been Pwned without the network.
 //!
+//! Everything the feature brings, here and as `security_log::SecurityEvent`, serves tests only and may change in any
+//! release, outside semantic versioning.
+//!
 //! [`AuthenticationServiceProvider::fake_breach_service`](crate::AuthenticationServiceProvider::fake_breach_service)
 //! answers every test from a fake that knows no password. A test that needs a hit or an outage puts its own on top
 //! for as long as it holds the handle:
