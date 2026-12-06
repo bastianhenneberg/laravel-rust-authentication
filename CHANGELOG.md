@@ -29,7 +29,8 @@ A client of `PUT` on the sign-in settings written for 0.3.0 sends no `passkeys`;
   (`passkeys::sign_in::create`, `store`); one in place of the code after the password or a link
   (`passkeys::sign_in::challenge_options`, `challenge`); and sudo with one (`passkeys::confirm_options`, `confirm`).
   A passkey counts as both factors and fulfils `managers_need_second_factor`. A counter that goes back, or that
-  another sign-in passed meanwhile, refuses the sign-in and mails the owner.
+  another sign-in passed meanwhile, refuses the sign-in and mails the owner. Every new passkey is asked to be one
+  the authenticator keeps (`residentKey: "required"`), so security keys sign in without an address too.
 - `Methods::passkeys` and `Methods::with_passkeys`, off by default; the settings page has its switch. `Methods::save`
   and `save_without_sudo` refuse to switch them on with `passkeys::UNAVAILABLE` while `APP_URL` can't have passkeys.
 - `Factor::Passkey`; the events `PasskeyAdded`, `PasskeyRenamed`, `PasskeyRemoved` and `PasskeyCloneSuspected`;

@@ -2,7 +2,7 @@
 
 Anmeldung für Anwendungen mit [Laravel for Rust](https://github.com/laravel/rust-framework), wie Laravel Fortify sie für
 Laravel bringt: Anmelden, Registrieren, Passwort zurücksetzen, E-Mail bestätigen und Zwei-Faktor, dazu Anmelden mit
-einem Link per Mail. Passkeys sind in dieser Version nicht enthalten. [English](README.md)
+einem Link per Mail und Passkeys. [English](README.md)
 
 ## Was es gibt
 
@@ -98,16 +98,17 @@ einem Link per Mail. Passkeys sind in dieser Version nicht enthalten. [English](
   dem Passwort oder einem Link an die Stelle des Codes; er bestätigt Sudo statt Passwort und Code; und er erfüllt die
   Regel, dass Verwalter einen zweiten Faktor brauchen. Jeder Passkey antwortet nur dem Origin und der RP-ID dieser
   Seite, mit Nutzerverifikation, auf eine Challenge, die einmal und fünf Minuten gilt; der Passkey muss zu dem Konto
-  gehören, das sein User-Handle nennt, eine zufällige UUID, die nichts über das Konto verrät. Ein Zähler, der
-  zurückgeht oder den eine andere Anmeldung inzwischen überholt hat, lehnt die Anmeldung ab und schreibt dem Besitzer,
-  dass der Passkey kopiert sein könnte; synchronisierte Passkeys, die nichts zählen, sind willkommen. Gespeichert wird
-  nur der öffentliche Schlüssel. Der erste Passkey eines Kontos ohne App bringt acht Ersatzcodes und meldet seine
-  anderen Browser ab, wie das Einschalten der App; der letzte kann nicht gehen, solange das Konto einen zweiten Faktor
-  behalten muss. Die Anmeldung mit Passkey kommt an der Sperre für neue Geräte vorbei: Die Sperre hält vom Raten des
-  Passworts ab, und einen Passkey kann man nicht raten. Passkeys abzuschalten lässt die hinzugefügten als zweiten
-  Faktor gelten; das Zurücksetzen des zweiten Faktors durch einen Administrator entfernt sie. Die Sicherheitsseite sagt
-  dem Passwortmanager des Browsers, welche Passkeys noch gelten (WebAuthn Signal API), und die Anmeldeseite sagt ihm,
-  wenn die Seite einen vergessen hat.
+  gehören, das sein User-Handle nennt, eine zufällige UUID, die nichts über das Konto verrät. Ein Zähler, der zurückgeht
+  oder den eine andere Anmeldung inzwischen überholt hat, lehnt die Anmeldung ab und schreibt dem Besitzer, dass der
+  Passkey kopiert sein könnte; synchronisierte Passkeys, die nichts zählen, sind willkommen. Jeder Passkey ist einer,
+  den der Authenticator behält (`residentKey: "required"`), sodass auch ein Sicherheitsschlüssel oder Windows Hello ohne
+  Adresse anmeldet. Gespeichert wird nur der öffentliche Schlüssel. Der erste Passkey eines Kontos ohne App bringt acht
+  Ersatzcodes und meldet seine anderen Browser ab, wie das Einschalten der App; der letzte kann nicht gehen, solange das
+  Konto einen zweiten Faktor behalten muss. Die Anmeldung mit Passkey kommt an der Sperre für neue Geräte vorbei: Die
+  Sperre hält vom Raten des Passworts ab, und einen Passkey kann man nicht raten. Passkeys abzuschalten lässt die
+  hinzugefügten als zweiten Faktor gelten; das Zurücksetzen des zweiten Faktors durch einen Administrator entfernt sie.
+  Die Sicherheitsseite sagt dem Passwortmanager des Browsers, welche Passkeys noch gelten (WebAuthn Signal API), und die
+  Anmeldeseite sagt ihm, wenn die Seite einen vergessen hat.
 - **Ein erstes Passwort.** Für ein Konto, das ein Administrator angelegt hat, schickt
   `passwords::send_first_password_link` einen Link in der eigenen Mail der Anwendung. Es nimmt einen `ManageProof`:
   Der Administrator darf dieses Konto betreuen, wie beim Zurücksetzen eines zweiten Faktors, und hat bestätigt, wer er

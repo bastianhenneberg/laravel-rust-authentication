@@ -258,6 +258,31 @@ async fn adding_a_passkey_needs_a_session_and_sudo(app: Application) -> laravel:
     Ok(())
 }
 
+// Signing in without an address finds only a passkey the authenticator keeps; a security key or Windows Hello keeps
+// one only when asked to...
+#[laravel::test(app = common::create)]
+async fn a_new_passkey_is_one_the_authenticator_keeps(app: Application) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    User::named("Ada").await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+
+    let options = app
+        .post("/profile/passkeys/options")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await;
+
+    let selection = &options.json()["publicKey"]["authenticatorSelection"];
+    assert_eq!(selection["residentKey"], json!("required"), "{selection}");
+    assert_eq!(selection["requireResidentKey"], json!(true), "{selection}");
+    assert_eq!(selection["userVerification"], json!("required"), "{selection}");
+    add(&app, &session, &mut Authenticator::new(1), "YubiKey")
+        .await
+        .assert_created();
+
+    Ok(())
+}
+
 #[laravel::test(app = with_database_sessions)]
 async fn a_first_passkey_is_logged_mailed_brings_recovery_codes_and_ends_other_sessions(
     app: Application,

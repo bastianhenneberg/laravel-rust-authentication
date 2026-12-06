@@ -270,7 +270,22 @@ pub async fn create<U: AuthenticationUser>(
     )?;
     Ceremony::Register { user: user_id, state }.begin(&session);
 
-    Ok(Json(options).into_response())
+    Ok(Json(discoverable(options)?).into_response())
+}
+
+/// `options` asking for a passkey the authenticator keeps, as WebAuthn calls it a discoverable credential.
+///
+/// webauthn-rs leaves that to the authenticator ("discouraged"), and a security key or Windows Hello then keeps none:
+/// signing in without an address, the only way a passkey signs in here, would never find it. Finishing the
+/// registration doesn't read this part of the options, so it stays the one webauthn-rs started.
+fn discoverable(options: CreationChallengeResponse) -> laravel::Result<serde_json::Value> {
+    let mut options = serde_json::to_value(options)?;
+    if let Some(selection) = options.pointer_mut("/publicKey/authenticatorSelection") {
+        selection["residentKey"] = "required".into();
+        selection["requireResidentKey"] = true.into();
+    }
+
+    Ok(options)
 }
 
 /// A new passkey: the browser's answer to the options of `POST /passkeys/options`, and the name it is to have.

@@ -2,7 +2,7 @@
 
 Sign-in for [Laravel for Rust](https://github.com/laravel/rust-framework) applications, as Laravel Fortify brings it to
 Laravel: login, registration, password reset, email verification and two-factor authentication, and signing in with
-a link by mail besides. Passkeys are not in this release. [Deutsch](README.de.md)
+a link by mail besides, and passkeys. [Deutsch](README.de.md)
 
 ## What is there
 
@@ -83,21 +83,22 @@ a link by mail besides. Passkeys are not in this release. [Deutsch](README.de.md
   logged, and the session gets a new ID, also when the code still follows. It passes the lock on new devices, as a
   reset does: it proves the mailbox, not the password.
 - **Passkeys** (WebAuthn Level 3), while the settings switch them on and `APP_URL` is HTTPS with a domain name, or
-  localhost while developing. An account adds one in its security page after sudo, with a name of its choosing, at
-  most 20; renames it any time and removes it after sudo, which signs out its other browsers. A passkey proves both
-  factors (NIST SP 800-63B-4 §3.1.7): it signs in alone, without an address, offered in the address field's autofill
-  or at a button (`POST /login/passkey/options`, `POST /login/passkey`); it takes the code's place after the password
-  or a link; it confirms sudo in place of the password and the code; and it fulfils the rule that those who manage
-  accounts need a second factor. Every passkey answers only this site's origin and RP ID, with user verification, to
-  a challenge that works once and for five minutes; the passkey must belong to the account its user handle names, a
-  random UUID that tells nothing about the account. A counter that goes back, or that another sign-in passed
-  meanwhile, refuses the sign-in and mails the owner that the passkey may have been copied; synced passkeys, which
-  count nothing, are welcome. Only the public key is stored. The first passkey of an account without the app brings
-  eight recovery codes and signs out its other browsers, as switching on the app does; the last one can't go while
-  the account has to keep a second factor. Signing in with a passkey passes the lock on new devices: the lock holds
-  off guessing the password, and a passkey can't be guessed. Switching passkeys off keeps those added as a second
-  factor; an administrator's reset of the second factor removes them. The security page tells the browser's password
-  manager which passkeys still count (WebAuthn Signal API), and the sign-in page tells it of one the site forgot.
+  localhost while developing. An account adds one in its security page after sudo, with a name of its choosing, at most
+  20; renames it any time and removes it after sudo, which signs out its other browsers. A passkey proves both factors
+  (NIST SP 800-63B-4 §3.1.7): it signs in alone, without an address, offered in the address field's autofill or at a
+  button (`POST /login/passkey/options`, `POST /login/passkey`); it takes the code's place after the password or a link;
+  it confirms sudo in place of the password and the code; and it fulfils the rule that those who manage accounts need a
+  second factor. Every passkey answers only this site's origin and RP ID, with user verification, to a challenge that
+  works once and for five minutes; the passkey must belong to the account its user handle names, a random UUID that
+  tells nothing about the account. A counter that goes back, or that another sign-in passed meanwhile, refuses the
+  sign-in and mails the owner that the passkey may have been copied; synced passkeys, which count nothing, are welcome.
+  Every passkey is one the authenticator keeps (`residentKey: "required"`), so a security key or Windows Hello signs in
+  without an address too. Only the public key is stored. The first passkey of an account without the app brings eight
+  recovery codes and signs out its other browsers, as switching on the app does; the last one can't go while the account
+  has to keep a second factor. Signing in with a passkey passes the lock on new devices: the lock holds off guessing the
+  password, and a passkey can't be guessed. Switching passkeys off keeps those added as a second factor; an
+  administrator's reset of the second factor removes them. The security page tells the browser's password manager which
+  passkeys still count (WebAuthn Signal API), and the sign-in page tells it of one the site forgot.
 - **A first password.** For an account an administrator created, `passwords::send_first_password_link` mails a link in
   the application's own mail. It takes a `ManageProof`: the administrator may look after this account, as for resetting
   a second factor, and confirmed who they are, with `ManageProof::confirmed` from their `Sudo`, or, with the
