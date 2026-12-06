@@ -29,6 +29,7 @@ pub mod magic_link;
 mod mail;
 mod manage;
 mod methods;
+pub mod passkeys;
 pub mod password_rules;
 pub mod passwords;
 pub mod registration;
@@ -114,6 +115,12 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "authentication_off_while_managers_need_it",
         methods::OFF_WHILE_MANAGERS_NEED_IT,
     ),
+    ("authentication_passkey_failed", passkeys::FAILED),
+    ("authentication_passkey_expired", passkeys::EXPIRED),
+    ("authentication_too_many_passkeys", passkeys::TOO_MANY),
+    ("authentication_invalid_passkey_name", passkeys::INVALID_NAME),
+    ("authentication_last_passkey", passkeys::LAST_ONE),
+    ("authentication_passkeys_unavailable", passkeys::UNAVAILABLE),
 ];
 
 /// `english`, one of the [`MESSAGES`] named `name`, in the request's language: the application's translation under
@@ -356,11 +363,12 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
     }
 }
 
-/// The account's own routes: sudo, its password, its security log, its devices and its second factor.
+/// The account's own routes: sudo, its password, its security log, its devices, its second factor and its passkeys.
 ///
-/// They are `POST /confirm-password` (sudo for 15 minutes), `PUT /password` (a new password, after sudo),
-/// `GET /security-log` (its entries in the security log), its devices and its second factor; with the `ui` feature
-/// also `GET /security`, the page with all of them.
+/// They are `POST /confirm-password` (sudo for 15 minutes, also with a passkey at `/confirm-password/passkey`),
+/// `PUT /password` (a new password, after sudo), `GET /security-log` (its entries in the security log), its devices,
+/// its second factor and its passkeys (`GET` and `POST /passkeys`, `PATCH` and `DELETE /passkeys/{passkey}`); with the
+/// `ui` feature also `GET /security`, the page with all of them.
 ///
 /// Mount them among the application's web routes, under the prefix of its account pages and behind `Authenticate`.
 ///
@@ -385,6 +393,13 @@ pub fn account_routes<U: AuthenticationUser>(route: &mut Router) {
     route.put("/two-factor", two_factor::update::<U>);
     route.delete("/two-factor", two_factor::destroy::<U>);
     route.post("/two-factor/recovery-codes", two_factor::regenerate::<U>);
+    route.get("/passkeys", passkeys::index::<U>);
+    route.post("/passkeys", passkeys::store::<U>);
+    route.post("/passkeys/options", passkeys::create::<U>);
+    route.patch("/passkeys/{passkey}", passkeys::update::<U>);
+    route.delete("/passkeys/{passkey}", passkeys::destroy::<U>);
+    route.post("/confirm-password/passkey/options", passkeys::confirm_options::<U>);
+    route.post("/confirm-password/passkey", passkeys::confirm::<U>);
     #[cfg(feature = "ui")]
     route.get("/security", security::show::<U>);
 }
@@ -431,8 +446,9 @@ pub fn settings_routes<U: AuthenticationUser>(route: &mut Router) {
 /// The routes for signing in and out and for a forgotten password, for users of type `U`.
 ///
 /// They are `POST /login`, `POST` and `DELETE /two-factor-challenge`, `POST /logout`, `POST /forgot-password`,
-/// `PUT /reset-password`, `POST /register`, `PUT /register/confirmation`, `POST /magic-link` and
-/// `POST /magic-link/redeem`. Mount them among the application's web
+/// `PUT /reset-password`, `POST /register`, `PUT /register/confirmation`, `POST /magic-link`,
+/// `POST /magic-link/redeem`, and for passkeys `POST /login/passkey` and `POST /two-factor-challenge/passkey`, each
+/// with its `/options`. Mount them among the application's web
 /// routes; with the [switch](pages) off, all but `POST /logout` answer `404`. After the right password of an account
 /// with a second factor, a browser goes to `GET /two-factor-challenge`: the application's page that asks for the code.
 ///
@@ -456,6 +472,13 @@ pub fn routes<U: AuthenticationUser>(route: &mut Router) {
             route.delete("/two-factor-challenge", two_factor::challenge::destroy::<U>);
             route.post("/magic-link", magic_link::store::<U>);
             route.post("/magic-link/redeem", magic_link::update::<U>);
+            route.post("/login/passkey/options", passkeys::sign_in::create);
+            route.post("/login/passkey", passkeys::sign_in::store::<U>);
+            route.post(
+                "/two-factor-challenge/passkey/options",
+                passkeys::sign_in::challenge_options::<U>,
+            );
+            route.post("/two-factor-challenge/passkey", passkeys::sign_in::challenge::<U>);
             #[cfg(feature = "ui")]
             {
                 route.get("/login", sessions::create);

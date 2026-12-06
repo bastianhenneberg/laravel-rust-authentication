@@ -142,3 +142,46 @@ pub struct SettingLoosened {
     /// The account that saved it.
     pub by: i64,
 }
+
+/// An account got a new passkey.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct PasskeyAdded {
+    /// The account.
+    pub user_id: i64,
+    /// The passkey.
+    pub passkey_id: i64,
+}
+
+/// One of an account's passkeys got a new name.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct PasskeyRenamed {
+    /// The account.
+    pub user_id: i64,
+    /// The passkey.
+    pub passkey_id: i64,
+}
+
+/// One of an account's passkeys was removed, by its owner or, with every other one, by whoever looks after accounts.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct PasskeyRemoved {
+    /// The account.
+    pub user_id: i64,
+    /// The passkey.
+    pub passkey_id: i64,
+    /// Whoever removed it, when not the owner.
+    pub by: Option<i64>,
+}
+
+/// One of an account's passkeys signed with a counter lower than before, so it may have been copied: the sign-in was
+/// refused and the owner mailed (WebAuthn Level 3 §6.1.1).
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct PasskeyCloneSuspected {
+    /// The account.
+    pub user_id: i64,
+    /// The passkey.
+    pub passkey_id: i64,
+}

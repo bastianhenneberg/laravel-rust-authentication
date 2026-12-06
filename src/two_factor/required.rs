@@ -9,8 +9,8 @@ use laravel::axum::http::Method;
 use laravel::http::{Middleware, Next};
 use laravel::prelude::*;
 
-use super::{is_on, required_for};
-use crate::{AuthenticationUser, TwoFactorSetup, sessions, sudo};
+use super::{has_second_factor, required_for};
+use crate::{AuthenticationUser, TwoFactorSetup, passkeys, sessions, sudo};
 
 /// The message for a request of an account that has to set up a second factor first.
 pub const SET_UP_FIRST: &str = "Set up two-factor sign-in first.";
@@ -49,7 +49,7 @@ impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
         let Some(user) = auth.user().await? else {
             return Ok(next.run(request).await);
         };
-        if !required_for(&user).await? || is_on(user.auth_id()).await? {
+        if !required_for(&user).await? || has_second_factor(user.auth_id()).await? {
             return Ok(next.run(request).await);
         }
 
@@ -78,6 +78,9 @@ fn is_open<U: AuthenticationUser>(request: &Request) -> bool {
     request.route_is(super::show::<U>)
         || request.route_is(super::store::<U>)
         || request.route_is(super::update::<U>)
+        || request.route_is(passkeys::index::<U>)
+        || request.route_is(passkeys::create::<U>)
+        || request.route_is(passkeys::store::<U>)
         || request.route_is(sudo::store::<U>)
         || request.route_is(sessions::destroy::<U>)
 }

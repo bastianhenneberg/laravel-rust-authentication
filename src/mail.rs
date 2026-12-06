@@ -554,6 +554,12 @@ pub enum TwoFactorNews {
     AppSpent,
     /// 100 wrong recovery codes in a row from new devices spent the recovery codes for them.
     RecoveryCodesSpent,
+    /// A passkey was added.
+    PasskeyAdded,
+    /// A passkey was removed.
+    PasskeyRemoved,
+    /// A passkey signed with a counter lower than before: it may have been copied.
+    PasskeyCloneSuspected,
 }
 
 /// Tells the owner of a change to their two-factor sign-in, and what to do if it wasn't them. Never holds a code.
@@ -582,8 +588,8 @@ impl TwoFactorNotice {
             ),
             TwoFactorNews::Reset => (
                 "Zwei-Faktor-Anmeldung wurde zurückgesetzt",
-                "Die Verwaltung hat die Zwei-Faktor-Anmeldung deines Kontos ausgeschaltet, etwa weil dein Telefon \
-                 fehlte. Richte sie nach dem nächsten Anmelden neu ein.",
+                "Die Verwaltung hat die Zwei-Faktor-Anmeldung deines Kontos ausgeschaltet und seine Passkeys \
+                 gelöscht, etwa weil dein Telefon fehlte. Richte sie nach dem nächsten Anmelden neu ein.",
             ),
             TwoFactorNews::NewRecoveryCodes => (
                 "Neue Ersatzcodes",
@@ -611,6 +617,22 @@ impl TwoFactorNotice {
                  Auf Geräten, auf denen du schon angemeldet warst, gelten sie weiter. Lass dir dort neue geben und \
                  wähle auch ein neues Passwort: Wer die Codes geraten hat, kennt es.",
             ),
+            TwoFactorNews::PasskeyAdded => (
+                "Neuer Passkey",
+                "Dein Konto hat einen neuen Passkey. Mit ihm meldet man sich ohne Passwort und ohne Code an. Du \
+                 findest ihn unter Sicherheit in deinem Profil, mit dem Namen, den er bekam.",
+            ),
+            TwoFactorNews::PasskeyRemoved => (
+                "Passkey gelöscht",
+                "Ein Passkey deines Kontos wurde gelöscht; mit ihm meldet sich niemand mehr an. Jedes andere Gerät \
+                 ist abgemeldet.",
+            ),
+            TwoFactorNews::PasskeyCloneSuspected => (
+                "Ein Passkey wurde vielleicht kopiert",
+                "Ein Passkey deines Kontos hat sich mit einem Zähler gemeldet, der kleiner war als beim letzten Mal. \
+                 Das passiert, wenn jemand ihn kopiert hat. Die Anmeldung wurde abgelehnt. Lösche den Passkey unter \
+                 Sicherheit in deinem Profil und lege einen neuen an.",
+            ),
         }
     }
 
@@ -627,8 +649,8 @@ impl TwoFactorNotice {
             ),
             TwoFactorNews::Reset => (
                 "Two-factor sign-in was reset",
-                "Whoever looks after this application switched off two-factor sign-in for your account, for example \
-                 because your phone was gone. Set it up again after you next sign in.",
+                "Whoever looks after this application switched off two-factor sign-in for your account and removed its \
+                 passkeys, for example because your phone was gone. Set it up again after you next sign in.",
             ),
             TwoFactorNews::NewRecoveryCodes => (
                 "New recovery codes",
@@ -655,6 +677,22 @@ impl TwoFactorNotice {
                 "After 100 wrong recovery codes in a row, your account takes no recovery codes on new devices any \
                  more. On devices you were signed in on before they still work. Get new ones there and choose a new \
                  password, too: whoever guessed the codes knows it.",
+            ),
+            TwoFactorNews::PasskeyAdded => (
+                "New passkey",
+                "Your account has a new passkey. It signs in without a password and without a code. You find it \
+                 under Security in your profile, with the name it was given.",
+            ),
+            TwoFactorNews::PasskeyRemoved => (
+                "Passkey removed",
+                "A passkey of your account was removed; nobody signs in with it any more. Every other device is signed \
+                 out.",
+            ),
+            TwoFactorNews::PasskeyCloneSuspected => (
+                "A passkey may have been copied",
+                "A passkey of your account signed with a counter lower than the last time. That happens when someone \
+                 copied it. The sign-in was refused. Remove the passkey under Security in your profile and add a new \
+                 one.",
             ),
         }
     }

@@ -79,6 +79,15 @@ pub enum Kind {
     MagicLinkUsed,
     /// A link to choose its first password was made at the console.
     FirstPasswordLinkMade,
+    /// It got a new passkey.
+    PasskeyAdded,
+    /// One of its passkeys was renamed.
+    PasskeyRenamed,
+    /// One of its passkeys was removed.
+    PasskeyRemoved,
+    /// One of its passkeys signed with a counter lower than before, so it may have been copied; the sign-in was
+    /// refused.
+    PasskeyCloneSuspected,
 }
 
 /// The log as stored: only the package writes it. Tests read it with the `testing` feature.

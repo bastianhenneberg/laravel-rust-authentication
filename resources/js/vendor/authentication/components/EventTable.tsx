@@ -37,6 +37,10 @@ const KINDS: Record<AuthenticationEventKind, MessageKey> = {
     address_changed: 'authentication.kinds.address_changed',
     magic_link_sent: 'authentication.kinds.magic_link_sent',
     magic_link_used: 'authentication.kinds.magic_link_used',
+    passkey_added: 'authentication.kinds.passkey_added',
+    passkey_renamed: 'authentication.kinds.passkey_renamed',
+    passkey_removed: 'authentication.kinds.passkey_removed',
+    passkey_clone_suspected: 'authentication.kinds.passkey_clone_suspected',
 };
 
 // The entries of the security log, newest first, 25 to a page, in the application's table.

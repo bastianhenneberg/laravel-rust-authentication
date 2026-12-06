@@ -61,6 +61,8 @@ struct LoginPage {
     register: Option<String>,
     /// The page that mails a link to sign in with, while the settings allow one.
     magic_link: Option<String>,
+    /// Where a passkey signs in without an address, while the settings allow it.
+    passkey: Option<crate::security::PasskeyLinks>,
 }
 
 /// `GET /login`, with the `ui` feature: the login page, where `Authenticate` sends guests once the application
@@ -82,6 +84,9 @@ pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> larave
         register: methods.registration().then(|| links.register()).transpose()?,
         magic_link: (methods.magic_link() != crate::MagicLink::Off)
             .then(|| links.magic_link())
+            .transpose()?,
+        passkey: (methods.passkeys() && crate::passkeys::party().is_some())
+            .then(|| links.login_passkey())
             .transpose()?,
     }
     .render()
@@ -170,17 +175,45 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
         };
         return Ok(remembered(answer.with_cookie(logged_in.device), logged_in.remember));
     }
-    let to = session
-        .pull::<String>(INTENDED)
-        .and_then(|url| own_page(&origin, &url))
-        .map_or_else(|| home.url(), Ok)?;
-    let to = match shown {
-        Some(shown) => two_factor::challenge::show_first(session, &shown, to)?,
-        None => to,
-    };
+    let to = next_page(session, home, &origin, shown.as_ref())?;
 
     let answer = Redirect::to(to).with_cookie(logged_in.device).into_response();
     Ok(remembered(answer, logged_in.remember))
+}
+
+/// Signs `verified` in for a page's script, which asked the browser for a passkey and goes on by itself: `200` with
+/// `redirect`, where it goes next, as [`signed_in`] would send a browser there, and the cookie of a known device.
+pub(crate) async fn signed_in_for_script<U: AuthenticationUser>(
+    verified: login::Verified<U>,
+    auth: &Auth<U>,
+    session: &Session,
+    home: &Home,
+    request: &Request,
+    shown: Option<ShowOnce>,
+) -> laravel::Result<Response> {
+    let origin = request.origin();
+    remember::forget_this(request).await?;
+    let logged_in = verified.login(auth, session).await?;
+    let to = next_page(session, home, &origin, shown.as_ref())?;
+
+    let answer = Json(serde_json::json!({ "redirect": to }))
+        .into_response()
+        .with_cookie(logged_in.device);
+    Ok(remembered(answer, logged_in.remember))
+}
+
+/// Where a browser goes once signed in: the page it was sent to the login from, if it is one of the application's on
+/// `origin`, or else home; by way of the page that shows new recovery codes, if there are any.
+fn next_page(session: &Session, home: &Home, origin: &str, shown: Option<&ShowOnce>) -> laravel::Result<String> {
+    let to = session
+        .pull::<String>(INTENDED)
+        .and_then(|url| own_page(origin, &url))
+        .map_or_else(|| home.url(), Ok)?;
+
+    match shown {
+        Some(shown) => two_factor::challenge::show_first(session, shown, to),
+        None => Ok(to),
+    }
 }
 
 /// `answer` with the cookie that keeps the browser signed in, or without an earlier one.

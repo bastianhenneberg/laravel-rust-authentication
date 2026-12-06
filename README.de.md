@@ -90,6 +90,24 @@ einem Link per Mail. Passkeys sind in dieser Version nicht enthalten. [English](
   neues Passwort und `revoke_everything` verwerfen sie. Die Datenbank kennt das Token und das Cookie des Browsers nur
   als SHA-256. Die Benutzung wird protokolliert, und die Sitzung bekommt eine neue ID, auch wenn der Code noch folgt.
   Er kommt an der Sperre für neue Geräte vorbei, wie ein Zurücksetzen: Er beweist das Postfach, nicht das Passwort.
+- **Passkeys** (WebAuthn Level 3), solange die Einstellungen sie einschalten und `APP_URL` HTTPS mit Domainnamen ist,
+  oder localhost während der Entwicklung. Ein Konto fügt auf seiner Sicherheitsseite nach Sudo einen hinzu, mit einem
+  Namen seiner Wahl, höchstens 20; benennt ihn jederzeit um und entfernt ihn nach Sudo, was seine anderen Browser
+  abmeldet. Ein Passkey beweist beide Faktoren (NIST SP 800-63B-4 §3.1.7): Er meldet allein an, ohne Adresse, angeboten
+  im Autofill des Adressfelds oder an einem Knopf (`POST /login/passkey/options`, `POST /login/passkey`); er tritt nach
+  dem Passwort oder einem Link an die Stelle des Codes; er bestätigt Sudo statt Passwort und Code; und er erfüllt die
+  Regel, dass Verwalter einen zweiten Faktor brauchen. Jeder Passkey antwortet nur dem Origin und der RP-ID dieser
+  Seite, mit Nutzerverifikation, auf eine Challenge, die einmal und fünf Minuten gilt; der Passkey muss zu dem Konto
+  gehören, das sein User-Handle nennt, eine zufällige UUID, die nichts über das Konto verrät. Ein Zähler, der
+  zurückgeht oder den eine andere Anmeldung inzwischen überholt hat, lehnt die Anmeldung ab und schreibt dem Besitzer,
+  dass der Passkey kopiert sein könnte; synchronisierte Passkeys, die nichts zählen, sind willkommen. Gespeichert wird
+  nur der öffentliche Schlüssel. Der erste Passkey eines Kontos ohne App bringt acht Ersatzcodes und meldet seine
+  anderen Browser ab, wie das Einschalten der App; der letzte kann nicht gehen, solange das Konto einen zweiten Faktor
+  behalten muss. Die Anmeldung mit Passkey kommt an der Sperre für neue Geräte vorbei: Die Sperre hält vom Raten des
+  Passworts ab, und einen Passkey kann man nicht raten. Passkeys abzuschalten lässt die hinzugefügten als zweiten
+  Faktor gelten; das Zurücksetzen des zweiten Faktors durch einen Administrator entfernt sie. Die Sicherheitsseite sagt
+  dem Passwortmanager des Browsers, welche Passkeys noch gelten (WebAuthn Signal API), und die Anmeldeseite sagt ihm,
+  wenn die Seite einen vergessen hat.
 - **Ein erstes Passwort.** Für ein Konto, das ein Administrator angelegt hat, schickt
   `passwords::send_first_password_link` einen Link in der eigenen Mail der Anwendung. Es nimmt einen `ManageProof`:
   Der Administrator darf dieses Konto betreuen, wie beim Zurücksetzen eines zweiten Faktors, und hat bestätigt, wer er
@@ -338,7 +356,13 @@ Auf Deutsch, für `lang/de/validation.json`:
     "authentication_set_up_two_factor": "Richte zuerst die Zwei-Faktor-Anmeldung ein.",
     "authentication_this_device": "Melde dich ab, um die Sitzung dieses Browsers zu beenden.",
     "authentication_loosening_needs_sudo": "Eine Anmelde-Einstellung zu öffnen verlangt das im Browser bestätigte Passwort.",
-    "authentication_off_while_managers_need_it": "Die Zwei-Faktor-Anmeldung kann nicht aus sein, solange Verwalter sie brauchen. Schalte das zuerst ab."
+    "authentication_off_while_managers_need_it": "Die Zwei-Faktor-Anmeldung kann nicht aus sein, solange Verwalter sie brauchen. Schalte das zuerst ab.",
+    "authentication_passkey_failed": "Der Passkey hat nicht funktioniert. Versuch es noch einmal oder melde dich anders an.",
+    "authentication_passkey_expired": "Das hat zu lange gedauert. Versuch es noch einmal.",
+    "authentication_too_many_passkeys": "Ein Konto hat höchstens 20 Passkeys. Entferne zuerst einen.",
+    "authentication_invalid_passkey_name": "Gib dem Passkey einen Namen mit höchstens 100 Zeichen.",
+    "authentication_last_passkey": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, und dies ist sein letzter Passkey.",
+    "authentication_passkeys_unavailable": "Passkeys brauchen APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung."
 }
 ```
 
@@ -463,6 +487,10 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
 - Eine von anderswo beendete Sitzung, durch `revoke_everything` oder ein gestohlenes Remember-Cookie, lässt den
   Schlüssel ihres Verlaufs in diesem Browser, bis der Tab geschlossen wird: Keine Antwort geht an diesen Browser, die
   ihn verwerfen könnte. Seine nächste Anfrage meldet ihn ab.
+- Die Challenge eines Passkeys wartet in der Sitzung und wird mit ihrer Antwort herausgenommen, sie gilt also einmal
+  unter Anfragen nacheinander. Zwei Antworten im selben Moment können sie beide finden; der gespeicherte Zähler, der
+  nur in einem Update steigt, lässt bei einem zählenden Passkey trotzdem nur eine durch. Einer, der nichts zählt, wie
+  synchronisierte Passkeys, verlässt sich allein auf die Challenge.
 
 ## Entwickeln
 
@@ -483,6 +511,7 @@ Mehr-Faktor-Anmeldung) nur mit `TwoFactor::Required`, oder für die Verwalter vo
 | ASVS 7.1.2: eine Grenze für Sitzungen | Keine Grenze; jede Sitzung ist gelistet und lässt sich beenden | Eine Wahl der Installation statt einer Grenze |
 | ASVS 6.3.3 (Stufe 2): Mehr-Faktor-Anmeldung | Für alle nur mit `TwoFactor::Required` Pflicht; für Verwalter standardmäßig | Jede Installation wählt, mit der sicheren Vorgabe |
 | NIST SP 800-63B §3.1.3.1, ASVS 6.3.6 (Stufe 3): Mail ist kein Faktor | Nur solange der Super-Admin Anmelde-Links für alle erlaubt (Vorgabe: nur Konten mit zweitem Faktor) | So stark wie ein Link zum Zurücksetzen; die Wahl verlangt Sudo und wird protokolliert |
+| WebAuthn Level 3 §7.1 Schritt 21: Attestierung geprüft | `none`, keine Herstellerliste | Synchronisierte Passkeys der großen Passwortmanager tragen keine; NIST SP 800-63B-4 §3.1.7.1 lässt AAL2 ohne auskommen |
 | ASVS 6.5.5: Out-of-band-Codes höchstens 10 Minuten | Nur solange für Anmelde-Links mehr als 10 Minuten gewählt sind (Vorgabe 10, höchstens 15) | Mail kann langsam sein; die Wahl verlangt Sudo und wird protokolliert |
 
 ## Was nach außen geht

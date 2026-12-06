@@ -2,13 +2,15 @@
 //! application mounts behind its own check of who that is.
 
 use laravel::prelude::*;
-use laravel::validation::ValidRequest;
+use laravel::validation::{ValidRequest, invalid};
 
 use crate::sudo::{self, Sudo};
 use crate::{AuthenticationUser, LinkLifetime, MagicLink, Methods, TwoFactor, toast};
 
-/// The settings as a form sends them, each as [`Methods`] names it. Those of the sign-in links may be left out, as a
-/// client written for 0.1.0 does: they then stay as they are.
+/// The settings as a form sends them, each as [`Methods`] names it.
+///
+/// Those of the sign-in links may be left out, as a client written for 0.1.0 does, and so may passkeys, as one written
+/// for 0.3.0 does: they then stay as they are.
 #[derive(Debug)]
 #[laravel::input]
 #[validate(anyone)]
@@ -26,6 +28,7 @@ pub struct Settings {
     #[validate(between(5, 15))]
     magic_link_minutes: Option<u8>,
     new_device_mail: bool,
+    passkeys: Option<bool>,
 }
 
 impl Settings {
@@ -42,6 +45,7 @@ impl Settings {
                 LinkLifetime::minutes(minutes).unwrap_or(LinkLifetime::RECOMMENDED)
             }))
             .with_new_device_mail(self.new_device_mail)
+            .with_passkeys(self.passkeys.unwrap_or(current.passkeys()))
     }
 }
 
@@ -76,6 +80,7 @@ pub async fn edit<U: AuthenticationUser>(
             action: laravel::url::route(update::<U>, ())?,
             confirmation: crate::security::Confirmation::of(&*user, &session).await?,
             mail_works: crate::MailWorks::now().await?,
+            passkeys_available: crate::passkeys::party().is_some(),
         };
         return Ok(crate::ui::of_the_account(page.render()).into_response());
     }
@@ -98,6 +103,9 @@ pub async fn update<U: AuthenticationUser>(
     let request = settings.request();
     let current = Methods::current().await?;
     let methods = settings.methods(current);
+    if methods.passkeys() && !current.passkeys() && crate::passkeys::party().is_none() {
+        invalid!(passkeys => crate::passkeys::UNAVAILABLE);
+    }
     match Sudo::current(&session, &*user) {
         Some(sudo) => methods.save(&sudo, request).await?,
         None if methods.loosens(&current).is_empty() => methods.save_without_sudo().await?,
@@ -129,5 +137,7 @@ mod page {
         pub(super) confirmation: Confirmation,
         /// Whether mail goes out now; while it doesn't, resetting and registering are off whatever they say.
         pub(super) mail_works: bool,
+        /// Whether `APP_URL` can have passkeys: on HTTPS with a domain name, or on localhost.
+        pub(super) passkeys_available: bool,
     }
 }

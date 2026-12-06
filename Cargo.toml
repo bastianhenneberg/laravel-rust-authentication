@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-authentication"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Sign-in for Laravel for Rust applications: login, registration, password reset, email verification, two-factor and magic links."
@@ -68,6 +68,19 @@ qrcodegen = "1.8"
 # Random bytes from the operating system (MIT/Apache-2.0, in the framework's tree already) for a TOTP secret and
 # recovery codes; the framework's `str::random` gives letters and digits only.
 getrandom = "0.4"
+# Passkeys (WebAuthn Level 3): kanidm's webauthn-rs (MPL-2.0, file-level copyleft: we change none of its files), the
+# most used and audited Rust implementation, on RustCrypto without OpenSSL. CBOR, COSE keys, signatures, origin and
+# counter checks are the riskiest part to write anew, and the framework has none. Without `attestation` (no vendor
+# check: synced passkeys are welcome, NIST SP 800-63B-4 §3.1.7.1). The state of a ceremony waits in the session, which
+# the package keeps in the database on a server (`danger-allow-state-serialisation`); `conditional-ui` signs in
+# without an address, from the browser's autofill.
+webauthn-rs = { version = "0.6.2", default-features = false, features = [
+    "danger-allow-state-serialisation",
+    "conditional-ui",
+] }
+# Base64url (MIT/Apache-2.0, in the framework's tree already through bcrypt) for the IDs a page hands the browser's
+# password manager, which names passkeys and accounts that way (WebAuthn Level 3 §5.1.10).
+base64 = "0.23"
 # The framework logs through tracing (MIT) and brings it along: a warning when a stored setting can't be read, or a
 # session signed in around the package is ended.
 tracing = "0.1"
@@ -93,6 +106,9 @@ testing = []
 laravel-rust-authentication = { path = ".", features = ["testing"] }
 laravel-rust = { version = "0.2.0", default-features = false, features = ["database", "database-postgres"] }
 serde_json = "1"
+# A P-256 key for the tests' own authenticator, which answers as a browser's would and, for the tests that must fail,
+# as a phishing page or a copied key would (MIT/Apache-2.0, RustCrypto, in the tree already through webauthn-rs).
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 
 # Lint set of the Pragmatic Rust Guidelines (M-STATIC-VERIFICATION), plus the rules of AGENTS.md.
 [lints.rust]

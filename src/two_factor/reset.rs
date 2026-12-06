@@ -10,7 +10,7 @@ use std::sync::Arc;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use super::{NOT_ON, forget, is_on};
+use super::{NOT_ON, forget, has_second_factor};
 use crate::events::TwoFactorDisabled;
 use crate::mail::TwoFactorNews;
 use crate::security_log::{self, Kind, Origin};
@@ -20,8 +20,8 @@ use crate::{AuthenticationUser, EmailAddress, ManageProof};
 /// `DELETE /users/{user}/two-factor`, among the administration's routes: switches off the second factor of another
 /// account, after the manager's own sudo.
 ///
-/// The secret and the recovery codes go; the owner sets it up again after signing in with the password, and gets a
-/// mail. The log names who did it. A JSON client gets `204`, a browser goes back.
+/// The secret, the recovery codes and every passkey go; the owner sets it up again after signing in with the password,
+/// and gets a mail. The log names who did it. A JSON client gets `204`, a browser goes back.
 ///
 /// # Errors
 ///
@@ -62,7 +62,7 @@ pub async fn destroy<U: AuthenticationUser>(
 async fn reset<U: AuthenticationUser>(proof: &ManageProof<'_, U>, origin: &Origin) -> laravel::Result<bool> {
     let target = proof.target();
     let by = proof.actor().auth_id();
-    if !is_on(target.auth_id()).await? {
+    if !has_second_factor(target.auth_id()).await? {
         return Ok(false);
     }
     tracing::warn!(user = target.auth_id(), by, "A manager switched off a second factor.");
@@ -80,6 +80,8 @@ pub(crate) async fn reset_unchecked<U: AuthenticationUser>(
 ) -> laravel::Result<()> {
     let user_id = user.auth_id();
     forget(user_id).await?;
+    // A lost phone usually takes its passkeys along, and one left behind would sign the stranger in...
+    crate::passkeys::reset(user, by).await?;
     security_log::record_by(user_id, by, Kind::TwoFactorReset, origin).await?;
     TwoFactorDisabled { user_id }.dispatch().await?;
 
@@ -108,7 +110,7 @@ impl ConsoleReset {
                 let Some(user) = U::find_by_email(&email).await? else {
                     return Ok(Console::NoAccount);
                 };
-                if !is_on(user.auth_id()).await? {
+                if !has_second_factor(user.auth_id()).await? {
                     return Ok(Console::NoSecondFactor);
                 }
                 reset_unchecked(&user, None, &Origin::default()).await?;

@@ -69,9 +69,10 @@ pub struct Confirm {
 
 /// `POST /confirm-password`, among the account's routes: confirms who the signed-in account is, for 15 minutes.
 ///
-/// An account with a second factor sends a `code` with its password. A JSON client gets `204`, a browser goes back.
-/// A recovery code is used up, and a new one takes its place, as when signing in: a JSON client gets `200` with
-/// `recovery_code`, a browser's next page finds it with
+/// An account with a second factor sends a `code` with its password: from its app, or a recovery code. An account
+/// with a passkey confirms with it instead, at `POST /confirm-password/passkey`. A JSON client gets `204`, a browser
+/// goes back. A recovery code is used up, and a new one takes its place, as when signing in: a JSON client gets `200`
+/// with `recovery_code`, a browser's next page finds it with
 /// [`new_recovery_code`](crate::two_factor::challenge::new_recovery_code).
 ///
 /// # Errors
@@ -94,7 +95,7 @@ pub async fn store<U: AuthenticationUser>(
     }
     let origin = Origin::of(request);
     let mut new_recovery_code = None;
-    if two_factor::is_on(user.auth_id()).await? {
+    if two_factor::has_second_factor(user.auth_id()).await? {
         let Some(code) = confirm.code.as_deref().filter(|code| !code.trim().is_empty()) else {
             invalid!(code => CODE_REQUIRED);
         };
@@ -108,14 +109,7 @@ pub async fn store<U: AuthenticationUser>(
         }
     }
 
-    session.put(
-        KEY,
-        Confirmation {
-            user: user.auth_id(),
-            at: laravel::now().into(),
-        },
-    );
-    session.regenerate()?;
+    confirmed(&session, user.auth_id())?;
 
     if request.wants_json() {
         return Ok(match new_recovery_code {
@@ -129,6 +123,19 @@ pub async fn store<U: AuthenticationUser>(
 
     crate::toast::success("authentication.toasts.access_confirmed")?;
     Ok(Redirect::back().into_response())
+}
+
+/// Notes in `session` that the account `user_id` confirmed who it is now, and gives the session a new ID (ASVS 7.2.4).
+pub(crate) fn confirmed(session: &Session, user_id: i64) -> laravel::Result<()> {
+    session.put(
+        KEY,
+        Confirmation {
+            user: user_id,
+            at: laravel::now().into(),
+        },
+    );
+
+    session.regenerate()
 }
 
 /// The answer to a change that needs a confirmation the session doesn't have, also for the application's own changes.

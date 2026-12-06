@@ -82,6 +82,22 @@ a link by mail besides. Passkeys are not in this release. [Deutsch](README.de.md
   `revoke_everything` drop them. The database keeps the token and the browser's cookie only as SHA-256. Using one is
   logged, and the session gets a new ID, also when the code still follows. It passes the lock on new devices, as a
   reset does: it proves the mailbox, not the password.
+- **Passkeys** (WebAuthn Level 3), while the settings switch them on and `APP_URL` is HTTPS with a domain name, or
+  localhost while developing. An account adds one in its security page after sudo, with a name of its choosing, at
+  most 20; renames it any time and removes it after sudo, which signs out its other browsers. A passkey proves both
+  factors (NIST SP 800-63B-4 §3.1.7): it signs in alone, without an address, offered in the address field's autofill
+  or at a button (`POST /login/passkey/options`, `POST /login/passkey`); it takes the code's place after the password
+  or a link; it confirms sudo in place of the password and the code; and it fulfils the rule that those who manage
+  accounts need a second factor. Every passkey answers only this site's origin and RP ID, with user verification, to
+  a challenge that works once and for five minutes; the passkey must belong to the account its user handle names, a
+  random UUID that tells nothing about the account. A counter that goes back, or that another sign-in passed
+  meanwhile, refuses the sign-in and mails the owner that the passkey may have been copied; synced passkeys, which
+  count nothing, are welcome. Only the public key is stored. The first passkey of an account without the app brings
+  eight recovery codes and signs out its other browsers, as switching on the app does; the last one can't go while
+  the account has to keep a second factor. Signing in with a passkey passes the lock on new devices: the lock holds
+  off guessing the password, and a passkey can't be guessed. Switching passkeys off keeps those added as a second
+  factor; an administrator's reset of the second factor removes them. The security page tells the browser's password
+  manager which passkeys still count (WebAuthn Signal API), and the sign-in page tells it of one the site forgot.
 - **A first password.** For an account an administrator created, `passwords::send_first_password_link` mails a link in
   the application's own mail. It takes a `ManageProof`: the administrator may look after this account, as for resetting
   a second factor, and confirmed who they are, with `ManageProof::confirmed` from their `Sudo`, or, with the
@@ -314,7 +330,13 @@ In German, for `lang/de/validation.json`:
     "authentication_set_up_two_factor": "Richte zuerst die Zwei-Faktor-Anmeldung ein.",
     "authentication_this_device": "Melde dich ab, um die Sitzung dieses Browsers zu beenden.",
     "authentication_loosening_needs_sudo": "Eine Anmelde-Einstellung zu öffnen verlangt das im Browser bestätigte Passwort.",
-    "authentication_off_while_managers_need_it": "Die Zwei-Faktor-Anmeldung kann nicht aus sein, solange Verwalter sie brauchen. Schalte das zuerst ab."
+    "authentication_off_while_managers_need_it": "Die Zwei-Faktor-Anmeldung kann nicht aus sein, solange Verwalter sie brauchen. Schalte das zuerst ab.",
+    "authentication_passkey_failed": "Der Passkey hat nicht funktioniert. Versuch es noch einmal oder melde dich anders an.",
+    "authentication_passkey_expired": "Das hat zu lange gedauert. Versuch es noch einmal.",
+    "authentication_too_many_passkeys": "Ein Konto hat höchstens 20 Passkeys. Entferne zuerst einen.",
+    "authentication_invalid_passkey_name": "Gib dem Passkey einen Namen mit höchstens 100 Zeichen.",
+    "authentication_last_passkey": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, und dies ist sein letzter Passkey.",
+    "authentication_passkeys_unavailable": "Passkeys brauchen APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung."
 }
 ```
 
@@ -429,6 +451,10 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   final middleware at startup, so this can't be checked when the application starts.
 - A session ended from elsewhere, by `revoke_everything` or a stolen remember cookie, leaves the key of its history in
   that browser until the tab is closed: no answer goes to that browser to drop it. Its next request signs it out.
+- A passkey's challenge waits in the session and is taken out with its answer, so it works once among requests one
+  after another. Two answers to it at the same moment can both find it; the stored counter, which only goes up in one
+  update, still lets only one of them through for a passkey that counts. One that counts nothing, as synced passkeys
+  do, relies on the challenge alone.
 
 ## Developing
 
@@ -449,6 +475,7 @@ multi-factor authentication) only with `TwoFactor::Required`, or for those who m
 | ASVS 7.1.2: a limit of sessions | No limit; every session is listed and can be ended | A choice of the installation instead of a limit |
 | ASVS 6.3.3 (level 2): multi-factor authentication | Required of everyone only with `TwoFactor::Required`; required of managers by default | Each installation chooses, with the safe default |
 | NIST SP 800-63B §3.1.3.1, ASVS 6.3.6 (level 3): mail is no factor | Only while the super admin lets sign-in links sign in everyone (default: only accounts with a second factor) | As strong as a reset link; choosing it needs sudo and is logged |
+| WebAuthn Level 3 §7.1 step 21: attestation checked | `none`, no vendor list | Synced passkeys of the big password managers carry none; NIST SP 800-63B-4 §3.1.7.1 lets AAL2 do without |
 | ASVS 6.5.5: out-of-band codes at most 10 minutes | Only while more than 10 minutes are chosen for sign-in links (default 10, at most 15) | Mail can be slow; choosing it needs sudo and is logged |
 
 ## Data sent elsewhere

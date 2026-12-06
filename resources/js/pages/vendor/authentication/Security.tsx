@@ -9,17 +9,19 @@ import { type PageProps } from '@/wayfinder/pages';
 
 import { ConfirmAccess } from '../../../vendor/authentication/components/ConfirmAccess';
 import { Devices } from '../../../vendor/authentication/components/Devices';
+import { Passkeys } from '../../../vendor/authentication/components/Passkeys';
 import { RecoveryCodes } from '../../../vendor/authentication/components/RecoveryCodes';
 import { TwoFactor } from '../../../vendor/authentication/components/TwoFactor';
 import { FormSection, PageHeader } from '../../../vendor/authentication/frame';
 import { useTranslation } from '../../../vendor/authentication/i18n';
 
-// The account's security: its password, its second factor and its browsers, each changed only after confirming who
+// The account's security: its password, its second factor, its passkeys and its browsers, each changed only after confirming who
 // one is, and the link to its log.
 export default function Security({
     password,
     confirmation,
     two_factor,
+    passkeys,
     new_recovery_code,
     devices,
     end_other_devices,
@@ -96,6 +98,8 @@ export default function Security({
             </FormSection>
 
             {two_factor && <TwoFactor section={two_factor} confirmed={confirmation.confirmed} />}
+
+            {passkeys && <Passkeys section={passkeys} confirmed={confirmation.confirmed} />}
 
             <Devices devices={devices} endOthers={end_other_devices} confirmed={confirmation.confirmed} />
 

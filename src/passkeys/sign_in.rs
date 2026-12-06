@@ -1,0 +1,261 @@
+//! Signing in with a passkey: alone, without an address, the passkey naming the account; or as the second step after
+//! the password or a link.
+//!
+//! Both answer a page's script, which asks the browser for the passkey between the two requests: the options come as
+//! JSON, and once signed in the answer says where to go. A passkey proves both factors, so the sign-in passes the lock
+//! that 100 wrong passwords put on new devices: that lock holds off guessing, and a passkey can't be guessed. It is the
+//! way in the lock leaves open, as the owner's known devices are.
+
+use laravel::auth::Auth;
+use laravel::prelude::*;
+use laravel::validation::{ValidRequest, invalid};
+use webauthn_rs::prelude::{PublicKeyCredential, Webauthn, WebauthnError};
+
+use super::ceremony::Ceremony;
+use super::records::{self, Stored};
+use super::{EXPIRED, FAILED, party};
+use crate::events::PasskeyCloneSuspected;
+use crate::login::{Factor, Verified};
+use crate::mail::TwoFactorNews;
+use crate::security_log::{self, Kind, Origin};
+use crate::two_factor::{self, challenge};
+use crate::{AuthenticationUser, Home, Methods, device, login, sessions, throttle};
+
+/// The browser's answer with a passkey: `PublicKeyCredential.toJSON()` as `credential`.
+#[derive(Debug)]
+#[laravel::input]
+#[validate(anyone)]
+pub struct Assertion {
+    #[validate(required)]
+    credential: serde_json::Value,
+    /// The box "Stay signed in", when signing in without an address.
+    #[serde(default)]
+    remember: bool,
+}
+
+impl Assertion {
+    /// The answer as WebAuthn has it: [`FAILED`] on `passkey` when it isn't one.
+    pub(super) fn credential(&self) -> laravel::Result<PublicKeyCredential> {
+        let Ok(credential) = serde_json::from_value(self.credential.clone()) else {
+            invalid!(passkey => FAILED);
+        };
+
+        Ok(credential)
+    }
+}
+
+/// The relying party while the settings let passkeys sign in; `404` otherwise.
+async fn signing_in() -> laravel::Result<Webauthn> {
+    let on = Methods::in_effect().await?.passkeys();
+    match party() {
+        Some(webauthn) if on => Ok(webauthn),
+        _ => Err(laravel::abort(StatusCode::NOT_FOUND)),
+    }
+}
+
+/// `POST /login/passkey/options`: what the browser needs to sign in with any passkey of this application, offered in
+/// the address field's autofill or at a button.
+///
+/// The answer is WebAuthn's `PublicKeyCredentialRequestOptions` under `publicKey`, for
+/// `PublicKeyCredential.parseRequestOptionsFromJSON`. The request waits five minutes for the answer to
+/// `POST /login/passkey`.
+///
+/// # Errors
+///
+/// `404` while passkeys are off.
+pub async fn create(session: Session) -> laravel::Result<Response> {
+    let (options, state) = signing_in().await?.start_discoverable_authentication()?;
+    Ceremony::SignIn(state).begin(&session);
+
+    Ok(Json(options).into_response())
+}
+
+/// `POST /login/passkey`: signs in the account whose passkey answered the options of `POST /login/passkey/options`.
+///
+/// The passkey has to be one of the account its user handle names (WebAuthn Level 3 §7.2 step 6), and the account
+/// one that may sign in. Once signed in, the answer is `200` with `redirect`, where the browser goes next, and the
+/// cookie of a known device. A passkey the application doesn't know gets `unknown_credential`, so the page can tell the
+/// browser's password manager to forget it (WebAuthn Level 3 §5.1.10).
+///
+/// # Errors
+///
+/// `404` while passkeys are off; [`EXPIRED`] on `passkey` when no request waits; [`FAILED`] for every passkey that
+/// doesn't sign in, whatever the reason; too many tries [`THROTTLED`](crate::sessions::THROTTLED).
+pub async fn store<U: AuthenticationUser>(
+    auth: Auth<U>,
+    session: Session,
+    home: Inject<Home>,
+    input: ValidRequest<Assertion>,
+) -> laravel::Result<Response> {
+    let webauthn = signing_in().await?;
+    let request = input.request();
+    if let Some(throttled) = throttle::client(request, "passkey-sign-in", "").await? {
+        return throttle::refuse(request, "passkey", throttled);
+    }
+    let Some(Ceremony::SignIn(state)) = Ceremony::take(&session) else {
+        invalid!(passkey => EXPIRED);
+    };
+    let credential = input.credential()?;
+    let Ok((handle, credential_id)) = webauthn.identify_discoverable_authentication(&credential) else {
+        invalid!(passkey => FAILED);
+    };
+    let Some(stored) = records::find(credential_id).await? else {
+        return Ok(unknown());
+    };
+    // The handle the passkey carries must be its own account's: one account's passkey never signs in another...
+    if records::owner_of(handle).await? != Some(stored.user_id) {
+        invalid!(passkey => FAILED);
+    }
+    let Some(user) = U::find_by_id(stored.user_id).await? else {
+        invalid!(passkey => FAILED);
+    };
+    let origin = Origin::of(request);
+    if !user.may_sign_in() {
+        login::refused(&user, &origin).await?;
+        invalid!(passkey => FAILED);
+    }
+    let result = webauthn.finish_discoverable_authentication_v2(&credential, state, &stored.passkey);
+    checked(&user, &stored, result, &origin).await?;
+
+    let device = device::known(request, Some(&user)).await?;
+    let verified = Verified::new(user, vec![Factor::Passkey], device, origin).stay_signed_in(input.remember);
+    sessions::signed_in_for_script(verified, &auth, &session, &home, request, None).await
+}
+
+/// The answer for a passkey the application doesn't know, such as one whose account removed it.
+fn unknown() -> Response {
+    let message = crate::translated("authentication_passkey_failed", FAILED);
+
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(serde_json::json!({
+            "message": message,
+            "errors": { "passkey": [message] },
+            "unknown_credential": true,
+        })),
+    )
+        .into_response()
+}
+
+/// Notes the sign-in with `stored` when the crate found its answer right: [`FAILED`] when it didn't, and for a counter
+/// that went back the owner learns that the passkey may have been copied (WebAuthn Level 3 §6.1.1, §13.4.5). A counter
+/// that another request with the same passkey passed meanwhile went back too.
+pub(super) async fn checked<U: AuthenticationUser>(
+    user: &U,
+    stored: &Stored,
+    result: Result<webauthn_rs::prelude::AuthenticationResult, WebauthnError>,
+    origin: &Origin,
+) -> laravel::Result<()> {
+    let user_id = user.auth_id();
+    let counted_on = match result {
+        Ok(result) => records::used(stored, &result).await?,
+        Err(WebauthnError::CredentialPossibleCompromise) => false,
+        Err(error) => {
+            tracing::info!(user = user_id, passkey = stored.id, %error, "A passkey was refused.");
+            invalid!(passkey => FAILED)
+        }
+    };
+    if counted_on {
+        return Ok(());
+    }
+
+    tracing::warn!(
+        user = user_id,
+        passkey = stored.id,
+        "A passkey signed with a counter no higher than before: it may have been copied."
+    );
+    security_log::record(user_id, Kind::PasskeyCloneSuspected, origin).await?;
+    PasskeyCloneSuspected {
+        user_id,
+        passkey_id: stored.id,
+    }
+    .dispatch()
+    .await?;
+    two_factor::notify(user, TwoFactorNews::PasskeyCloneSuspected).await?;
+    invalid!(passkey => FAILED)
+}
+
+/// The account's passkey that answered, if the answer came from one of its own.
+pub(super) async fn own_passkey(user_id: i64, credential: &PublicKeyCredential) -> laravel::Result<Option<Stored>> {
+    Ok(records::find(credential.get_credential_id())
+        .await?
+        .filter(|stored| stored.user_id == user_id))
+}
+
+/// `POST /two-factor-challenge/passkey/options`: what the browser needs for the second step of signing in with one of
+/// the account's passkeys, while a sign-in waits for it.
+///
+/// Only the account's own passkeys are allowed. The request waits five minutes for the answer to
+/// `POST /two-factor-challenge/passkey`.
+///
+/// # Errors
+///
+/// [`EXPIRED`](crate::two_factor::challenge::EXPIRED) on `passkey` when no sign-in waits or the account has no passkey;
+/// `404` when `APP_URL` can't have passkeys.
+pub async fn challenge_options<U: AuthenticationUser>(session: Session) -> laravel::Result<Response> {
+    let Some(webauthn) = party() else {
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
+    };
+    let Some(waiting) = challenge::waiting::<U>(&session).await? else {
+        invalid!(passkey => challenge::EXPIRED);
+    };
+    let passkeys = records::of_account(waiting.user.auth_id()).await?;
+    if passkeys.is_empty() {
+        invalid!(passkey => challenge::EXPIRED);
+    }
+    let (options, state) = webauthn.start_passkey_authentication(&passkeys)?;
+    Ceremony::SecondFactor {
+        user: waiting.user.auth_id(),
+        state,
+    }
+    .begin(&session);
+
+    Ok(Json(options).into_response())
+}
+
+/// `POST /two-factor-challenge/passkey`: signs in the account whose password was right in this session, or whose link
+/// was, with one of its passkeys in place of a code.
+///
+/// It answers as `POST /login/passkey` does.
+///
+/// # Errors
+///
+/// [`EXPIRED`](crate::two_factor::challenge::EXPIRED) on `passkey` when no sign-in waits, [`EXPIRED`] when no request
+/// of `POST /two-factor-challenge/passkey/options` does; [`FAILED`] for a passkey that doesn't confirm; too many tries
+/// [`THROTTLED`](crate::sessions::THROTTLED).
+pub async fn challenge<U: AuthenticationUser>(
+    auth: Auth<U>,
+    session: Session,
+    home: Inject<Home>,
+    input: ValidRequest<Assertion>,
+) -> laravel::Result<Response> {
+    let Some(webauthn) = party() else {
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
+    };
+    let request = input.request();
+    let Some(waiting) = challenge::waiting::<U>(&session).await? else {
+        challenge::give_up(&session);
+        invalid!(passkey => challenge::EXPIRED);
+    };
+    let user_id = waiting.user.auth_id();
+    if let Some(throttled) = throttle::client(request, "passkey-second-factor", &user_id.to_string()).await? {
+        return throttle::refuse(request, "passkey", throttled);
+    }
+    let state = match Ceremony::take(&session) {
+        Some(Ceremony::SecondFactor { user, state }) if user == user_id => state,
+        _ => invalid!(passkey => EXPIRED),
+    };
+    let credential = input.credential()?;
+    let Some(stored) = own_passkey(user_id, &credential).await? else {
+        invalid!(passkey => FAILED);
+    };
+    let origin = Origin::of(request);
+    let result = webauthn.finish_passkey_authentication(&credential, &state);
+    checked(&waiting.user, &stored, result, &origin).await?;
+    challenge::give_up(&session);
+
+    let device = device::known(request, Some(&waiting.user)).await?;
+    let verified =
+        Verified::new(waiting.user, vec![waiting.first, Factor::Passkey], device, origin).stay_signed_in(waiting.stay);
+    sessions::signed_in_for_script(verified, &auth, &session, &home, request, None).await
+}

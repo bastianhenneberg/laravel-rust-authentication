@@ -27,6 +27,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
                 forgot_password="/forgot-password"
                 register={null}
                 magic_link={null}
+                passkey={null}
             />,
             {
                 wrapper: Ui,
@@ -62,6 +63,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
                 forgot_password={null}
                 register="/register"
                 magic_link="/magic-link"
+                passkey={null}
             />,
             {
                 wrapper: Ui,
@@ -84,6 +86,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
                 forgot_password={null}
                 register={null}
                 magic_link={null}
+                passkey={null}
             />,
             {
                 wrapper: Ui,
@@ -102,6 +105,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
                 forgot_password={null}
                 register={null}
                 magic_link={null}
+                passkey={null}
             />,
             {
                 wrapper: Ui,
@@ -112,7 +116,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
     });
 
     it('sends a code from the app, or switches to a recovery code', async () => {
-        render(<TwoFactorChallenge action="/two-factor-challenge" />, { wrapper: Ui });
+        render(<TwoFactorChallenge action="/two-factor-challenge" app passkey={null} />, { wrapper: Ui });
         const submit = screen.getByRole('button', { name: text(locale, 'authentication.challenge.submit') });
 
         expect((submit as HTMLButtonElement).disabled).toBe(true);

@@ -6,8 +6,23 @@ use laravel_rust_wayfinder::Page;
 use serde::Serialize;
 
 use crate::devices::{self, Devices};
+use crate::passkeys::{self, PasskeyEntry};
 use crate::two_factor::{self, Status, challenge};
 use crate::{AuthenticationUser, Methods, TwoFactor, passwords, security_log, sudo};
+
+/// Where a page asks the browser for a passkey: `options` gives what the browser needs, `verify` takes its answer.
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "AuthenticationPasskeyLinks")]
+pub struct PasskeyLinks {
+    options: String,
+    verify: String,
+}
+
+impl PasskeyLinks {
+    pub(crate) const fn new(options: String, verify: String) -> Self {
+        Self { options, verify }
+    }
+}
 
 /// Confirming who one is, which the changes on a page ask for first: a prop for the `ConfirmAccess` component that
 /// `authentication:ui` writes, on the application's own pages too.
@@ -20,6 +35,8 @@ pub struct Confirmation {
     confirmed: bool,
     /// Whether a code is asked for besides the password.
     needs_code: bool,
+    /// Where one of the account's passkeys confirms it instead, if it has any.
+    passkey: Option<PasskeyLinks>,
 }
 
 impl Confirmation {
@@ -29,10 +46,21 @@ impl Confirmation {
     ///
     /// Fails when the route to confirm has no URL or the second factor can't be looked up.
     pub async fn of<U: AuthenticationUser>(user: &U, session: &Session) -> laravel::Result<Self> {
+        let has_passkeys = passkeys::count(user.auth_id()).await? > 0 && passkeys::party().is_some();
+        let passkey = if has_passkeys {
+            Some(PasskeyLinks::new(
+                laravel::url::route(passkeys::confirm_options::<U>, ())?,
+                laravel::url::route(passkeys::confirm::<U>, ())?,
+            ))
+        } else {
+            None
+        };
+
         Ok(Self {
             action: laravel::url::route(sudo::store::<U>, ())?,
             confirmed: sudo::Sudo::current(session, user).is_some(),
-            needs_code: two_factor::is_on(user.auth_id()).await?,
+            needs_code: two_factor::has_second_factor(user.auth_id()).await?,
+            passkey,
         })
     }
 }
@@ -52,6 +80,43 @@ struct TwoFactorSection {
     new_recovery_codes: Option<Vec<String>>,
 }
 
+/// The section on passkeys.
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "AuthenticationPasskeySection")]
+struct PasskeySection {
+    passkeys: Vec<PasskeyEntry>,
+    /// Where `POST` gives what the browser needs to make a new one.
+    options: String,
+    /// Where `POST` adds one, and `PATCH` and `DELETE` at `{action}/{id}` rename and remove one.
+    action: String,
+    /// Whether a new one may be added now: passkeys are on, and the account has fewer than 20.
+    can_add: bool,
+    /// Whether the account has to keep a second factor, so its last one can't go.
+    required: bool,
+    /// Whether the authenticator app is on too, so a passkey isn't the account's last second factor.
+    app: bool,
+    /// How many recovery codes the account has left, where the section on the app doesn't show them.
+    recovery_codes_left: Option<u64>,
+    /// Where `POST` replaces the recovery codes.
+    recovery_codes: String,
+    /// The recovery codes the last change handed out, where the section on the app doesn't show them.
+    new_recovery_codes: Option<Vec<String>>,
+    /// What the browser's password manager learns: which passkeys still count, and the account's name (WebAuthn Level 3
+    /// §5.1.10–5.1.12).
+    signal: Option<PasskeySignal>,
+}
+
+/// The account as the browser's password manager knows it.
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "AuthenticationPasskeySignal")]
+struct PasskeySignal {
+    rp_id: String,
+    /// The account's user handle in base64url.
+    user_id: String,
+    name: String,
+    display_name: String,
+}
+
 /// The account's security page.
 #[derive(Page)]
 #[page("vendor/authentication/Security")]
@@ -61,6 +126,8 @@ struct SecurityPage {
     confirmation: Confirmation,
     /// While the installation offers it, or the account has it.
     two_factor: Option<TwoFactorSection>,
+    /// While the installation offers them, or the account has any.
+    passkeys: Option<PasskeySection>,
     /// The recovery code that replaced the one used to confirm, shown this once.
     new_recovery_code: Option<String>,
     devices: Devices,
@@ -95,10 +162,12 @@ pub async fn show<U: AuthenticationUser>(
         None
     };
 
+    let passkeys = passkey_section(&*user, two_factor.is_none(), &session).await?;
     let page = SecurityPage {
         password: laravel::url::route(passwords::change::<U>, ())?,
         confirmation: Confirmation::of(&*user, &session).await?,
         two_factor,
+        passkeys,
         new_recovery_code: challenge::new_recovery_code(&session),
         devices: devices::of(&*user, &session, &request).await?,
         end_other_devices: laravel::url::route(devices::destroy_others::<U>, ())?,
@@ -106,4 +175,46 @@ pub async fn show<U: AuthenticationUser>(
     };
 
     Ok(crate::ui::of_the_account(page.render()))
+}
+
+/// The section on passkeys of `user`, while the installation offers them or the account has any; it shows the
+/// recovery codes when `without_app_section`, as the section on the app is missing then.
+async fn passkey_section<U: AuthenticationUser>(
+    user: &U,
+    without_app_section: bool,
+    session: &Session,
+) -> laravel::Result<Option<PasskeySection>> {
+    let user_id = user.auth_id();
+    let list = passkeys::of(user).await?;
+    let offered = passkeys::offered().await?;
+    if !offered && list.is_empty() {
+        return Ok(None);
+    }
+    let signal = match (passkeys::rp_id(), passkeys::handle_of(user_id).await?) {
+        (Some(rp_id), Some(handle)) => Some(PasskeySignal {
+            rp_id,
+            user_id: passkeys::encoded(handle),
+            name: user.email().to_owned(),
+            display_name: user.name().to_owned(),
+        }),
+        _ => None,
+    };
+    let status = two_factor::status_of(user).await?;
+
+    Ok(Some(PasskeySection {
+        can_add: offered && u64::try_from(list.len()).unwrap_or(u64::MAX) < passkeys::MOST,
+        required: two_factor::required_for(user).await?,
+        app: status.state() == two_factor::State::On,
+        recovery_codes_left: without_app_section.then(|| status.recovery_codes_left()),
+        recovery_codes: laravel::url::route(two_factor::regenerate::<U>, ())?,
+        new_recovery_codes: if without_app_section {
+            two_factor::new_recovery_codes(session)
+        } else {
+            None
+        },
+        options: laravel::url::route(passkeys::create::<U>, ())?,
+        action: laravel::url::route(passkeys::store::<U>, ())?,
+        passkeys: list,
+        signal,
+    }))
 }

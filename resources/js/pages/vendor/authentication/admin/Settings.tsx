@@ -24,7 +24,8 @@ type Switched =
     | 'email_verification'
     | 'password_reset'
     | 'managers_need_second_factor'
-    | 'new_device_mail';
+    | 'new_device_mail'
+    | 'passkeys';
 
 // The installation's sign-in settings. Settings the package doesn't offer pages for yet keep their values.
 export default function Settings({
@@ -32,6 +33,7 @@ export default function Settings({
     action,
     confirmation,
     mail_works,
+    passkeys_available,
 }: PageProps<'vendor/authentication/admin/Settings'>) {
     const { t } = useTranslation();
     // Opening something without the confirmation comes back with a message on the password, a field this form lacks.
@@ -49,10 +51,15 @@ export default function Settings({
         form.put(action, { preserveScroll: true });
     }
 
-    function toggle(name: Switched, label: MessageKey) {
+    function toggle(name: Switched, label: MessageKey, disabled = false) {
         return (
-            <Field orientation="horizontal">
-                <Switch id={name} checked={form.data[name]} onCheckedChange={(on) => form.setData(name, on)} />
+            <Field orientation="horizontal" data-disabled={disabled || undefined}>
+                <Switch
+                    id={name}
+                    checked={form.data[name]}
+                    disabled={disabled}
+                    onCheckedChange={(on) => form.setData(name, on)}
+                />
                 <FieldLabel htmlFor={name} className="font-normal">
                     {t(label)}
                 </FieldLabel>
@@ -101,6 +108,21 @@ export default function Settings({
                     <FieldError>{props.errors.two_factor}</FieldError>
                     <FieldDescription>{t('authentication.settings.opens')}</FieldDescription>
                     <FieldError>{props.errors.password}</FieldError>
+                </FormSection>
+
+                <FormSection
+                    title={t('authentication.settings.passkeys')}
+                    description={t('authentication.settings.passkeys_hint')}
+                >
+                    {toggle(
+                        'passkeys',
+                        'authentication.settings.passkeys_on',
+                        !passkeys_available && !form.data.passkeys,
+                    )}
+                    {!passkeys_available && (
+                        <FieldDescription>{t('authentication.settings.passkeys_unavailable')}</FieldDescription>
+                    )}
+                    <FieldError>{props.errors.passkeys}</FieldError>
                 </FormSection>
 
                 <FormSection

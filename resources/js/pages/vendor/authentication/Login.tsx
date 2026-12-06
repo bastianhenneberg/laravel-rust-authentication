@@ -1,5 +1,5 @@
-import { Link, useForm } from '@inertiajs/react';
-import { type FormEvent } from 'react';
+import { Link, router, useForm } from '@inertiajs/react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { type PageProps } from '@/wayfinder/pages';
 
 import { GuestFrame } from '../../../vendor/authentication/frame';
 import { useTranslation } from '../../../vendor/authentication/i18n';
+import { autofillWorks, PasskeyError, passkeysWork, whyNot, withPasskey } from '../../../vendor/authentication/passkey';
 
 export default function Login({
     deactivated,
@@ -18,9 +19,68 @@ export default function Login({
     forgot_password,
     register,
     magic_link,
+    passkey,
 }: PageProps<'vendor/authentication/Login'>) {
     const { t } = useTranslation();
     const form = useForm({ email: '', password: '', remember: false });
+    const remember = useRef(form.data.remember);
+    remember.current = form.data.remember;
+    const [passkeyError, setPasskeyError] = useState<string | null>(null);
+    const [asking, setAsking] = useState(false);
+    const [round, setRound] = useState(0);
+    const autofill = useRef<AbortController | null>(null);
+
+    // The address field offers the passkeys of this site among its suggestions, until the button asks for one itself.
+    useEffect(() => {
+        if (!passkey) {
+            return;
+        }
+        const controller = new AbortController();
+        autofill.current = controller;
+        void autofillWorks().then((works) => {
+            if (works && !controller.signal.aborted) {
+                withPasskey<{ redirect: string }>(
+                    passkey.options,
+                    passkey.verify,
+                    () => ({ remember: remember.current }),
+                    {
+                        conditional: true,
+                        signal: controller.signal,
+                    },
+                )
+                    .then((answer) => answer && router.visit(answer.redirect))
+                    .catch((error: unknown) => {
+                        if (!controller.signal.aborted && error instanceof PasskeyError && error.reason !== null) {
+                            setPasskeyError(error.reason || t('authentication.passkeys.failed'));
+                        }
+                    });
+            }
+        });
+
+        return () => controller.abort();
+    }, [passkey, round, t]);
+
+    async function signInWithPasskey() {
+        if (!passkey) {
+            return;
+        }
+        autofill.current?.abort();
+        setAsking(true);
+        setPasskeyError(null);
+        try {
+            const answer = await withPasskey<{ redirect: string }>(passkey.options, passkey.verify, () => ({
+                remember: remember.current,
+            }));
+            if (answer) {
+                router.visit(answer.redirect);
+                return;
+            }
+        } catch (error) {
+            setPasskeyError(whyNot(error, t));
+        }
+        setAsking(false);
+        setRound((round) => round + 1);
+    }
 
     function submit(event: FormEvent) {
         event.preventDefault();
@@ -47,7 +107,7 @@ export default function Login({
                         type="email"
                         required
                         autoFocus
-                        autoComplete="username"
+                        autoComplete={passkey ? 'username webauthn' : 'username'}
                         value={form.data.email}
                         onChange={(event) => form.setData('email', event.target.value)}
                         aria-invalid={form.errors.email ? true : undefined}
@@ -91,6 +151,26 @@ export default function Login({
                     {t('authentication.login.submit')}
                 </Button>
             </form>
+
+            {passkey && passkeysWork() && (
+                <div className="grid gap-3">
+                    <p className="text-center text-sm text-muted-foreground">{t('authentication.login.or')}</p>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full"
+                        disabled={asking}
+                        onClick={() => void signInWithPasskey()}
+                    >
+                        {t('authentication.login.passkey')}
+                    </Button>
+                    {passkeyError && (
+                        <p role="alert" className="text-center text-sm text-destructive">
+                            {passkeyError}
+                        </p>
+                    )}
+                </div>
+            )}
 
             {magic_link && (
                 <p className="text-center text-sm">

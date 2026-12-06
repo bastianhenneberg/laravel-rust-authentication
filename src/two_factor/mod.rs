@@ -34,7 +34,7 @@ use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
 use crate::throttle::{self, Attempt, Throttled};
 use crate::{AuthenticationUser, Methods, TwoFactor};
-use crate::{device, remember, revoke, toast};
+use crate::{device, passkeys, remember, revoke, toast};
 
 /// The message for a code that doesn't work.
 pub const WRONG_CODE: &str = "The code is invalid.";
@@ -124,9 +124,60 @@ async fn record(user_id: i64) -> laravel::Result<Record> {
     )
 }
 
-/// Whether signing in to the account asks for a second factor.
+/// Whether the account's authenticator app is set up and confirmed.
 pub(crate) async fn is_on(user_id: i64) -> laravel::Result<bool> {
     Ok(record(user_id).await?.on)
+}
+
+/// Whether the account has a second factor: its authenticator app, or a passkey. Signing in asks for one, and an
+/// account that has to have one has it.
+///
+/// # Errors
+///
+/// Fails when the account's second factor can't be read.
+pub async fn has_second_factor(user_id: i64) -> laravel::Result<bool> {
+    Ok(is_on(user_id).await? || passkeys::count(user_id).await? > 0)
+}
+
+/// When each of the accounts `user_ids` got its first second factor, the authenticator app or a passkey, for those
+/// that have one.
+///
+/// For a list of accounts: two queries for all of them.
+///
+/// # Errors
+///
+/// Fails when the tables can't be read.
+pub async fn second_factor_since(user_ids: &[i64]) -> laravel::Result<HashMap<i64, Timestamp>> {
+    let mut since = enabled_since(user_ids).await?;
+    if user_ids.is_empty() {
+        return Ok(since);
+    }
+    for (user_id, added) in passkeys::first_added(user_ids).await? {
+        since
+            .entry(user_id)
+            .and_modify(|earliest| *earliest = (*earliest).min(added))
+            .or_insert(added);
+    }
+
+    Ok(since)
+}
+
+/// What the account's first passkey brings, as the app does when it is set up: eight recovery codes if it has none,
+/// and the count of wrong ones, which spends them for new devices at 100. `None` when it had codes already.
+pub(crate) async fn codes_for_passkeys(user_id: i64) -> laravel::Result<Option<RecoveryCodes>> {
+    let now = Timestamp::from(laravel::now());
+    db::table(TABLE)
+        .upsert(
+            values! { user_id: user_id, created_at: now, updated_at: now },
+            ["user_id"],
+            values! { user_id: user_id },
+        )
+        .await?;
+    if codes::left(user_id).await? > 0 {
+        return Ok(None);
+    }
+
+    Ok(Some(codes::replace(user_id).await?))
 }
 
 /// When each of the accounts `user_ids` switched its second factor on, for those that did.
@@ -342,6 +393,10 @@ impl Status {
     pub(crate) const fn state(&self) -> State {
         self.state
     }
+
+    pub(crate) const fn recovery_codes_left(&self) -> u64 {
+        self.recovery_codes_left
+    }
 }
 
 fn setup<U: AuthenticationUser>(user: &U, secret: &str) -> laravel::Result<Setup> {
@@ -485,10 +540,12 @@ pub async fn update<U: AuthenticationUser>(
 /// `DELETE /two-factor`: switches two-factor sign-in off.
 ///
 /// It asks for sudo, which for this account held a code. The secret, a waiting one and every recovery code go, every other session ends, and the owner gets a mail.
+/// An account with a passkey keeps it as its second factor, and its recovery codes with it.
 ///
 /// # Errors
 ///
-/// [`NOT_ON`] while it is off; [`REQUIRED_HERE`] for an account that has to have a second factor; `423` without sudo.
+/// [`NOT_ON`] while it is off; [`REQUIRED_HERE`] for an account that has to have a second factor and has no passkey;
+/// `423` without sudo.
 pub async fn destroy<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
@@ -501,11 +558,16 @@ pub async fn destroy<U: AuthenticationUser>(
     if !is_on(user_id).await? {
         invalid!(code => NOT_ON);
     }
-    if required_for(&*user).await? {
+    let passkeys = passkeys::count(user_id).await? > 0;
+    if !passkeys && required_for(&*user).await? {
         invalid!(code => REQUIRED_HERE);
     }
 
-    forget(user_id).await?;
+    if passkeys {
+        forget_app(user_id).await?;
+    } else {
+        forget(user_id).await?;
+    }
     revoke::end_other_sessions(user_id, &session).await?;
     changed(
         &*user,
@@ -524,12 +586,13 @@ pub async fn destroy<U: AuthenticationUser>(
     Ok(Redirect::back().into_response())
 }
 
-/// `POST /two-factor/recovery-codes`: eight new recovery codes in place of the old ones, after sudo, which for this
-/// account held a code. In plain text only in this answer; the owner gets a mail.
+/// `POST /two-factor/recovery-codes`: eight new recovery codes in place of the old ones, after sudo.
+///
+/// The sudo held a code or a passkey for this account. In plain text only in this answer; the owner gets a mail.
 ///
 /// # Errors
 ///
-/// [`NOT_ON`] while two-factor sign-in is off; `423` without sudo.
+/// [`NOT_ON`] for an account without a second factor; `423` without sudo.
 pub async fn regenerate<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
@@ -538,7 +601,7 @@ pub async fn regenerate<U: AuthenticationUser>(
     let Some(_sudo) = Sudo::current(&session, &*user) else {
         return sudo::required(&request);
     };
-    if !is_on(user.auth_id()).await? {
+    if !has_second_factor(user.auth_id()).await? {
         invalid!(code => NOT_ON);
     }
     let recovery_codes = new_set(&*user, &Origin::of(&request)).await?;
@@ -626,6 +689,25 @@ pub fn new_recovery_codes(session: &Session) -> Option<Vec<String>> {
         .get::<String>(NEW_RECOVERY_CODES)
         .and_then(|sealed| crypt::decrypt_string(&sealed).ok())
         .and_then(|codes| serde_json::from_str(&codes).ok())
+}
+
+/// Takes the app's secret and a waiting one away, and its count of wrong codes; the recovery codes stay, for the
+/// account's passkeys.
+async fn forget_app(user_id: i64) -> laravel::Result<()> {
+    db::table(TABLE)
+        .filter(col("user_id").eq(user_id))
+        .update(values! {
+            secret: None::<String>,
+            pending_secret: None::<String>,
+            confirmed_at: None::<Timestamp>,
+            last_step: None::<i64>,
+            totp_failures: 0,
+            totp_spent_at: None::<Timestamp>,
+            updated_at: Timestamp::from(laravel::now()),
+        })
+        .await?;
+
+    Ok(())
 }
 
 /// Takes the secret, a waiting one and every recovery code away.

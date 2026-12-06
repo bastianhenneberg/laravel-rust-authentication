@@ -1,0 +1,456 @@
+//! Passkeys (WebAuthn Level 3): signing in without a password, with a key the device keeps and unlocks by
+//! fingerprint, face or PIN.
+//!
+//! A passkey proves the device and the person at it, so it counts as both factors at once (NIST SP 800-63B-4
+//! §3.1.7): it signs in alone, takes the place of the code after a password or a link, and confirms who one is for
+//! sudo. It answers only to the application's own address, so a page that imitates it gets nothing it could use
+//! (phishing resistance, NIST SP 800-63B-4 §3.2.5). User verification is required on every use; synced passkeys
+//! are welcome, without a check of the vendor (attestation `none`).
+//!
+//! Adding and removing one asks for sudo, goes into the security log and mails the owner (NIST SP 800-63B-4 §4.1,
+//! §4.6); renaming one changes nothing about security and asks for nothing. The first passkey of an account without a
+//! second factor brings recovery codes, as the app does, and ends its other sessions. A passkey whose counter goes
+//! back may have been copied: it is refused and the owner mailed (WebAuthn Level 3 §6.1.1).
+
+mod ceremony;
+mod confirm;
+mod records;
+mod relying;
+pub mod sign_in;
+
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use laravel::validation::{ValidRequest, invalid};
+use serde::Serialize;
+use webauthn_rs::prelude::{CreationChallengeResponse, Passkey, RegisterPublicKeyCredential};
+
+pub use confirm::{confirm, confirm_options};
+
+use crate::events::{PasskeyAdded, PasskeyRemoved, PasskeyRenamed};
+use crate::mail::TwoFactorNews;
+use crate::security_log::{self, Kind, Origin};
+use crate::sudo::{self, Sudo};
+use crate::two_factor::{self, RecoveryCodes};
+use crate::{AuthenticationUser, Methods, remember, revoke, toast};
+use ceremony::Ceremony;
+pub(crate) use records::{count, first_added};
+#[cfg(feature = "ui")]
+pub(crate) use records::{encoded, handle_of};
+pub(crate) use relying::party;
+#[cfg(feature = "ui")]
+pub(crate) use relying::rp_id;
+
+/// The message for a passkey that didn't sign in or confirm, whatever the reason, so a stranger learns nothing about
+/// the account.
+pub const FAILED: &str = "The passkey didn't work. Try again, or sign in another way.";
+
+/// The message for an answer that came too late, or without its request.
+pub const EXPIRED: &str = "That took too long. Try again.";
+
+/// The message for adding a passkey to an account that has as many as it may.
+pub const TOO_MANY: &str = "An account has at most 20 passkeys. Remove one first.";
+
+/// The message for a name that isn't one.
+pub const INVALID_NAME: &str = "Give the passkey a name of at most 100 characters.";
+
+/// The message for removing the last second factor of an account that has to have one.
+pub const LAST_ONE: &str = "This account has to sign in with a second factor, and this passkey is its last one.";
+
+/// The message for switching passkeys on where `APP_URL` can't have any.
+pub const UNAVAILABLE: &str = "Passkeys need APP_URL on HTTPS with a domain name, or on localhost while developing.";
+
+/// How many passkeys an account may have: enough for every device of a person, too few to hide a stranger's among them.
+pub(crate) const MOST: u64 = 20;
+
+/// The name of a passkey, such as "MacBook": trimmed, 1 to 100 characters, no control characters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasskeyName(String);
+
+impl PasskeyName {
+    /// The longest name, in characters.
+    pub const MAX: usize = 100;
+
+    /// `name` trimmed, if it is one.
+    #[must_use]
+    pub fn new(name: &str) -> Option<Self> {
+        let name = name.trim();
+        let fits = !name.is_empty() && name.chars().count() <= Self::MAX && !name.chars().any(char::is_control);
+
+        fits.then(|| Self(name.to_owned()))
+    }
+
+    /// The name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A passkey of an account, as a list shows it; never its key.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationPasskey"))]
+pub struct PasskeyEntry {
+    id: i64,
+    name: String,
+    #[cfg_attr(feature = "ui", ts(as = "String"))]
+    created_at: Timestamp,
+    #[cfg_attr(feature = "ui", ts(as = "Option<String>"))]
+    last_used_at: Option<Timestamp>,
+    /// Whether the passkey is synced to the owner's other devices, as it said the last time.
+    synced: bool,
+    /// Its credential ID in base64url, which the browser's password manager knows it by.
+    credential_id: String,
+}
+
+impl PasskeyEntry {
+    /// Its key.
+    #[must_use]
+    pub const fn id(&self) -> i64 {
+        self.id
+    }
+
+    /// Its name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// When it was added.
+    #[must_use]
+    pub const fn created_at(&self) -> Timestamp {
+        self.created_at
+    }
+
+    /// When it last signed in or confirmed, if ever.
+    #[must_use]
+    pub const fn last_used_at(&self) -> Option<Timestamp> {
+        self.last_used_at
+    }
+
+    /// Whether it is synced to the owner's other devices, as it said the last time.
+    #[must_use]
+    pub const fn synced(&self) -> bool {
+        self.synced
+    }
+}
+
+/// The passkeys of `user`, oldest first: for a tool of the application that no browser uses, such as one for MCP.
+///
+/// # Errors
+///
+/// Fails when they can't be read.
+pub async fn of<U: AuthenticationUser>(user: &U) -> laravel::Result<Vec<PasskeyEntry>> {
+    records::entries(user.auth_id()).await
+}
+
+/// Gives the passkey `id` of `user` the name `name`, for a tool of the application that no browser uses, such as one
+/// for MCP; logged without a browser.
+///
+/// # Errors
+///
+/// `404` when `user` has no such passkey; fails when it can't be stored.
+pub async fn rename<U: AuthenticationUser>(user: &U, id: i64, name: &PasskeyName) -> laravel::Result<()> {
+    renamed(user, id, name, &Origin::default()).await
+}
+
+/// Removes the passkey `id` of the account that confirmed with `sudo`: `404` when it has no such passkey, [`LAST_ONE`]
+/// for the last second factor of an account that has to have one.
+async fn remove<U: AuthenticationUser>(sudo: &Sudo<'_, U>, id: i64, origin: &Origin) -> laravel::Result<()> {
+    let user = sudo.user();
+    let user_id = user.auth_id();
+    if !records::owns(user_id, id).await? {
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
+    }
+    let app = two_factor::is_on(user_id).await?;
+    let last_factor = !app && records::count(user_id).await? <= 1;
+    if last_factor && two_factor::required_for(user).await? {
+        invalid!(passkey => LAST_ONE);
+    }
+    if !records::delete(user_id, id).await? {
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
+    }
+    if last_factor {
+        // Without a second factor its recovery codes stand for nothing...
+        two_factor::forget(user_id).await?;
+    }
+
+    security_log::record(user_id, Kind::PasskeyRemoved, origin).await?;
+    PasskeyRemoved {
+        user_id,
+        passkey_id: id,
+        by: None,
+    }
+    .dispatch()
+    .await?;
+    two_factor::notify(user, TwoFactorNews::PasskeyRemoved).await
+}
+
+/// Removes every passkey of `user` for the manager `by`, or from the console without anyone: what resetting the
+/// second factor does with them.
+pub(crate) async fn reset<U: AuthenticationUser>(user: &U, by: Option<i64>) -> laravel::Result<()> {
+    let user_id = user.auth_id();
+    for passkey_id in records::forget_all(user_id).await? {
+        PasskeyRemoved {
+            user_id,
+            passkey_id,
+            by,
+        }
+        .dispatch()
+        .await?;
+    }
+
+    Ok(())
+}
+
+async fn renamed<U: AuthenticationUser>(user: &U, id: i64, name: &PasskeyName, origin: &Origin) -> laravel::Result<()> {
+    let user_id = user.auth_id();
+    if !records::rename(user_id, id, name.as_str()).await? {
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
+    }
+    security_log::record(user_id, Kind::PasskeyRenamed, origin).await?;
+
+    PasskeyRenamed {
+        user_id,
+        passkey_id: id,
+    }
+    .dispatch()
+    .await
+}
+
+/// Whether passkeys can be added and used to sign in now: switched on, and `APP_URL` can have them.
+#[cfg(feature = "ui")]
+pub(crate) async fn offered() -> laravel::Result<bool> {
+    Ok(Methods::current().await?.passkeys() && party().is_some())
+}
+
+/// `GET /passkeys`, among the account's routes: the account's passkeys, oldest first.
+///
+/// # Errors
+///
+/// Fails when they can't be read.
+pub async fn index<U: AuthenticationUser>(user: Authenticated<U>) -> laravel::Result<Json<Vec<PasskeyEntry>>> {
+    Ok(Json(of(&*user).await?))
+}
+
+/// `POST /passkeys/options`: what the browser needs to make a new passkey for the account, after sudo.
+///
+/// The answer is WebAuthn's `PublicKeyCredentialCreationOptions` under `publicKey`, for
+/// `PublicKeyCredential.parseCreationOptionsFromJSON`; the account's passkeys are excluded, so a device holds one per
+/// account. The request waits five minutes for the answer to `POST /passkeys`.
+///
+/// # Errors
+///
+/// `404` while passkeys are off; `423` without sudo; [`TOO_MANY`] on `name` for an account with 20.
+pub async fn create<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    session: Session,
+    request: Request,
+) -> laravel::Result<Response> {
+    let Some(webauthn) = party() else {
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
+    };
+    laravel::abort_if(!Methods::current().await?.passkeys(), 404)?;
+    let Some(_sudo) = Sudo::current(&session, &*user) else {
+        return sudo::required(&request);
+    };
+    let user_id = user.auth_id();
+    if records::count(user_id).await? >= MOST {
+        invalid!(name => TOO_MANY);
+    }
+    let excluded = records::of_account(user_id)
+        .await?
+        .iter()
+        .map(|passkey| passkey.cred_id().clone())
+        .collect();
+    let (options, state): (CreationChallengeResponse, _) = webauthn.start_passkey_registration(
+        records::handle_for(user_id).await?,
+        user.email(),
+        user.name(),
+        Some(excluded),
+    )?;
+    Ceremony::Register { user: user_id, state }.begin(&session);
+
+    Ok(Json(options).into_response())
+}
+
+/// A new passkey: the browser's answer to the options of `POST /passkeys/options`, and the name it is to have.
+#[derive(Debug)]
+#[laravel::input]
+#[validate(anyone)]
+pub struct NewPasskey {
+    name: String,
+    /// `PublicKeyCredential.toJSON()` of the new passkey.
+    #[validate(required)]
+    credential: serde_json::Value,
+}
+
+/// The answer to adding a passkey.
+#[derive(Debug, Serialize)]
+struct Added {
+    id: i64,
+    /// The account's first recovery codes, if this passkey is its first second factor: in plain text only here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_codes: Option<RecoveryCodes>,
+}
+
+/// `POST /passkeys`: adds the passkey the browser made with the options of `POST /passkeys/options`, after sudo.
+///
+/// The owner gets a mail, and the security log an entry. A first second factor ends every other session of the
+/// account and brings eight recovery codes, as the authenticator app does; they are in the answer, and a browser's next
+/// page finds them with [`new_recovery_codes`](crate::two_factor::new_recovery_codes). The answer is `201` with the new
+/// passkey's `id`.
+///
+/// # Errors
+///
+/// `404` while passkeys are off; `423` without sudo; [`INVALID_NAME`] on `name`; [`EXPIRED`] on `passkey` when no
+/// request waits, [`FAILED`] for an answer that doesn't fit it; [`TOO_MANY`] on `name`.
+pub async fn store<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    session: Session,
+    input: ValidRequest<NewPasskey>,
+) -> laravel::Result<Response> {
+    let request = input.request();
+    let Some(webauthn) = party() else {
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
+    };
+    laravel::abort_if(!Methods::current().await?.passkeys(), 404)?;
+    let Some(_sudo) = Sudo::current(&session, &*user) else {
+        return sudo::required(request);
+    };
+    // Checked before the request is taken, so a name to correct doesn't spend the passkey the device just made...
+    let Some(name) = PasskeyName::new(&input.name) else {
+        invalid!(name => INVALID_NAME);
+    };
+    let user_id = user.auth_id();
+    let state = match Ceremony::take(&session) {
+        Some(Ceremony::Register { user, state }) if user == user_id => state,
+        _ => invalid!(passkey => EXPIRED),
+    };
+    let Ok(credential) = serde_json::from_value::<RegisterPublicKeyCredential>(input.credential.clone()) else {
+        invalid!(passkey => FAILED);
+    };
+    let passkey = match webauthn.finish_passkey_registration(&credential, &state) {
+        Ok(passkey) => passkey,
+        Err(error) => {
+            tracing::info!(user = user_id, %error, "A new passkey was refused.");
+            invalid!(passkey => FAILED);
+        }
+    };
+    if records::find(passkey.cred_id()).await?.is_some() {
+        invalid!(passkey => FAILED);
+    }
+    if records::count(user_id).await? >= MOST {
+        invalid!(name => TOO_MANY);
+    }
+
+    let first_factor = !two_factor::has_second_factor(user_id).await?;
+    let id = records::insert(user_id, &passkey, &described(&name, &credential, &passkey)).await?;
+    let recovery_codes = two_factor::codes_for_passkeys(user_id).await?;
+    if first_factor {
+        revoke::end_other_sessions(user_id, &session).await?;
+        // A browser that stays signed in signed in without the new factor...
+        remember::forget_all(user_id).await?;
+    }
+    security_log::record(user_id, Kind::PasskeyAdded, &Origin::of(request)).await?;
+    PasskeyAdded {
+        user_id,
+        passkey_id: id,
+    }
+    .dispatch()
+    .await?;
+    two_factor::notify(&*user, TwoFactorNews::PasskeyAdded).await?;
+
+    if let Some(codes) = &recovery_codes {
+        two_factor::flash_recovery_codes(&session, codes)?;
+    }
+    toast::success("authentication.toasts.passkey_added")?;
+    Ok((StatusCode::CREATED, Json(Added { id, recovery_codes })).into_response())
+}
+
+/// What the browser said about a new passkey: whether it stays on the device, from the `credProps` extension, and
+/// whether it is synced, from the backup flags of the authenticator data the crate checked. Both are only shown.
+fn described<'a>(
+    name: &'a PasskeyName,
+    credential: &RegisterPublicKeyCredential,
+    passkey: &Passkey,
+) -> records::Described<'a> {
+    // The crate keeps the flags of the passkey it checked to itself; its stored form, which it keeps stable for every
+    // database, has them...
+    let stored = serde_json::to_value(passkey).unwrap_or_default();
+    let flag = |name: &str| stored["cred"][name].as_bool().unwrap_or_default();
+
+    records::Described {
+        name: name.as_str(),
+        discoverable: credential.extensions.cred_props.as_ref().and_then(|props| props.rk),
+        backup_eligible: flag("backup_eligible"),
+        backup_state: flag("backup_state"),
+    }
+}
+
+/// The new name of a passkey.
+#[derive(Debug)]
+#[laravel::input]
+#[validate(anyone)]
+pub struct Rename {
+    name: String,
+}
+
+/// `PATCH /passkeys/{passkey}`: gives one of the account's passkeys a new name; asks for no sudo, as a name changes
+/// nothing about who signs in. A JSON client gets `204`, a browser goes back.
+///
+/// # Errors
+///
+/// `404` for a passkey of another account, as for one that doesn't exist; [`INVALID_NAME`] on `name`.
+pub async fn update<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    Params(id): Params<i64>,
+    input: ValidRequest<Rename>,
+) -> laravel::Result<Response> {
+    let request = input.request();
+    if !records::owns(user.auth_id(), id).await? {
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
+    }
+    let Some(name) = PasskeyName::new(&input.name) else {
+        invalid!(name => INVALID_NAME);
+    };
+    renamed(&*user, id, &name, &Origin::of(request)).await?;
+
+    if request.wants_json() {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+
+    toast::success("authentication.toasts.passkey_renamed")?;
+    Ok(Redirect::back().into_response())
+}
+
+/// `DELETE /passkeys/{passkey}`: removes one of the account's passkeys, after sudo.
+///
+/// Every other session of the account ends, so none that signed in with it outlasts it; the owner gets a mail. The
+/// last second factor of an account takes its recovery codes with it. A JSON client gets `204`, a browser goes back.
+///
+/// # Errors
+///
+/// `404` for a passkey of another account, as for one that doesn't exist; `423` without sudo; [`LAST_ONE`] on
+/// `passkey` for the last second factor of an account that has to have one.
+pub async fn destroy<U: AuthenticationUser>(
+    user: Authenticated<U>,
+    session: Session,
+    Params(id): Params<i64>,
+    request: Request,
+) -> laravel::Result<Response> {
+    if !records::owns(user.auth_id(), id).await? {
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
+    }
+    let Some(sudo) = Sudo::current(&session, &*user) else {
+        return sudo::required(&request);
+    };
+    remove(&sudo, id, &Origin::of(&request)).await?;
+    revoke::end_other_sessions(user.auth_id(), &session).await?;
+
+    if request.wants_json() {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+
+    toast::success("authentication.toasts.passkey_removed")?;
+    Ok(Redirect::back().into_response())
+}

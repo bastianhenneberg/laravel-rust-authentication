@@ -39,6 +39,9 @@ pub enum Factor {
     RememberedDevice,
     /// A link sent to its address, in place of its password.
     MagicLink,
+    /// One of its passkeys, which proves the device and the person at it, by fingerprint, face or PIN: both factors
+    /// at once (NIST SP 800-63B-4 §3.1.7).
+    Passkey,
 }
 
 /// How a try at signing in with a password ended.
@@ -178,7 +181,7 @@ pub async fn attempt<U: AuthenticationUser>(
     }
     // The device's wrong tries in a row end only with every factor: the right password alone would start them anew
     // before each wrong code...
-    if two_factor::is_on(user.auth_id()).await? {
+    if two_factor::has_second_factor(user.auth_id()).await? {
         return Ok(Attempted::SecondFactor(SecondFactor::new(user)));
     }
     if let Some(device) = &device {

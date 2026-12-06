@@ -17,7 +17,11 @@ confirmed: boolean,
 /**
  * Whether a code is asked for besides the password.
  */
-needs_code: boolean, };
+needs_code: boolean, 
+/**
+ * Where one of the account's passkeys confirms it instead, if it has any.
+ */
+passkey: AuthenticationPasskeyLinks | null, };
 
 /**
  * The account's devices: `GET /devices`.
@@ -27,7 +31,7 @@ export type AuthenticationDevices = { sessions: Array<AuthenticationSignedInDevi
 /**
  * What happened.
  */
-export type AuthenticationEventKind = "signed_in" | "sign_in_failed" | "locked_out" | "signed_out" | "sessions_ended" | "revoked" | "breach_check_failed" | "known_password" | "sign_in_refused" | "device_forgotten" | "password_reset" | "password_changed" | "registered" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "second_factor_failed" | "second_factor_spent" | "remembered" | "remember_cookie_stolen" | "devices_ended" | "setting_loosened" | "first_password_link_sent" | "address_changed" | "magic_link_sent" | "magic_link_used" | "first_password_link_made";
+export type AuthenticationEventKind = "signed_in" | "sign_in_failed" | "locked_out" | "signed_out" | "sessions_ended" | "revoked" | "breach_check_failed" | "known_password" | "sign_in_refused" | "device_forgotten" | "password_reset" | "password_changed" | "registered" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "second_factor_failed" | "second_factor_spent" | "remembered" | "remember_cookie_stolen" | "devices_ended" | "setting_loosened" | "first_password_link_sent" | "address_changed" | "magic_link_sent" | "magic_link_used" | "first_password_link_made" | "passkey_added" | "passkey_renamed" | "passkey_removed" | "passkey_clone_suspected";
 
 /**
  * Where the list stands among its pages, with the links to the one before and after.
@@ -97,7 +101,80 @@ magic_link_minutes: number,
 /**
  * Whether an account's owner gets a mail when it signs in on a device it wasn't signed in on before.
  */
-new_device_mail: boolean, };
+new_device_mail: boolean, 
+/**
+ * Whether people may add passkeys and sign in with them without a password.
+ */
+passkeys: boolean, };
+
+/**
+ * A passkey of an account, as a list shows it; never its key.
+ */
+export type AuthenticationPasskey = { id: number, name: string, created_at: string, last_used_at: string | null, 
+/**
+ * Whether the passkey is synced to the owner's other devices, as it said the last time.
+ */
+synced: boolean, 
+/**
+ * Its credential ID in base64url, which the browser's password manager knows it by.
+ */
+credential_id: string, };
+
+/**
+ * Where a page asks the browser for a passkey: `options` gives what the browser needs, `verify` takes its answer.
+ */
+export type AuthenticationPasskeyLinks = { options: string, verify: string, };
+
+/**
+ * The section on passkeys.
+ */
+export type AuthenticationPasskeySection = { passkeys: Array<AuthenticationPasskey>, 
+/**
+ * Where `POST` gives what the browser needs to make a new one.
+ */
+options: string, 
+/**
+ * Where `POST` adds one, and `PATCH` and `DELETE` at `{action}/{id}` rename and remove one.
+ */
+action: string, 
+/**
+ * Whether a new one may be added now: passkeys are on, and the account has fewer than 20.
+ */
+can_add: boolean, 
+/**
+ * Whether the account has to keep a second factor, so its last one can't go.
+ */
+required: boolean, 
+/**
+ * Whether the authenticator app is on too, so a passkey isn't the account's last second factor.
+ */
+app: boolean, 
+/**
+ * How many recovery codes the account has left, where the section on the app doesn't show them.
+ */
+recovery_codes_left: number | null, 
+/**
+ * Where `POST` replaces the recovery codes.
+ */
+recovery_codes: string, 
+/**
+ * The recovery codes the last change handed out, where the section on the app doesn't show them.
+ */
+new_recovery_codes: Array<string> | null, 
+/**
+ * What the browser's password manager learns: which passkeys still count, and the account's name (WebAuthn Level 3
+ * §5.1.10–5.1.12).
+ */
+signal: AuthenticationPasskeySignal | null, };
+
+/**
+ * The account as the browser's password manager knows it.
+ */
+export type AuthenticationPasskeySignal = { rp_id: string, 
+/**
+ * The account's user handle in base64url.
+ */
+user_id: string, name: string, display_name: string, };
 
 /**
  * A browser that stays signed in.
@@ -203,6 +280,8 @@ export type VendorAuthenticationLogin = {
     register: string | null;
     /** The page that mails a link to sign in with, while the settings allow one. */
     magic_link: string | null;
+    /** Where a passkey signs in without an address, while the settings allow it. */
+    passkey: AuthenticationPasskeyLinks | null;
 };
 
 /** The props of the page `vendor/authentication/MagicLink`. */
@@ -251,6 +330,8 @@ export type VendorAuthenticationSecurity = {
     confirmation: AuthenticationConfirmation;
     /** While the installation offers it, or the account has it. */
     two_factor: AuthenticationTwoFactorSection | null;
+    /** While the installation offers them, or the account has any. */
+    passkeys: AuthenticationPasskeySection | null;
     /** The recovery code that replaced the one used to confirm, shown this once. */
     new_recovery_code: string | null;
     devices: AuthenticationDevices;
@@ -270,6 +351,10 @@ export type VendorAuthenticationSecurityLog = {
 export type VendorAuthenticationTwoFactorChallenge = {
     /** Where the form sends the code, and where `DELETE` gives up. */
     action: string;
+    /** Whether the account's authenticator app gives codes; without it, only a recovery code fits. */
+    app: boolean;
+    /** Where one of the account's passkeys takes the code's place, if it has any. */
+    passkey: AuthenticationPasskeyLinks | null;
 };
 
 /** Everyone's log, or one account's. */
@@ -289,6 +374,8 @@ export type VendorAuthenticationAdminSettings = {
     confirmation: AuthenticationConfirmation;
     /** Whether mail goes out now; while it doesn't, resetting and registering are off whatever they say. */
     mail_works: boolean;
+    /** Whether `APP_URL` can have passkeys: on HTTPS with a domain name, or on localhost. */
+    passkeys_available: boolean;
 };
 
 /** Each page's props, by the page's component. */

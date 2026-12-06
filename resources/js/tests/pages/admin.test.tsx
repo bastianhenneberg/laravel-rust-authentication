@@ -20,6 +20,7 @@ const methods: PageProps<'vendor/authentication/admin/Settings'>['methods'] = {
     magic_link: 'off',
     magic_link_minutes: 10,
     new_device_mail: true,
+    passkeys: false,
 };
 
 describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
@@ -33,8 +34,9 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
             <Settings
                 methods={methods}
                 action="/super-admin/authentication"
-                confirmation={{ action: '/profile/confirm-password', confirmed: true, needs_code: true }}
+                confirmation={{ action: '/profile/confirm-password', confirmed: true, needs_code: true, passkey: null }}
                 mail_works
+                passkeys_available
             />,
             { wrapper: Ui },
         );
@@ -56,8 +58,14 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
             <Settings
                 methods={methods}
                 action="/super-admin/authentication"
-                confirmation={{ action: '/profile/confirm-password', confirmed: true, needs_code: false }}
+                confirmation={{
+                    action: '/profile/confirm-password',
+                    confirmed: true,
+                    needs_code: false,
+                    passkey: null,
+                }}
                 mail_works
+                passkeys_available
             />,
             { wrapper: Ui },
         );
@@ -67,8 +75,14 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
             <Settings
                 methods={methods}
                 action="/super-admin/authentication"
-                confirmation={{ action: '/profile/confirm-password', confirmed: true, needs_code: false }}
+                confirmation={{
+                    action: '/profile/confirm-password',
+                    confirmed: true,
+                    needs_code: false,
+                    passkey: null,
+                }}
                 mail_works={false}
+                passkeys_available
             />,
         );
 
@@ -81,8 +95,14 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
             <Settings
                 methods={methods}
                 action="/super-admin/authentication"
-                confirmation={{ action: '/profile/confirm-password', confirmed: false, needs_code: false }}
+                confirmation={{
+                    action: '/profile/confirm-password',
+                    confirmed: false,
+                    needs_code: false,
+                    passkey: null,
+                }}
                 mail_works
+                passkeys_available
             />,
             { wrapper: Ui },
         );

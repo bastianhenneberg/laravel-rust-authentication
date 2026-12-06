@@ -2,3 +2,6 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+
+# The standard's own spelling, as in its title.
+doc-valid-idents = ["WebAuthn", ".."]

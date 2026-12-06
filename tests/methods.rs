@@ -39,6 +39,7 @@ async fn never_stored_they_are_the_defaults(app: Application) -> laravel::Result
     assert_eq!(methods.magic_link(), MagicLink::Off);
     assert_eq!(methods.magic_link_minutes().as_minutes(), 10);
     assert!(methods.new_device_mail());
+    assert!(!methods.passkeys());
 
     Ok(())
 }
@@ -63,6 +64,7 @@ fn every_setting_is_one_the_package_acts_on() {
             "magic_link_minutes",
             "managers_need_second_factor",
             "new_device_mail",
+            "passkeys",
             "password_reset",
             "registration",
             "two_factor",

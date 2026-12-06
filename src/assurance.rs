@@ -12,7 +12,7 @@ use crate::login::Factor;
 use crate::mail::{KnownPasswordLink, SecurityContact};
 use crate::remember::{self, Restored};
 use crate::security_log::{self, Kind, Origin};
-use crate::{AuthenticationUser, Methods, known_password, passwords, sessions, two_factor};
+use crate::{AuthenticationUser, Methods, known_password, passkeys, passwords, sessions, two_factor};
 
 /// Where the framework's session guard keeps the ID of the user it signed in. The framework names it
 /// `laravel::auth::USER_ID_KEY` but doesn't export it in 0.2; a test signs a user in around the package, so a change to
@@ -161,8 +161,10 @@ impl<U: AuthenticationUser> RequireAssurance<U> {
         {
             return Ok(Some("the remembered browser that signed it in was ended"));
         }
-        // Only a session just signed in asks, so the others cost nothing for it...
-        if assurance.signed_in_at >= Timestamp::from(laravel::now() - known_password::fresh())
+        // Only a session just signed in asks, so the others cost nothing for it; one signed in with a passkey alone
+        // never typed the password, which then has to change on its next sign-in that does...
+        if assurance.factors != [Factor::Passkey]
+            && assurance.signed_in_at >= Timestamp::from(laravel::now() - known_password::fresh())
             && known_password::is_marked(user).await?
             && Methods::in_effect().await?.password_reset()
         {
@@ -181,5 +183,8 @@ const KNOWN_PASSWORD: &str = "its password appeared in a data breach";
 
 /// Whether the request goes to one of the package's routes that sign in.
 fn signs_in<U: AuthenticationUser>(request: &Request) -> bool {
-    request.route_is(sessions::store::<U>) || request.route_is(two_factor::challenge::store::<U>)
+    request.route_is(sessions::store::<U>)
+        || request.route_is(two_factor::challenge::store::<U>)
+        || request.route_is(passkeys::sign_in::store::<U>)
+        || request.route_is(passkeys::sign_in::challenge::<U>)
 }

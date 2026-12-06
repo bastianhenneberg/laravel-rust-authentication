@@ -131,6 +131,8 @@ pub struct Methods {
     magic_link_minutes: LinkLifetime,
     /// Whether an account's owner gets a mail when it signs in on a device it wasn't signed in on before.
     new_device_mail: bool,
+    /// Whether people may add passkeys and sign in with them without a password.
+    passkeys: bool,
 }
 
 /// A change to the [`Methods`] that opens something; [`Methods::loosens`] names them. Each one needs the person who
@@ -169,6 +171,7 @@ impl Default for Methods {
             magic_link: MagicLink::Off,
             magic_link_minutes: LinkLifetime::RECOMMENDED,
             new_device_mail: true,
+            passkeys: false,
         }
     }
 }
@@ -184,12 +187,12 @@ pub const OFF_WHILE_MANAGERS_NEED_IT: &str =
 impl Methods {
     /// The settings as stored; read from the store once per request however often asked.
     ///
-    /// Never stored, they are the [defaults](Default): registration and magic links off, a second factor optional for
-    /// everyone and required of those who manage others, a new device mailed about. A setting a later version added
-    /// and this installation never stored is its default, too.
+    /// Never stored, they are the [defaults](Default): registration, magic links and passkeys off, a second factor
+    /// optional for everyone and required of those who manage others, a new device mailed about. A setting a later
+    /// version added and this installation never stored is its default, too.
     ///
     /// A setting that is stored but can't be read, such as one written by hand or by a newer version, is taken in its
-    /// safe direction, with a warning in the log: registration and magic links off, a second factor required
+    /// safe direction, with a warning in the log: registration, magic links and passkeys off, a second factor required
     /// of everyone and of those who manage others, a magic link 10 minutes, verification and the new-device mail on.
     /// Settings that can't be read at all, or that were stored once and are gone, are all taken that way. Registration
     /// without email verification is taken as registration off. Nothing is written back until the settings are saved.
@@ -295,6 +298,19 @@ impl Methods {
             registration: self.registration && on,
             ..self
         }
+    }
+
+    /// Whether people may add passkeys and sign in with them without a password. Passkeys added before keep working
+    /// as a second factor and for confirming who one is while this is off: switching it off never removes a factor.
+    #[must_use]
+    pub const fn passkeys(&self) -> bool {
+        self.passkeys
+    }
+
+    /// These settings with passkeys on or off.
+    #[must_use]
+    pub const fn with_passkeys(self, on: bool) -> Self {
+        Self { passkeys: on, ..self }
     }
 
     /// These settings with resetting a forgotten password by mail on or off.
@@ -409,6 +425,8 @@ impl Methods {
             magic_link,
             magic_link_minutes,
             new_device_mail,
+            // Neither way opens anything: on brings a sign-in with both factors at once, off closes one...
+            passkeys: _,
         } = *self;
 
         let mut opened = Vec::new();
@@ -451,6 +469,7 @@ impl Methods {
             magic_link: MagicLink::Off,
             magic_link_minutes: LinkLifetime::RECOMMENDED,
             new_device_mail: true,
+            passkeys: false,
         }
     }
 
@@ -498,6 +517,7 @@ impl Methods {
                 closed.magic_link_minutes,
             ),
             new_device_mail: entries.get("new_device_mail", defaults.new_device_mail, closed.new_device_mail),
+            passkeys: entries.get("passkeys", defaults.passkeys, closed.passkeys),
         };
 
         let read = if read.holds_back_managers() {

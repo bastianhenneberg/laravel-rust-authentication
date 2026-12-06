@@ -199,6 +199,46 @@ const en = {
     'authentication.settings.opens':
         'Opening a setting asks for your password and goes into your security log: no longer requiring a second factor of everyone or of those who manage accounts, or switching it off.',
     'authentication.settings.save': 'Save',
+    'authentication.login.passkey': 'Sign in with a passkey',
+    'authentication.login.or': 'or',
+    'authentication.challenge.passkey': 'Use a passkey',
+    'authentication.challenge.passkey_description':
+        'Confirm with one of your passkeys, or enter one of your recovery codes.',
+    'authentication.passkeys.title': 'Passkeys',
+    'authentication.passkeys.description':
+        'Sign in with your fingerprint, face or device PIN instead of a password. A passkey works only on this site, so a fake page gets nothing from it.',
+    'authentication.passkeys.none': 'No passkey yet.',
+    'authentication.passkeys.added': 'Added :when',
+    'authentication.passkeys.used': 'Last used :when',
+    'authentication.passkeys.never_used': 'Not used yet',
+    'authentication.passkeys.synced': 'Synced',
+    'authentication.passkeys.name': 'Name',
+    'authentication.passkeys.name_hint': 'So you recognise it later, such as “iPhone” or “Work laptop”.',
+    'authentication.passkeys.add': 'Add a passkey',
+    'authentication.passkeys.rename': 'Rename',
+    'authentication.passkeys.save': 'Save',
+    'authentication.passkeys.cancel': 'Cancel',
+    'authentication.passkeys.remove': 'Remove',
+    'authentication.passkeys.full': 'This account has 20 passkeys, the most it may have. Remove one to add another.',
+    'authentication.passkeys.off': 'Adding passkeys is switched off. Those you have keep working.',
+    'authentication.passkeys.unsupported': 'This browser can’t make passkeys.',
+    'authentication.passkeys.last_one': 'This account has to sign in with a second factor, so its last one stays.',
+    'authentication.passkeys.cancelled': 'Nothing happened: the passkey was cancelled.',
+    'authentication.passkeys.failed': 'The passkey didn’t work. Try again.',
+    'authentication.passkeys.codes_hint': 'Recovery codes sign in when no device with your passkeys is at hand.',
+    'authentication.confirm.passkey': 'Confirm with a passkey',
+    'authentication.confirm.description_with_passkey':
+        'Changes on this page ask you to confirm first: with a passkey, or your password and a code. It counts for 15 minutes.',
+    'authentication.kinds.passkey_added': 'Passkey added',
+    'authentication.kinds.passkey_renamed': 'Passkey renamed',
+    'authentication.kinds.passkey_removed': 'Passkey removed',
+    'authentication.kinds.passkey_clone_suspected': 'Passkey may have been copied',
+    'authentication.settings.passkeys': 'Passkeys',
+    'authentication.settings.passkeys_hint':
+        'Sign-in without a password, with a fingerprint, face or device PIN. A passkey counts as both factors.',
+    'authentication.settings.passkeys_on': 'Everyone may add passkeys and sign in with them',
+    'authentication.settings.passkeys_unavailable':
+        'Passkeys need APP_URL on HTTPS with a domain name, or on localhost while developing.',
 } as const;
 
 /** A text of the package, such as `authentication.login.title`. */
@@ -403,6 +443,49 @@ const de: Record<MessageKey, string> = {
     'authentication.settings.opens':
         'Eine Einstellung zu öffnen fragt nach deinem Passwort und steht danach in deinem Sicherheitsprotokoll: den zweiten Faktor nicht mehr von allen oder nicht mehr von Verwaltern zu verlangen oder ihn abzuschalten.',
     'authentication.settings.save': 'Speichern',
+    'authentication.login.passkey': 'Mit Passkey anmelden',
+    'authentication.login.or': 'oder',
+    'authentication.challenge.passkey': 'Passkey verwenden',
+    'authentication.challenge.passkey_description':
+        'Bestätige mit einem deiner Passkeys oder gib einen deiner Ersatzcodes ein.',
+    'authentication.passkeys.title': 'Passkeys',
+    'authentication.passkeys.description':
+        'Melde dich mit Fingerabdruck, Gesicht oder Geräte-PIN an statt mit einem Passwort. Ein Passkey gilt nur für diese Seite, eine gefälschte bekommt nichts davon.',
+    'authentication.passkeys.none': 'Noch kein Passkey.',
+    'authentication.passkeys.added': 'Hinzugefügt :when',
+    'authentication.passkeys.used': 'Zuletzt verwendet :when',
+    'authentication.passkeys.never_used': 'Noch nicht verwendet',
+    'authentication.passkeys.synced': 'Synchronisiert',
+    'authentication.passkeys.name': 'Name',
+    'authentication.passkeys.name_hint': 'Damit du ihn später wiedererkennst, etwa „iPhone“ oder „Arbeitslaptop“.',
+    'authentication.passkeys.add': 'Passkey hinzufügen',
+    'authentication.passkeys.rename': 'Umbenennen',
+    'authentication.passkeys.save': 'Speichern',
+    'authentication.passkeys.cancel': 'Abbrechen',
+    'authentication.passkeys.remove': 'Entfernen',
+    'authentication.passkeys.full':
+        'Dieses Konto hat 20 Passkeys, mehr gehen nicht. Entferne einen, um einen neuen hinzuzufügen.',
+    'authentication.passkeys.off': 'Passkeys hinzuzufügen ist abgeschaltet. Deine vorhandenen gelten weiter.',
+    'authentication.passkeys.unsupported': 'Dieser Browser kann keine Passkeys anlegen.',
+    'authentication.passkeys.last_one':
+        'Dieses Konto muss sich mit einem zweiten Faktor anmelden, deshalb bleibt sein letzter.',
+    'authentication.passkeys.cancelled': 'Nichts passiert: Der Passkey wurde abgebrochen.',
+    'authentication.passkeys.failed': 'Der Passkey hat nicht funktioniert. Versuch es noch einmal.',
+    'authentication.passkeys.codes_hint':
+        'Ersatzcodes melden dich an, wenn kein Gerät mit deinen Passkeys zur Hand ist.',
+    'authentication.confirm.passkey': 'Mit Passkey bestätigen',
+    'authentication.confirm.description_with_passkey':
+        'Änderungen auf dieser Seite fragen zuerst nach einer Bestätigung: mit einem Passkey oder mit Passwort und Code. Sie gilt 15 Minuten.',
+    'authentication.kinds.passkey_added': 'Passkey hinzugefügt',
+    'authentication.kinds.passkey_renamed': 'Passkey umbenannt',
+    'authentication.kinds.passkey_removed': 'Passkey entfernt',
+    'authentication.kinds.passkey_clone_suspected': 'Passkey womöglich kopiert',
+    'authentication.settings.passkeys': 'Passkeys',
+    'authentication.settings.passkeys_hint':
+        'Anmelden ohne Passwort, mit Fingerabdruck, Gesicht oder Geräte-PIN. Ein Passkey zählt als beide Faktoren.',
+    'authentication.settings.passkeys_on': 'Jeder darf Passkeys hinzufügen und sich damit anmelden',
+    'authentication.settings.passkeys_unavailable':
+        'Passkeys brauchen APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung.',
 };
 
 export const messages: Record<string, Record<MessageKey, string>> = { en, de };

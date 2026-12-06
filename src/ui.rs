@@ -16,7 +16,8 @@ use laravel::config::app::App;
 use laravel::console::{Console, command};
 
 use crate::account::said;
-use crate::{AuthenticationUser, magic_link, passwords, registration, sessions, two_factor};
+use crate::security::PasskeyLinks;
+use crate::{AuthenticationUser, magic_link, passkeys, passwords, registration, sessions, two_factor};
 
 /// A page of the account: kept encrypted in the browser's history, so the back button after signing out shows none of
 /// it, and kept in no cache (OWASP ASVS 14.3.2). Its props can hold a secret, such as recovery codes.
@@ -36,9 +37,13 @@ pub struct Links {
     challenge: Link,
     magic_link: Link,
     redeem_magic_link: Link,
+    login_passkey: Passkey,
+    challenge_passkey: Passkey,
 }
 
 type Link = fn() -> laravel::Result<String>;
+
+type Passkey = fn() -> laravel::Result<PasskeyLinks>;
 
 impl Links {
     pub(crate) fn of<U: AuthenticationUser>() -> Self {
@@ -51,6 +56,18 @@ impl Links {
             challenge: || laravel::url::route(two_factor::challenge::store::<U>, ()),
             magic_link: || laravel::url::route(magic_link::store::<U>, ()),
             redeem_magic_link: || laravel::url::route(magic_link::update::<U>, ()),
+            login_passkey: || {
+                Ok(PasskeyLinks::new(
+                    laravel::url::route(passkeys::sign_in::create, ())?,
+                    laravel::url::route(passkeys::sign_in::store::<U>, ())?,
+                ))
+            },
+            challenge_passkey: || {
+                Ok(PasskeyLinks::new(
+                    laravel::url::route(passkeys::sign_in::challenge_options::<U>, ())?,
+                    laravel::url::route(passkeys::sign_in::challenge::<U>, ())?,
+                ))
+            },
         }
     }
 
@@ -85,6 +102,14 @@ impl Links {
     pub(crate) fn redeem_magic_link(&self) -> laravel::Result<String> {
         (self.redeem_magic_link)()
     }
+
+    pub(crate) fn login_passkey(&self) -> laravel::Result<PasskeyLinks> {
+        (self.login_passkey)()
+    }
+
+    pub(crate) fn challenge_passkey(&self) -> laravel::Result<PasskeyLinks> {
+        (self.challenge_passkey)()
+    }
 }
 
 /// The folders under `resources/js` that belong to the package.
@@ -98,7 +123,7 @@ macro_rules! ui_file {
 
 /// Every file the package writes, by its path under `resources/js`, the same in this repository and in the
 /// application. A test checks the list against the folders.
-const FILES: [(&str, &str); 23] = [
+const FILES: [(&str, &str); 25] = [
     ui_file!("pages/vendor/authentication/ConfirmRegistration.tsx"),
     ui_file!("pages/vendor/authentication/ForgotPassword.tsx"),
     ui_file!("pages/vendor/authentication/Login.tsx"),
@@ -114,12 +139,14 @@ const FILES: [(&str, &str); 23] = [
     ui_file!("vendor/authentication/components/ConfirmAccess.tsx"),
     ui_file!("vendor/authentication/components/Devices.tsx"),
     ui_file!("vendor/authentication/components/EventTable.tsx"),
+    ui_file!("vendor/authentication/components/Passkeys.tsx"),
     ui_file!("vendor/authentication/components/RecoveryCodes.tsx"),
     ui_file!("vendor/authentication/components/SixDigitCode.tsx"),
     ui_file!("vendor/authentication/components/TwoFactor.tsx"),
     ui_file!("vendor/authentication/fragment.ts"),
     ui_file!("vendor/authentication/frame.tsx"),
     ui_file!("vendor/authentication/i18n.ts"),
+    ui_file!("vendor/authentication/passkey.ts"),
     ui_file!("vendor/authentication/toasts.ts"),
     ui_file!("vendor/authentication/ui.tsx"),
 ];

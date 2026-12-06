@@ -12,7 +12,7 @@ use laravel::validation::{ValidRequest, invalid};
 use serde::{Deserialize, Serialize};
 
 use super::codes::RecoveryCodes;
-use super::{Checked, Code, WRONG_CODE, codes, is_on, notify};
+use super::{Checked, Code, WRONG_CODE, codes, has_second_factor, notify};
 use crate::events::RecoveryCodeUsed;
 use crate::login::{Factor, Verified};
 use crate::mail::TwoFactorNews;
@@ -202,6 +202,10 @@ pub(crate) fn page() -> laravel::Result<String> {
 struct ChallengePage {
     /// Where the form sends the code, and where `DELETE` gives up.
     action: String,
+    /// Whether the account's authenticator app gives codes; without it, only a recovery code fits.
+    app: bool,
+    /// Where one of the account's passkeys takes the code's place, if it has any.
+    passkey: Option<crate::security::PasskeyLinks>,
 }
 
 /// `GET /two-factor-challenge`, with the `ui` feature: the page that asks for the code, while a sign-in waits for one;
@@ -212,12 +216,15 @@ struct ChallengePage {
 /// Fails when the routes aren't mounted.
 #[cfg(feature = "ui")]
 pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> laravel::Result<Response> {
-    if session.get::<Waiting>(KEY).is_none() {
+    let Some(waiting) = session.get::<Waiting>(KEY) else {
         return Ok(Redirect::to(links.login()?).into_response());
-    }
+    };
+    let has_passkeys = crate::passkeys::count(waiting.user).await? > 0 && crate::passkeys::party().is_some();
 
     Ok(ChallengePage {
         action: links.challenge()?,
+        app: super::is_on(waiting.user).await?,
+        passkey: has_passkeys.then(|| links.challenge_passkey()).transpose()?,
     }
     .render()
     .into_response())
@@ -256,8 +263,8 @@ pub async fn store<U: AuthenticationUser>(
     input: ValidRequest<Code>,
 ) -> laravel::Result<Response> {
     let request = input.request();
-    let Some((user, stay, first)) = waiting::<U>(&session).await? else {
-        session.forget(KEY);
+    let Some(WaitingFor { user, stay, first }) = waiting::<U>(&session).await? else {
+        give_up(&session);
         invalid!(code => EXPIRED);
     };
     let origin = Origin::of(request);
@@ -268,7 +275,7 @@ pub async fn store<U: AuthenticationUser>(
         Checked::Wrong => invalid!(code => WRONG_CODE),
         Checked::Throttled(throttled) => return throttle::refuse(request, "code", throttled),
     };
-    session.forget(KEY);
+    give_up(&session);
 
     let shown = if factor == Factor::RecoveryCode {
         Some(ShowOnce::Replacement(replace_recovery_code(&user, &origin).await?))
@@ -281,9 +288,22 @@ pub async fn store<U: AuthenticationUser>(
     sessions::signed_in(verified, &auth, &session, &home, request, shown).await
 }
 
-/// The account that waits for its code in `session`, if it still may sign in with one, whether the browser is to stay
-/// signed in, and what came before the code.
-async fn waiting<U: AuthenticationUser>(session: &Session) -> laravel::Result<Option<(U, bool, Factor)>> {
+/// A sign-in that waits for its second factor.
+pub(crate) struct WaitingFor<U> {
+    pub(crate) user: U,
+    /// Whether the browser is to stay signed in.
+    pub(crate) stay: bool,
+    /// What came before: the password, or a link in its place.
+    pub(crate) first: Factor,
+}
+
+/// Forgets the sign-in that waits for its second factor in `session`.
+pub(crate) fn give_up(session: &Session) {
+    session.forget(KEY);
+}
+
+/// The sign-in that waits for its second factor in `session`, if its account still may sign in with one.
+pub(crate) async fn waiting<U: AuthenticationUser>(session: &Session) -> laravel::Result<Option<WaitingFor<U>>> {
     let Some(waiting) = session.get::<Waiting>(KEY) else {
         return Ok(None);
     };
@@ -293,9 +313,13 @@ async fn waiting<U: AuthenticationUser>(session: &Session) -> laravel::Result<Op
     let Some(user) = U::find_by_email(&waiting.email).await? else {
         return Ok(None);
     };
-    let still = user.auth_id() == waiting.user && user.may_sign_in() && is_on(waiting.user).await?;
+    let still = user.auth_id() == waiting.user && user.may_sign_in() && has_second_factor(waiting.user).await?;
 
-    Ok(still.then_some((user, waiting.remember, waiting.first)))
+    Ok(still.then_some(WaitingFor {
+        user,
+        stay: waiting.remember,
+        first: waiting.first,
+    }))
 }
 
 /// Gives the account a new recovery code for the one it used, logs it and tells the owner, without the code.

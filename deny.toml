@@ -23,6 +23,28 @@ allow = [
     "CDLA-Permissive-2.0",
 ]
 
+# webauthn-rs and its own crates (passkeys) are MPL-2.0: copyleft per file, and we change none of its files, so the
+# package's own code stays MIT. Named one by one, so no other MPL crate slips in unseen.
+[[licenses.exceptions]]
+crate = "webauthn-rs"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-rs-core"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-rs-proto"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-attestation-ca"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "crypto-glue"
+allow = ["MPL-2.0"]
+
 [licenses.private]
 ignore = true
 

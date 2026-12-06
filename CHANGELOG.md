@@ -4,6 +4,53 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.4.0] - 2026-12-06
+
+Updating from 0.3.0, in the application:
+
+1. `laravel migrate`: passkeys and the accounts' user handles have tables of their own, and until they exist every
+   check for a second factor fails.
+2. With `ui`, `laravel authentication:ui`: it writes the new `Passkeys.tsx` and `passkey.ts` and the changed `Login.tsx`,
+   `TwoFactorChallenge.tsx`, `Security.tsx`, `admin/Settings.tsx`, `ConfirmAccess.tsx`, `EventTable.tsx`, `i18n.ts`
+   and `toasts.ts`.
+3. With `ui`, `laravel wayfinder:generate`: the pages gain their passkey props, the security log's kinds the four of
+   passkeys.
+4. Translate the six new messages in `lang/*/validation.json` (README lists them in German).
+5. Passkeys are off until the sign-in settings switch them on; `APP_URL` has to be HTTPS with a domain name, or
+   localhost while developing.
+
+A client of `PUT` on the sign-in settings written for 0.3.0 sends no `passkeys`; the setting keeps its value then.
+
+### Added
+
+- Passkeys (WebAuthn Level 3, through `webauthn-rs`): adding them with a name after sudo, at most 20 an account,
+  renaming and removing them (`passkeys::index`, `create`, `store`, `update`, `destroy` among the account's routes);
+  signing in with one alone, without an address, from the address field's autofill or a button
+  (`passkeys::sign_in::create`, `store`); one in place of the code after the password or a link
+  (`passkeys::sign_in::challenge_options`, `challenge`); and sudo with one (`passkeys::confirm_options`, `confirm`).
+  A passkey counts as both factors and fulfils `managers_need_second_factor`. A counter that goes back, or that
+  another sign-in passed meanwhile, refuses the sign-in and mails the owner.
+- `Methods::passkeys` and `Methods::with_passkeys`, off by default; the settings page has its switch, refused with
+  `passkeys::UNAVAILABLE` while `APP_URL` can't have passkeys.
+- `Factor::Passkey`; the events `PasskeyAdded`, `PasskeyRenamed`, `PasskeyRemoved` and `PasskeyCloneSuspected`;
+  `Kind::PasskeyAdded`, `PasskeyRenamed`, `PasskeyRemoved` and `PasskeyCloneSuspected` in the security log, with their
+  texts in both languages; the owner's mails on a passkey added, removed and possibly copied.
+- `two_factor::has_second_factor`, whether an account has the app or a passkey, and `two_factor::second_factor_since`,
+  when each account got its first of them.
+- The messages `authentication_passkey_failed`, `authentication_passkey_expired`, `authentication_too_many_passkeys`,
+  `authentication_invalid_passkey_name`, `authentication_last_passkey` and `authentication_passkeys_unavailable`.
+
+### Changed
+
+- Everything that asked whether the app is on now asks whether the account has a second factor: the code step after
+  the password and after a link, the code with sudo, the rule for managers, the sign-in links for accounts with a
+  second factor, and new recovery codes.
+- Switching the app off keeps the recovery codes while the account has a passkey, and is allowed while a second factor
+  is required, as long as a passkey stays.
+- An administrator's reset of the second factor removes the account's passkeys too, and its mail says so.
+- The code step's page has `app` and `passkey`, the login page and the confirmation `passkey`, the security page
+  `passkeys`, the settings page `passkeys_available`.
+
 ## [0.3.0] - 2026-12-06
 
 Updating from 0.2.0, in the application:

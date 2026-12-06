@@ -133,7 +133,7 @@ pub async fn update<U: AuthenticationUser>(
     let origin = Origin::of(request);
     security_log::record(user.auth_id(), Kind::MagicLinkUsed, &origin).await?;
 
-    let answer = if two_factor::is_on(user.auth_id()).await? {
+    let answer = if two_factor::has_second_factor(user.auth_id()).await? {
         SecondFactor::new(user).after(Factor::MagicLink).ask(&session, false)?;
         if request.wants_json() {
             Json(serde_json::json!({ "two_factor": true })).into_response()
@@ -252,7 +252,7 @@ async fn send<U: AuthenticationUser>(
 async fn may_use<U: AuthenticationUser>(allowed: MagicLink, user: &U) -> laravel::Result<bool> {
     Ok(match allowed {
         MagicLink::Off => false,
-        MagicLink::WithSecondFactor => two_factor::is_on(user.auth_id()).await?,
+        MagicLink::WithSecondFactor => two_factor::has_second_factor(user.auth_id()).await?,
         MagicLink::Everyone => true,
     })
 }

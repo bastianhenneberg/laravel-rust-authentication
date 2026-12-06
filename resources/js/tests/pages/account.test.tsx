@@ -17,7 +17,7 @@ type Props = PageProps<'vendor/authentication/Security'>;
 function props(confirmed: boolean, changes: Partial<Props> = {}): Props {
     return {
         password: '/profile/password',
-        confirmation: { action: '/profile/confirm-password', confirmed, needs_code: false },
+        confirmation: { action: '/profile/confirm-password', confirmed, needs_code: false, passkey: null },
         two_factor: {
             status: { state: 'on', app_spent: false, recovery_codes_left: 7, setup: null },
             required: false,
@@ -25,6 +25,7 @@ function props(confirmed: boolean, changes: Partial<Props> = {}): Props {
             recovery_codes: '/profile/two-factor/recovery-codes',
             new_recovery_codes: null,
         },
+        passkeys: null,
         new_recovery_code: null,
         devices: {
             sessions: [
@@ -85,7 +86,12 @@ describe.each(['de', 'en'])('the security page (%s)', (locale) => {
         render(
             <Security
                 {...props(false, {
-                    confirmation: { action: '/profile/confirm-password', confirmed: false, needs_code: true },
+                    confirmation: {
+                        action: '/profile/confirm-password',
+                        confirmed: false,
+                        needs_code: true,
+                        passkey: null,
+                    },
                 })}
             />,
             { wrapper: Ui },
@@ -110,7 +116,12 @@ describe.each(['de', 'en'])('the security page (%s)', (locale) => {
         render(
             <Security
                 {...props(true, {
-                    confirmation: { action: '/profile/confirm-password', confirmed: true, needs_code: true },
+                    confirmation: {
+                        action: '/profile/confirm-password',
+                        confirmed: true,
+                        needs_code: true,
+                        passkey: null,
+                    },
                 })}
             />,
             { wrapper: Ui },
