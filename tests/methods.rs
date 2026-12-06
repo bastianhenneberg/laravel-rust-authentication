@@ -7,7 +7,9 @@ use laravel::event;
 use laravel::testing::prelude::*;
 use laravel_rust_authentication::events::SettingLoosened;
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
-use laravel_rust_authentication::{LOOSENING_NEEDS_SUDO, Loosening, Methods, OFF_WHILE_MANAGERS_NEED_IT, TwoFactor};
+use laravel_rust_authentication::{
+    LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Methods, OFF_WHILE_MANAGERS_NEED_IT, TwoFactor,
+};
 use serde_json::{Value, json};
 
 /// The settings as a request reads them: each request reads the store anew.
@@ -34,6 +36,8 @@ async fn never_stored_they_are_the_defaults(app: Application) -> laravel::Result
     assert!(!methods.registration());
     assert_eq!(methods.two_factor(), TwoFactor::Optional);
     assert!(methods.managers_need_second_factor());
+    assert_eq!(methods.magic_link(), MagicLink::Off);
+    assert_eq!(methods.magic_link_minutes().as_minutes(), 10);
     assert!(methods.new_device_mail());
 
     Ok(())
@@ -55,6 +59,8 @@ fn every_setting_is_one_the_package_acts_on() {
         names,
         [
             "email_verification",
+            "magic_link",
+            "magic_link_minutes",
             "managers_need_second_factor",
             "new_device_mail",
             "password_reset",
@@ -86,6 +92,7 @@ async fn each_unreadable_setting_is_taken_in_its_safe_direction(app: Application
         &json!({
             "registration": "yes",
             "two_factor": "sometimes",
+            "magic_link": "all",
             "new_device_mail": null,
             "email_verification": "no",
         }),
@@ -95,8 +102,31 @@ async fn each_unreadable_setting_is_taken_in_its_safe_direction(app: Application
     let methods = read(&app).await?;
     assert!(!methods.registration());
     assert_eq!(methods.two_factor(), TwoFactor::Required);
+    assert_eq!(methods.magic_link(), MagicLink::Off);
     assert!(methods.new_device_mail());
     assert!(methods.email_verification());
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn minutes_outside_five_to_fifteen_fall_back_to_ten(app: Application) -> laravel::Result<()> {
+    for (stored, minutes) in [
+        (json!(30), 10),
+        (json!(4), 10),
+        (json!(-1), 10),
+        (json!("12"), 10),
+        (json!(12), 12),
+        (json!(5), 5),
+        (json!(15), 15),
+    ] {
+        store(&app, &json!({ "magic_link_minutes": stored })).await?;
+        assert_eq!(read(&app).await?.magic_link_minutes().as_minutes(), minutes, "{stored}");
+    }
+
+    assert_eq!(LinkLifetime::minutes(4), None);
+    assert_eq!(LinkLifetime::minutes(16), None);
+    assert_eq!(LinkLifetime::minutes(15).map(LinkLifetime::as_minutes), Some(15));
 
     Ok(())
 }
@@ -114,10 +144,11 @@ async fn registration_without_email_verification_is_closed(app: Application) -> 
 
 #[laravel::test(app = common::create)]
 async fn settings_of_the_wrong_shape_close_everything(app: Application) -> laravel::Result<()> {
-    store(&app, &json!([{ "registration": true, "email_verification": true }])).await?;
+    store(&app, &json!([{ "magic_link": "everyone" }])).await?;
 
     let methods = read(&app).await?;
     assert_eq!(methods.two_factor(), TwoFactor::Required);
+    assert_eq!(methods.magic_link(), MagicLink::Off);
     assert!(methods.managers_need_second_factor());
     assert!(!methods.registration());
 
@@ -126,12 +157,8 @@ async fn settings_of_the_wrong_shape_close_everything(app: Application) -> larav
 
 #[laravel::test(app = common::create)]
 async fn settings_stored_once_and_gone_close_everything(app: Application) -> laravel::Result<()> {
-    store(
-        &app,
-        &json!({ "two_factor": "optional", "registration": true, "email_verification": true }),
-    )
-    .await?;
-    assert!(read(&app).await?.registration());
+    store(&app, &json!({ "two_factor": "optional", "magic_link": "everyone" })).await?;
+    assert_eq!(read(&app).await?.magic_link(), MagicLink::Everyone);
 
     laravel::db::table("features")
         .filter(laravel::db::col("name").eq("authentication_methods"))
@@ -140,7 +167,7 @@ async fn settings_stored_once_and_gone_close_everything(app: Application) -> lar
 
     let methods = read(&app).await?;
     assert_eq!(methods.two_factor(), TwoFactor::Required);
-    assert!(!methods.registration());
+    assert_eq!(methods.magic_link(), MagicLink::Off);
 
     Ok(())
 }
@@ -169,6 +196,7 @@ async fn a_setting_a_later_version_added_is_its_default(app: Application) -> lar
     let methods = read(&app).await?;
     assert!(methods.managers_need_second_factor());
     assert!(methods.new_device_mail());
+    assert_eq!(methods.magic_link_minutes(), LinkLifetime::RECOMMENDED);
 
     Ok(())
 }
@@ -179,6 +207,8 @@ fn loosens_names_every_loosening() {
     let after = before
         .with_two_factor(TwoFactor::Optional)
         .with_managers_need_second_factor(false)
+        .with_magic_link(MagicLink::Everyone)
+        .with_magic_link_minutes(LinkLifetime::minutes(15).expect("15 minutes"))
         .with_registration(true)
         .with_new_device_mail(false);
     let required = before.with_two_factor(TwoFactor::Required);
@@ -188,6 +218,8 @@ fn loosens_names_every_loosening() {
         [
             Loosening::SecondFactorNoLongerRequired,
             Loosening::ManagersNoLongerNeedSecondFactor,
+            Loosening::MagicLinkForEveryone,
+            Loosening::MagicLinkLongerThanRecommended,
             Loosening::RegistrationOpened,
             Loosening::NewDeviceMailOff,
         ]
@@ -205,23 +237,29 @@ fn loosens_names_every_loosening() {
 fn tightening_is_no_loosening() {
     let open = Methods::default()
         .with_managers_need_second_factor(false)
-        .with_registration(true)
-        .with_new_device_mail(false);
+        .with_magic_link(MagicLink::Everyone)
+        .with_magic_link_minutes(LinkLifetime::minutes(15).expect("15 minutes"));
 
     let tight = open
         .with_two_factor(TwoFactor::Required)
         .with_managers_need_second_factor(true)
-        .with_registration(false)
-        .with_password_reset(false)
-        .with_new_device_mail(true);
+        .with_magic_link(MagicLink::WithSecondFactor)
+        .with_magic_link_minutes(LinkLifetime::minutes(12).expect("12 minutes"));
 
     assert_eq!(tight.loosens(&open), []);
     assert_eq!(open.loosens(&open), []);
+
+    let shorter_but_long = open.with_magic_link_minutes(LinkLifetime::minutes(13).expect("13 minutes"));
+    assert_eq!(
+        shorter_but_long.loosens(&open),
+        [],
+        "shortening a long lifetime opens nothing new"
+    );
 }
 
 #[laravel::test(app = common::create)]
 async fn a_stored_value_that_is_no_json_closes_everything(app: Application) -> laravel::Result<()> {
-    for raw in ["{not json", "", "\"{\\\"registration\\\":true}\""] {
+    for raw in ["{not json", "", "\"{\\\"magic_link\\\":\\\"everyone\\\"}\""] {
         read(&app).await?;
         laravel::db::table("features")
             .filter(laravel::db::col("name").eq("authentication_methods"))
@@ -230,6 +268,7 @@ async fn a_stored_value_that_is_no_json_closes_everything(app: Application) -> l
 
         let methods = read(&app).await?;
         assert_eq!(methods.two_factor(), TwoFactor::Required, "{raw:?}");
+        assert_eq!(methods.magic_link(), MagicLink::Off, "{raw:?}");
         assert!(!methods.registration(), "{raw:?}");
     }
 
@@ -460,6 +499,8 @@ fn form(two_factor: &str, managers: bool) -> Value {
         "password_reset": true,
         "two_factor": two_factor,
         "managers_need_second_factor": managers,
+        "magic_link": "off",
+        "magic_link_minutes": 10,
         "new_device_mail": true,
     })
 }

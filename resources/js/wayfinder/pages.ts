@@ -48,6 +48,11 @@ email?: string,
 by_someone_else: boolean, kind: AuthenticationEventKind, browser: string, ip: string | null, created_at: string, };
 
 /**
+ * Who may sign in with a link sent by mail instead of their password.
+ */
+export type AuthenticationMagicLink = "off" | "with_second_factor" | "everyone";
+
+/**
  * How people sign in to this installation, as its super admin chose; stored application-wide under
  * `authentication_methods`.
  *
@@ -77,6 +82,14 @@ two_factor: AuthenticationTwoFactor,
  * Which accounts those are, the application tells.
  */
 managers_need_second_factor: boolean, 
+/**
+ * Who may sign in with a link sent by mail.
+ */
+magic_link: AuthenticationMagicLink, 
+/**
+ * How long such a link works, in minutes.
+ */
+magic_link_minutes: number, 
 /**
  * Whether an account's owner gets a mail when it signs in on a device it wasn't signed in on before.
  */

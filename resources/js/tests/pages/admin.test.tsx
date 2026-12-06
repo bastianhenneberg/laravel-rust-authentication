@@ -17,6 +17,8 @@ const methods: PageProps<'vendor/authentication/admin/Settings'>['methods'] = {
     password_reset: true,
     two_factor: 'required',
     managers_need_second_factor: true,
+    magic_link: 'off',
+    magic_link_minutes: 10,
     new_device_mail: true,
 };
 
