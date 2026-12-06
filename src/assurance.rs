@@ -95,6 +95,9 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
         {
             tracing::warn!(user = user.auth_id(), reason, "A session was ended.");
             auth.logout().await?;
+            if reason == MAY_NO_LONGER_SIGN_IN {
+                session.flash(sessions::DEACTIVATED, true);
+            }
         }
 
         let request = Request::from_http(laravel::axum::http::Request::from_parts(parts, body));
@@ -135,7 +138,7 @@ impl<U: AuthenticationUser> RequireAssurance<U> {
             return Ok(Some("signed in around the sign-in package"));
         };
         if !user.may_sign_in() {
-            return Ok(Some("the account may no longer sign in"));
+            return Ok(Some(MAY_NO_LONGER_SIGN_IN));
         }
         // On the calendar, so a span in days works too...
         if assurance.signed_in_at < Timestamp::from(laravel::now() - self.longest) {
@@ -150,6 +153,9 @@ impl<U: AuthenticationUser> RequireAssurance<U> {
         Ok(None)
     }
 }
+
+/// Why a session ends that the login then explains.
+const MAY_NO_LONGER_SIGN_IN: &str = "the account may no longer sign in";
 
 /// Whether the request goes to one of the package's routes that sign in.
 fn signs_in<U: AuthenticationUser>(request: &Request) -> bool {

@@ -10,8 +10,8 @@ import { useFragment } from '../../../vendor/authentication/fragment';
 import { GuestFrame } from '../../../vendor/authentication/frame';
 import { useTranslation } from '../../../vendor/authentication/i18n';
 
-// The page the link in the mail opens. The token and the address stay in the link's fragment, which no server sees;
-// the form sends them in the body.
+// The page the link in the mail opens. The token and the address stay in the link's fragment, which no server sees,
+// and the form sends them in the body.
 export default function ResetPassword({ action, forgot_password }: PageProps<'vendor/authentication/ResetPassword'>) {
     const { t } = useTranslation();
     const fragment = useFragment();

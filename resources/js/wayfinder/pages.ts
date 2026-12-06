@@ -184,6 +184,8 @@ export type VendorAuthenticationForgotPassword = {
 
 /** The login page. */
 export type VendorAuthenticationLogin = {
+    /** Whether this browser was just signed out because its account may no longer sign in, such as a deactivated one. */
+    deactivated: boolean;
     /** Where the form signs in. */
     action: string;
     /** The page that mails a link to choose a new password, while resetting is on. */
@@ -192,10 +194,12 @@ export type VendorAuthenticationLogin = {
     register: string | null;
 };
 
-/** The page right after signing in with a recovery code. */
+/** The page right after signing in with new recovery codes. */
 export type VendorAuthenticationNewRecoveryCode = {
-    /** The code that replaced the one used, shown this once. */
-    code: string;
+    /** The new codes, shown this once. */
+    codes: Array<string>;
+    /** Whether they are the account's first set rather than the one code that replaced the code used. */
+    first_set: boolean;
     /** Where the browser was on its way to. */
     next: string;
 };

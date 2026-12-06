@@ -9,7 +9,8 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::{event, mail};
 use laravel_rust_authentication::events::{
-    RecoveryCodeUsed, SecondFactorFailed, SecondFactorSpent, SignedIn, TwoFactorDisabled, TwoFactorEnabled,
+    RecoveryCodeUsed, RecoveryCodesRegenerated, SecondFactorFailed, SecondFactorSpent, SignedIn, TwoFactorDisabled,
+    TwoFactorEnabled,
 };
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::two_factor::challenge::EXPIRED;
@@ -417,6 +418,64 @@ async fn a_recovery_code_signs_in_once_and_a_new_one_takes_its_place(app: Applic
     challenge(&app, &password_step(&app, "ada@example.com").await, &replacement)
         .await
         .assert_ok();
+
+    Ok(())
+}
+
+// A second factor that came over from before the package has its secret, but no recovery codes: the first sign-in
+// with the app hands out a set, logged and mailed without them, and only that once...
+#[laravel::test(app = common::create)]
+async fn a_second_factor_without_recovery_codes_gets_a_set_on_its_next_sign_in(
+    app: Application,
+) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    db::table("authentication_recovery_codes")
+        .filter(col("user_id").eq(ada.id))
+        .delete()
+        .await?;
+    let mail = mail::fake();
+    let events = event::fake();
+
+    let signed = challenge(
+        &app,
+        &password_step(&app, "ada@example.com").await,
+        &code_now(&enabled.otpauth_url),
+    )
+    .await;
+
+    signed.assert_ok();
+    let codes: Vec<String> = signed.json()["recovery_codes"].as_array().map_or_default(|codes| {
+        codes
+            .iter()
+            .filter_map(|code| code.as_str().map(str::to_owned))
+            .collect()
+    });
+    assert_eq!(codes.len(), 8, "{}", signed.text());
+    assert!(
+        codes
+            .iter()
+            .all(|code| is_recovery_code(code) && !enabled.recovery_codes.contains(code))
+    );
+    assert_eq!(recovery_codes_left(&ada).await?, 8);
+    assert_eq!(logged(Kind::RecoveryCodesRegenerated).await?, 1);
+    events.assert_dispatched_where::<RecoveryCodesRegenerated>(|event| event.user_id == ada.id);
+    let first = codes[0].clone();
+    mail.assert_queued_where::<TwoFactorNotice>(move |queued| queued.text().is_some_and(|text| !text.contains(&first)));
+
+    app.travel(30.seconds());
+    challenge(
+        &app,
+        &password_step(&app, "ada@example.com").await,
+        &code_now(&enabled.otpauth_url),
+    )
+    .await
+    .assert_no_content();
+    challenge(&app, &password_step(&app, "ada@example.com").await, &codes[0])
+        .await
+        .assert_ok();
+    assert_eq!(logged(Kind::RecoveryCodesRegenerated).await?, 1);
 
     Ok(())
 }

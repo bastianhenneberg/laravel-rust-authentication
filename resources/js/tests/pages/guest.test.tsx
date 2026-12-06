@@ -19,13 +19,16 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
     });
 
     it('signs in with the address, the password and whether to stay signed in', async () => {
-        render(<Login action="/login" forgot_password="/forgot-password" register={null} />, { wrapper: Ui });
+        render(<Login deactivated={false} action="/login" forgot_password="/forgot-password" register={null} />, {
+            wrapper: Ui,
+        });
 
         expect(
             screen.getByRole('heading', { level: 1, name: text(locale, 'authentication.login.title') }),
         ).toBeTruthy();
         expect(screen.getByRole('link', { name: text(locale, 'authentication.login.forgot') })).toBeTruthy();
         expect(screen.queryByRole('link', { name: text(locale, 'authentication.login.register') })).toBeNull();
+        expect(screen.queryByText(text(locale, 'authentication.login.deactivated'))).toBeNull();
         await userEvent.type(screen.getByLabelText(text(locale, 'authentication.login.email')), 'ada@example.com');
         await userEvent.type(screen.getByLabelText(text(locale, 'authentication.login.password')), 'secret');
         await userEvent.click(screen.getByLabelText(text(locale, 'authentication.login.remember')));
@@ -39,10 +42,18 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
     });
 
     it('links to signing up only while registration is open', () => {
-        render(<Login action="/login" forgot_password={null} register="/register" />, { wrapper: Ui });
+        render(<Login deactivated={false} action="/login" forgot_password={null} register="/register" />, {
+            wrapper: Ui,
+        });
 
         expect(screen.getByRole('link', { name: text(locale, 'authentication.login.register') })).toBeTruthy();
         expect(screen.queryByRole('link', { name: text(locale, 'authentication.login.forgot') })).toBeNull();
+    });
+
+    it('says why a deactivated account was signed out', () => {
+        render(<Login deactivated action="/login" forgot_password={null} register={null} />, { wrapper: Ui });
+
+        expect(screen.getByRole('alert').textContent).toBe(text(locale, 'authentication.login.deactivated'));
     });
 
     it('sends a code from the app, or switches to a recovery code', async () => {
@@ -101,13 +112,32 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
     });
 
     it('shows the new recovery code once and leads on', () => {
-        render(<NewRecoveryCode code="ABCDEF-GHJKMN-PQRSTV" next="/dashboard" />, { wrapper: Ui });
+        render(<NewRecoveryCode codes={['ABCDEF-GHJKMN-PQRSTV']} first_set={false} next="/dashboard" />, {
+            wrapper: Ui,
+        });
 
         expect(screen.getByRole('list', { name: text(locale, 'authentication.new_code.title') }).textContent).toBe(
             'ABCDEF-GHJKMN-PQRSTV',
         );
         expect(
             screen.getByRole('link', { name: text(locale, 'authentication.new_code.continue') }).getAttribute('href'),
+        ).toBe('/dashboard');
+    });
+
+    it('shows the first set of recovery codes once and leads on only past keeping them', () => {
+        const codes = ['ABCDEF-GHJKMN-PQRSTV', 'BCDEFG-HJKMNP-QRSTVW'];
+        render(<NewRecoveryCode codes={codes} first_set next="/dashboard" />, { wrapper: Ui });
+
+        expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+            text(locale, 'authentication.first_codes.title'),
+        );
+        expect(screen.getByRole('list', { name: text(locale, 'authentication.first_codes.title') }).textContent).toBe(
+            codes.join(''),
+        );
+        expect(
+            screen
+                .getByRole('link', { name: text(locale, 'authentication.first_codes.continue') })
+                .getAttribute('href'),
         ).toBe('/dashboard');
     });
 });

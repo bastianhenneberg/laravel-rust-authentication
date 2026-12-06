@@ -17,6 +17,8 @@ const en = {
     'authentication.login.forgot': 'Forgot your password?',
     'authentication.login.no_account': 'No account yet?',
     'authentication.login.register': 'Sign up',
+    'authentication.login.deactivated':
+        'This account is deactivated, so it was signed out. Ask whoever looks after this application.',
     'authentication.challenge.title': 'Two-factor sign-in',
     'authentication.challenge.description': 'Enter the code your authenticator app shows.',
     'authentication.challenge.recovery_description': 'Enter one of your recovery codes.',
@@ -59,6 +61,10 @@ const en = {
     'authentication.new_code.description':
         'You signed in with a recovery code, so it no longer works. This one takes its place, and it is shown only now.',
     'authentication.new_code.continue': 'I keep it safe. Continue',
+    'authentication.first_codes.title': 'Your recovery codes',
+    'authentication.first_codes.description':
+        'Sign-in has moved, and recovery codes from before no longer work. Keep these eight somewhere safe: each signs you in once if you lose your authenticator app. They are shown only now.',
+    'authentication.first_codes.continue': 'I keep them safe. Continue',
     'authentication.codes.copy': 'Copy',
     'authentication.codes.copied': 'Copied',
     'authentication.security.title': 'Security',
@@ -185,6 +191,8 @@ const de: Record<MessageKey, string> = {
     'authentication.login.forgot': 'Passwort vergessen?',
     'authentication.login.no_account': 'Noch kein Konto?',
     'authentication.login.register': 'Registrieren',
+    'authentication.login.deactivated':
+        'Dieses Konto ist deaktiviert und wurde darum abgemeldet. Wende dich an die Verwaltung dieser Anwendung.',
     'authentication.challenge.title': 'Zwei-Faktor-Anmeldung',
     'authentication.challenge.description': 'Gib den Code ein, den deine Authenticator-App zeigt.',
     'authentication.challenge.recovery_description': 'Gib einen deiner Ersatzcodes ein.',
@@ -230,6 +238,10 @@ const de: Record<MessageKey, string> = {
     'authentication.new_code.description':
         'Du hast dich mit einem Ersatzcode angemeldet, darum gilt er nicht mehr. Dieser tritt an seine Stelle und wird nur jetzt gezeigt.',
     'authentication.new_code.continue': 'Ich bewahre ihn sicher auf. Weiter',
+    'authentication.first_codes.title': 'Deine Ersatzcodes',
+    'authentication.first_codes.description':
+        'Die Anmeldung ist umgezogen, Ersatzcodes von früher gelten nicht mehr. Bewahre diese acht sicher auf: Jeder meldet dich einmal an, falls du deine Authenticator-App verlierst. Sie werden nur jetzt gezeigt.',
+    'authentication.first_codes.continue': 'Ich bewahre sie sicher auf. Weiter',
     'authentication.codes.copy': 'Kopieren',
     'authentication.codes.copied': 'Kopiert',
     'authentication.security.title': 'Sicherheit',

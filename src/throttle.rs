@@ -11,6 +11,7 @@ use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 
 use laravel::validation::InvalidInput;
+use laravel_rust_localization::trans_with;
 
 use crate::EmailAddress;
 use crate::device::KnownDevice;
@@ -103,9 +104,18 @@ pub(crate) async fn client(request: &Request, what: &str) -> laravel::Result<Opt
 
 /// The answer to a request that has to wait: a JSON client gets `429` with `Retry-After`, a browser [`THROTTLED`] on
 /// `field`.
+///
+/// Both read it in the request's language, under `validation.authentication_throttled` as for invalid input, or in
+/// English where the application has no translation for it.
 pub(crate) fn refuse(request: &Request, field: &'static str, throttled: Throttled) -> laravel::Result<Response> {
     let message = THROTTLED.replace(":seconds", &throttled.seconds.to_string());
     if request.wants_json() {
+        let translated = trans_with(TRANSLATED_AS, [("seconds", throttled.seconds)]);
+        let message = if translated == TRANSLATED_AS {
+            message
+        } else {
+            translated
+        };
         return Ok((
             StatusCode::TOO_MANY_REQUESTS,
             [("retry-after", throttled.seconds.to_string())],
@@ -116,6 +126,9 @@ pub(crate) fn refuse(request: &Request, field: &'static str, throttled: Throttle
 
     Err(InvalidInput::new().with(field, message).into())
 }
+
+/// The name [`MESSAGES`](crate::MESSAGES) gives [`THROTTLED`], among the validation messages.
+const TRANSLATED_AS: &str = "validation.authentication_throttled";
 
 pub(crate) async fn take(key: &str, limit: Limit) -> laravel::Result<Option<Throttled>> {
     Ok(rate_limit::attempt(key, limit).await?.err().map(|throttled| Throttled {

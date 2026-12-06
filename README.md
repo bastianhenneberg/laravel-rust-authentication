@@ -26,7 +26,8 @@ magic links besides. [Deutsch](README.de.md)
   out or the account may not sign in, gets the same answer as a wrong one; but the log records it and the event
   `SignInRefused` fires, because someone knows the password.
 - **Sessions that end.** 12 hours after signing in, however busy (`sessions_last`), and on the next request once
-  `may_sign_in` says no, such as for a deactivated account. A session idle longer than `SESSION_LIFETIME` ends before.
+  `may_sign_in` says no, such as for a deactivated account; then the login page tells the browser why, once. A session
+  idle longer than `SESSION_LIFETIME` ends before.
 - **Staying signed in, per browser.** With `"remember": true` at `POST /login` (also through the code step), the
   browser stays signed in for 30 days from then, never longer (OWASP ASVS 7.3.2). Its cookie holds a selector and a
   verifier the database keeps only as SHA-256; each use renews the verifier. An old verifier that comes back means the
@@ -129,6 +130,9 @@ magic links besides. [Deutsch](README.de.md)
   hash, and an unknown code costs a hash all the same. A recovery code works once; a new one takes its place, shown
   once: in the answer to a JSON client, and to a browser on the next page through
   `two_factor::challenge::new_recovery_code`, kept for it encrypted with `APP_KEY`. The owner gets a mail without it.
+  An account whose second factor is on without any recovery codes, such as one whose secret came over from an
+  earlier sign-in and whose codes couldn't, gets eight on its next sign-in with the app, shown once the same way
+  (`recovery_codes` for a JSON client, `two_factor::new_recovery_codes` for a browser), logged and mailed about.
   `POST /two-factor/recovery-codes` gives eight new ones, `DELETE /two-factor` switches it off and ends every other
   session, both after sudo; an account that has to have a second factor (the setting `Required`, or `manages_accounts`
   while `managers_need_second_factor` is on) can't switch it off. Every change mails the owner (`TwoFactorNotice`) and
@@ -257,7 +261,8 @@ In German, for `lang/de/validation.json`:
 }
 ```
 
-The pages show these messages as the server sends them, so a language without them shows English.
+The pages show these messages as the server sends them, so a language without them shows English. A JSON client
+that has to wait gets `429` with `authentication_throttled` in the request's language too.
 
 ## What the application must do itself
 
@@ -272,8 +277,8 @@ The pages show these messages as the server sends them, so a language without th
   see them in person. Whoever resets for a stranger hands the account to anyone who knows its password.
 - Name the page that sets up a second factor with `two_factor_setup`, or a browser that has to set one up gets `403`.
 - Without `ui`: serve `GET /two-factor-challenge`, a page that asks for the code and posts it to
-  `POST /two-factor-challenge`, and show the recovery code from `two_factor::challenge::new_recovery_code` on the page
-  after signing in. The `ui` feature brings both pages.
+  `POST /two-factor-challenge`, and show the recovery code from `two_factor::challenge::new_recovery_code`, or the
+  first set from `two_factor::new_recovery_codes`, on the page after signing in. The `ui` feature brings both pages.
 - Mount `settings_routes` only behind a check that the user is the installation's super admin: the package doesn't
   know who that is.
 - Tell the package with `mail_works` whether mail goes out, if it can fail: while it says no, resetting and registering

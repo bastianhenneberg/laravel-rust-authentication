@@ -538,11 +538,22 @@ pub async fn regenerate<U: AuthenticationUser>(
     let Some(_sudo) = Sudo::current(&session, &*user) else {
         return sudo::required(&request);
     };
-    let user_id = user.auth_id();
-    if !is_on(user_id).await? {
+    if !is_on(user.auth_id()).await? {
         invalid!(code => NOT_ON);
     }
+    let recovery_codes = new_set(&*user, &Origin::of(&request)).await?;
 
+    hand_out(
+        recovery_codes,
+        &session,
+        &request,
+        "authentication.toasts.recovery_codes_new",
+    )
+}
+
+/// Eight new recovery codes in place of the account's old ones; logged, the owner mailed without them.
+async fn new_set<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<RecoveryCodes> {
+    let user_id = user.auth_id();
     let recovery_codes = db::transaction(async |_| {
         // New codes are a new authenticator: their count starts anew...
         db::table(TABLE)
@@ -553,20 +564,30 @@ pub async fn regenerate<U: AuthenticationUser>(
     })
     .await?;
     changed(
-        &*user,
+        user,
         TwoFactorNews::NewRecoveryCodes,
         Kind::RecoveryCodesRegenerated,
-        &Origin::of(&request),
+        origin,
     )
     .await?;
     RecoveryCodesRegenerated { user_id }.dispatch().await?;
 
-    hand_out(
-        recovery_codes,
-        &session,
-        &request,
-        "authentication.toasts.recovery_codes_new",
-    )
+    Ok(recovery_codes)
+}
+
+/// A first set of recovery codes for an account whose second factor is on without any, as one that came over from
+/// before the package with its secret but not its codes; `None` for every other account.
+///
+/// A used code is replaced and too many wrong ones only lock them, so no account the package set up runs out.
+pub(crate) async fn missing_codes<U: AuthenticationUser>(
+    user: &U,
+    origin: &Origin,
+) -> laravel::Result<Option<RecoveryCodes>> {
+    if codes::left(user.auth_id()).await? > 0 {
+        return Ok(None);
+    }
+
+    Ok(Some(new_set(user, origin).await?))
 }
 
 /// The answer with new recovery codes: a JSON client gets them in the body; a browser goes back, and its next page
@@ -581,12 +602,19 @@ fn hand_out(
         return Ok(Json(Confirmed { recovery_codes }).into_response());
     }
 
-    session.flash(
-        NEW_RECOVERY_CODES,
-        crypt::encrypt_string(&serde_json::to_string(&recovery_codes)?)?,
-    );
+    flash_recovery_codes(session, &recovery_codes)?;
     toast::success(toast)?;
     Ok(Redirect::back().into_response())
+}
+
+/// Keeps `recovery_codes` for the browser's next page, encrypted with `APP_KEY`.
+pub(crate) fn flash_recovery_codes(session: &Session, recovery_codes: &RecoveryCodes) -> laravel::Result<()> {
+    session.flash(
+        NEW_RECOVERY_CODES,
+        crypt::encrypt_string(&serde_json::to_string(recovery_codes)?)?,
+    );
+
+    Ok(())
 }
 
 const NEW_RECOVERY_CODES: &str = "authentication.new_recovery_codes";

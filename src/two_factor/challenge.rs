@@ -11,6 +11,7 @@ use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
 use serde::{Deserialize, Serialize};
 
+use super::codes::RecoveryCodes;
 use super::{Checked, Code, WRONG_CODE, codes, is_on, notify};
 use crate::events::RecoveryCodeUsed;
 use crate::login::{Factor, Verified};
@@ -89,10 +90,22 @@ pub(crate) fn flash_recovery_code(session: &Session, code: &str) -> laravel::Res
     Ok(())
 }
 
-/// Where a browser that just signed in with a recovery code goes, on its way to `to`: its next page shows the code
-/// that replaced the one used. With the `ui` feature that is the package's page, which then leads on to `to`.
-pub(crate) fn show_first(session: &Session, code: &str, to: String) -> laravel::Result<String> {
-    flash_recovery_code(session, code)?;
+/// Recovery codes a browser sees once, right after signing in.
+#[derive(Debug)]
+pub(crate) enum ShowOnce {
+    /// The code that replaced the recovery code it signed in with.
+    Replacement(String),
+    /// The first set of an account that had none.
+    FirstSet(RecoveryCodes),
+}
+
+/// Where a browser that just signed in with new recovery codes goes, on its way to `to`: its next page shows them.
+/// With the `ui` feature that is the package's page, which then leads on to `to`.
+pub(crate) fn show_first(session: &Session, shown: &ShowOnce, to: String) -> laravel::Result<String> {
+    match shown {
+        ShowOnce::Replacement(code) => flash_recovery_code(session, code)?,
+        ShowOnce::FirstSet(codes) => super::flash_recovery_codes(session, codes)?,
+    }
     #[cfg(feature = "ui")]
     {
         session.put(AFTER_NEW_CODE, to);
@@ -106,19 +119,23 @@ pub(crate) fn show_first(session: &Session, code: &str, to: String) -> laravel::
 #[cfg(feature = "ui")]
 const AFTER_NEW_CODE: &str = "authentication.after_new_code";
 
-/// The page right after signing in with a recovery code.
+/// The page right after signing in with new recovery codes.
 #[cfg(feature = "ui")]
 #[derive(laravel_rust_wayfinder::Page)]
 #[page("vendor/authentication/NewRecoveryCode")]
 struct NewRecoveryCodePage {
-    /// The code that replaced the one used, shown this once.
-    code: String,
+    /// The new codes, shown this once.
+    codes: Vec<String>,
+    /// Whether they are the account's first set rather than the one code that replaced the code used.
+    first_set: bool,
     /// Where the browser was on its way to.
     next: String,
 }
 
-/// `GET /new-recovery-code`, with the `ui` feature: shows the recovery code that replaced the one this browser just
-/// signed in with, once, before it goes on; without one, the browser goes home.
+/// `GET /new-recovery-code`, with the `ui` feature: the recovery codes this browser got on signing in, once.
+///
+/// That is the code that replaced the one it signed in with, or the first set of an account that had none; then the
+/// browser goes on. Without any, it goes home.
 ///
 /// # Errors
 ///
@@ -126,11 +143,21 @@ struct NewRecoveryCodePage {
 #[cfg(feature = "ui")]
 pub async fn new_code(session: Session, home: Inject<Home>) -> laravel::Result<Response> {
     let next = session.pull::<String>(AFTER_NEW_CODE).map_or_else(|| home.url(), Ok)?;
-    let Some(code) = new_recovery_code(&session) else {
-        return Ok(Redirect::to(next).into_response());
+    let page = match (new_recovery_code(&session), super::new_recovery_codes(&session)) {
+        (Some(code), _) => NewRecoveryCodePage {
+            codes: vec![code],
+            first_set: false,
+            next,
+        },
+        (None, Some(codes)) => NewRecoveryCodePage {
+            codes,
+            first_set: true,
+            next,
+        },
+        (None, None) => return Ok(Redirect::to(next).into_response()),
     };
 
-    Ok(crate::ui::of_the_account(NewRecoveryCodePage { code, next }.render()).into_response())
+    Ok(crate::ui::of_the_account(page.render()).into_response())
 }
 
 /// Where a browser goes after the right password of an account with a second factor: the application's page that
@@ -226,15 +253,15 @@ pub async fn store<U: AuthenticationUser>(
     };
     session.forget(KEY);
 
-    let new_recovery_code = if factor == Factor::RecoveryCode {
-        Some(replace_recovery_code(&user, &origin).await?)
+    let shown = if factor == Factor::RecoveryCode {
+        Some(ShowOnce::Replacement(replace_recovery_code(&user, &origin).await?))
     } else {
-        None
+        super::missing_codes(&user, &origin).await?.map(ShowOnce::FirstSet)
     };
     let device = device::known(request, Some(&user)).await?;
     let verified = Verified::new(user, vec![Factor::Password, factor], device, origin).stay_signed_in(stay);
 
-    sessions::signed_in(verified, &auth, &session, &home, request, new_recovery_code).await
+    sessions::signed_in(verified, &auth, &session, &home, request, shown).await
 }
 
 /// The account that waits for its code in `session`, if it still may sign in with one, and whether the browser is to

@@ -148,7 +148,13 @@ async fn a_guest_is_sent_to_the_login_page_of_the_package(app: Application) -> l
 }
 
 /// An account with two-factor sign-in on, and its recovery codes.
-async fn with_two_factor(app: &Application, email: &str) -> laravel::Result<Vec<String>> {
+/// What setting up the second factor gave: the recovery codes and the secret for the app.
+struct TwoFactorOn {
+    codes: Vec<String>,
+    otpauth_url: String,
+}
+
+async fn with_two_factor(app: &Application, email: &str) -> laravel::Result<TwoFactorOn> {
     let session = with_sudo(app, &signed_in(app, email).await).await;
     app.post("/profile/two-factor")
         .with_cookies_from(&session)
@@ -172,12 +178,14 @@ async fn with_two_factor(app: &Application, email: &str) -> laravel::Result<Vec<
     confirmed.assert_ok();
     app.travel(30.seconds());
 
-    Ok(confirmed.json()["recovery_codes"].as_array().map_or_default(|codes| {
+    let codes = confirmed.json()["recovery_codes"].as_array().map_or_default(|codes| {
         codes
             .iter()
             .filter_map(|code| code.as_str().map(str::to_owned))
             .collect()
-    }))
+    });
+
+    Ok(TwoFactorOn { codes, otpauth_url })
 }
 
 #[laravel::test(app = common::create)]
@@ -223,7 +231,7 @@ async fn the_code_page_shows_only_while_a_sign_in_waits_and_gives_up_on_request(
 #[laravel::test(app = common::create)]
 async fn a_recovery_code_leads_to_its_replacement_before_anything_else(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
-    let codes = with_two_factor(&app, "ada@example.com").await?;
+    let codes = with_two_factor(&app, "ada@example.com").await?.codes;
     let waiting = app
         .post("/login")
         .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
@@ -243,9 +251,85 @@ async fn a_recovery_code_leads_to_its_replacement_before_anything_else(app: Appl
     shown
         .assert_inertia()
         .component("vendor/authentication/NewRecoveryCode")
-        .satisfies("code", |code: String| code.len() == 20 && !codes.contains(&code))
+        .satisfies("codes", |shown: Vec<String>| {
+            shown.len() == 1 && shown[0].len() == 20 && !codes.contains(&shown[0])
+        })
+        .equals("first_set", false)
         .equals("next", "http://localhost/home");
 
+    app.get("/new-recovery-code")
+        .with_cookies_from(&shown)
+        .await
+        .assert_redirect_to("/home");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_login_says_once_why_a_deactivated_account_was_signed_out(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    let adas = signed_in(&app, "ada@example.com").await;
+    User::named("Bob").await?;
+    let bobs = signed_in(&app, "bob@example.com").await;
+
+    update!(ada { is_active: false }).await?;
+    let signed_out = app.get("/home").with_cookies_from(&adas).await;
+    signed_out.assert_redirect_to("/login");
+    let told = app.get("/login").with_cookies_from(&signed_out).await;
+    told.assert_inertia().equals("deactivated", true);
+    app.get("/login")
+        .with_cookies_from(&told)
+        .await
+        .assert_inertia()
+        .equals("deactivated", false);
+
+    // Signing out leaves nothing to explain...
+    let left = app.post("/logout").with_cookies_from(&bobs).await;
+    app.get("/login")
+        .with_cookies_from(&left)
+        .await
+        .assert_inertia()
+        .equals("deactivated", false);
+
+    Ok(())
+}
+
+// An account whose second factor came over from before the package, with its secret but without its recovery codes...
+#[laravel::test(app = common::create)]
+async fn a_second_factor_without_recovery_codes_shows_its_first_set_before_anything_else(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let on = with_two_factor(&app, "ada@example.com").await?;
+    db::table("authentication_recovery_codes")
+        .filter(col("user_id").eq(ada.id))
+        .delete()
+        .await?;
+    let waiting = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .header("accept", BROWSER)
+        .await;
+
+    let signed = app
+        .post("/two-factor-challenge")
+        .with_cookies_from(&waiting)
+        .json(json!({ "code": code_now(&on.otpauth_url) }))
+        .header("accept", BROWSER)
+        .await;
+
+    signed.assert_redirect_to("/new-recovery-code");
+    let shown = app.get("/new-recovery-code").with_cookies_from(&signed).await;
+    shown.assert_header("cache-control", "no-store");
+    shown
+        .assert_inertia()
+        .component("vendor/authentication/NewRecoveryCode")
+        .satisfies("codes", |shown: Vec<String>| {
+            shown.len() == 8 && shown.iter().all(|code| !on.codes.contains(code))
+        })
+        .equals("first_set", true)
+        .equals("next", "http://localhost/home");
+    // ...once: the way on leads home.
     app.get("/new-recovery-code")
         .with_cookies_from(&shown)
         .await

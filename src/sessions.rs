@@ -11,6 +11,7 @@ use crate::login::{self, Attempted};
 use crate::mail::KnownPasswordLink;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::{self, Throttled};
+use crate::two_factor::challenge::ShowOnce;
 use crate::{AuthenticationUser, EmailAddress, Home, SecurityContact, passwords, remember, two_factor};
 
 /// The message for every failed sign-in, whatever the reason.
@@ -36,11 +37,16 @@ pub struct Login {
     remember: bool,
 }
 
+/// Marks, for the next page, a browser signed out because its account may no longer sign in.
+pub(crate) const DEACTIVATED: &str = "authentication.deactivated";
+
 /// The login page.
 #[cfg(feature = "ui")]
 #[derive(laravel_rust_wayfinder::Page)]
 #[page("vendor/authentication/Login")]
 struct LoginPage {
+    /// Whether this browser was just signed out because its account may no longer sign in, such as a deactivated one.
+    deactivated: bool,
     /// Where the form signs in.
     action: String,
     /// The page that mails a link to choose a new password, while resetting is on.
@@ -57,10 +63,11 @@ struct LoginPage {
 /// Fails when the settings can't be read.
 #[cfg(feature = "ui")]
 #[laravel::auth::page(login)]
-pub async fn create(links: Inject<crate::ui::Links>) -> laravel::Result<laravel::inertia::Page> {
+pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> laravel::Result<laravel::inertia::Page> {
     let methods = crate::Methods::in_effect().await?;
 
     Ok(LoginPage {
+        deactivated: session.get::<bool>(DEACTIVATED).unwrap_or_default(),
         action: links.login()?,
         forgot_password: methods.password_reset().then(|| links.forgot_password()).transpose()?,
         register: methods.registration().then(|| links.register()).transpose()?,
@@ -135,7 +142,7 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
     session: &Session,
     home: &Home,
     request: &Request,
-    new_recovery_code: Option<String>,
+    shown: Option<ShowOnce>,
 ) -> laravel::Result<Response> {
     let wants_json = request.wants_json();
     let origin = request.origin();
@@ -144,8 +151,9 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
     remember::forget_this(request).await?;
     let logged_in = verified.login(auth, session).await?;
     if wants_json {
-        let answer = match new_recovery_code {
-            Some(code) => Json(serde_json::json!({ "recovery_code": code })).into_response(),
+        let answer = match shown {
+            Some(ShowOnce::Replacement(code)) => Json(serde_json::json!({ "recovery_code": code })).into_response(),
+            Some(ShowOnce::FirstSet(codes)) => Json(serde_json::json!({ "recovery_codes": codes })).into_response(),
             None => StatusCode::NO_CONTENT.into_response(),
         };
         return Ok(remembered(answer.with_cookie(logged_in.device), logged_in.remember));
@@ -154,8 +162,8 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
         .pull::<String>(INTENDED)
         .and_then(|url| own_page(&origin, &url))
         .map_or_else(|| home.url(), Ok)?;
-    let to = match new_recovery_code {
-        Some(code) => two_factor::challenge::show_first(session, &code, to)?,
+    let to = match shown {
+        Some(shown) => two_factor::challenge::show_first(session, &shown, to)?,
         None => to,
     };
 

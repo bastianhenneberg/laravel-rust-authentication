@@ -1,6 +1,7 @@
 import { Link, useForm } from '@inertiajs/react';
 import { type FormEvent } from 'react';
 
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
@@ -10,7 +11,12 @@ import { type PageProps } from '@/wayfinder/pages';
 import { GuestFrame } from '../../../vendor/authentication/frame';
 import { useTranslation } from '../../../vendor/authentication/i18n';
 
-export default function Login({ action, forgot_password, register }: PageProps<'vendor/authentication/Login'>) {
+export default function Login({
+    deactivated,
+    action,
+    forgot_password,
+    register,
+}: PageProps<'vendor/authentication/Login'>) {
     const { t } = useTranslation();
     const form = useForm({ email: '', password: '', remember: false });
 
@@ -21,6 +27,11 @@ export default function Login({ action, forgot_password, register }: PageProps<'
 
     return (
         <GuestFrame title={t('authentication.login.title')} description={t('authentication.login.description')}>
+            {deactivated && (
+                <Alert variant="destructive">
+                    <AlertDescription>{t('authentication.login.deactivated')}</AlertDescription>
+                </Alert>
+            )}
             <form onSubmit={submit} className="grid gap-6">
                 <Field data-invalid={form.errors.email ? true : undefined}>
                     <FieldLabel htmlFor="email">{t('authentication.login.email')}</FieldLabel>
