@@ -33,6 +33,7 @@ const KINDS: Record<AuthenticationEventKind, MessageKey> = {
     devices_ended: 'authentication.kinds.devices_ended',
     setting_loosened: 'authentication.kinds.setting_loosened',
     first_password_link_sent: 'authentication.kinds.first_password_link_sent',
+    first_password_link_made: 'authentication.kinds.first_password_link_made',
     address_changed: 'authentication.kinds.address_changed',
     magic_link_sent: 'authentication.kinds.magic_link_sent',
     magic_link_used: 'authentication.kinds.magic_link_used',

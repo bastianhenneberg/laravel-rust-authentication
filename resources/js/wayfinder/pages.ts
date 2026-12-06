@@ -27,7 +27,7 @@ export type AuthenticationDevices = { sessions: Array<AuthenticationSignedInDevi
 /**
  * What happened.
  */
-export type AuthenticationEventKind = "signed_in" | "sign_in_failed" | "locked_out" | "signed_out" | "sessions_ended" | "revoked" | "breach_check_failed" | "known_password" | "sign_in_refused" | "device_forgotten" | "password_reset" | "password_changed" | "registered" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "second_factor_failed" | "second_factor_spent" | "remembered" | "remember_cookie_stolen" | "devices_ended" | "setting_loosened" | "first_password_link_sent" | "address_changed" | "magic_link_sent" | "magic_link_used";
+export type AuthenticationEventKind = "signed_in" | "sign_in_failed" | "locked_out" | "signed_out" | "sessions_ended" | "revoked" | "breach_check_failed" | "known_password" | "sign_in_refused" | "device_forgotten" | "password_reset" | "password_changed" | "registered" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "second_factor_failed" | "second_factor_spent" | "remembered" | "remember_cookie_stolen" | "devices_ended" | "setting_loosened" | "first_password_link_sent" | "first_password_link_made" | "address_changed" | "magic_link_sent" | "magic_link_used";
 
 /**
  * Where the list stands among its pages, with the links to the one before and after.

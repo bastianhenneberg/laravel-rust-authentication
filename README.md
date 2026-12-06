@@ -89,6 +89,14 @@ a link by mail besides. Passkeys are not in this release. [Deutsch](README.de.md
   area. The log notes who sent it and the token. It is a reset link to the same page, and it works while resetting is
   switched off, for an account whose `awaits_first_password` says yes. It shares the window of reset links: one per
   account in 15 minutes, and the answer says how long to wait.
+- **A first password from the console**, for the first account of a new installation, when there is no administrator
+  yet to send a link, or when mail doesn't go out. `passwords::first_password_link_at_console` makes the link for an
+  application's own command, such as one that creates the account; it takes the command's `Console`, so no request can
+  make one. `authentication:first-password-link {email}` prints one for an account that already exists. The framework
+  makes reset tokens only in a request, so this link holds a token of the package's own, kept only as SHA-256. It goes
+  to the same page, works once, for 60 minutes, only while the account has the address, may sign in and awaits its
+  first password; a new one replaces the last. Spending it sets the password through the framework's reset, as every
+  reset link does. The log notes that it was made.
 - **Passwords as NIST asks.** At least 15 characters whatever the second factor's setting, no composition rules,
   at most 72 bytes (bcrypt's limit, refused rather than cut). That is 72 letters of plain ASCII, but fewer with
   umlauts or other scripts, which take two to four bytes each: a long passphrase full of them can hit it before NIST's
@@ -183,6 +191,7 @@ a link by mail besides. Passkeys are not in this release. [Deutsch](README.de.md
   wasn't them; at most one in ten minutes, switched off with the setting `new_device_mail`. Security mails name the
   contact the application gives with `security_contact`.
 - **`authentication:end-sessions {email}` and `--all`**, to sign an account or everyone out everywhere.
+- **`authentication:first-password-link {email}`**, to show a link to an account's first password (see above).
 - **One address per account.** `EmailAddress` trims and lowercases what it is given and writes an international domain
   in ASCII, so one mailbox has one way of writing it. It takes only addresses the framework sends mail to, and
   refuses lists, quoted local parts and invisible characters such as zero-width spaces or direction marks.

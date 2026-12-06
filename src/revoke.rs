@@ -6,7 +6,9 @@ use laravel::db::{self, col};
 use crate::security_log::{self, Kind, Origin};
 use crate::{AuthenticationUser, device};
 
-/// Ends every session of `user`, makes all its devices new and drops its reset link and its links to sign in. Call it
+/// Ends every session of `user`, makes all its devices new and drops the links that let someone in.
+///
+/// The links are its reset link, its links to sign in and the link to its first password made at the console. Call it
 /// when the account is deactivated or deleted, in the same transaction.
 ///
 /// A lock on new devices stays, so an account that is turned on again is no easier to guess. Even without this call,
@@ -30,6 +32,7 @@ pub async fn revoke_everything<U: AuthenticationUser>(user: &U) -> laravel::Resu
     device::renew(user).await?;
     drop_reset_link(user.auth_id()).await?;
     crate::magic_link::drop_open(user.auth_id()).await?;
+    crate::first_password::drop_open(user.auth_id()).await?;
 
     security_log::record(user.auth_id(), Kind::Revoked, &Origin::default()).await
 }

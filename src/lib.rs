@@ -21,6 +21,7 @@ mod device;
 pub mod devices;
 mod email;
 pub mod events;
+mod first_password;
 mod known_password;
 mod lockout;
 pub mod login;
@@ -322,6 +323,7 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
         app.migrations().add(migrations());
         app.discover(env!("CARGO_CRATE_NAME"));
         app.instance(two_factor::reset::ConsoleReset::of::<U>());
+        app.instance(first_password::ConsoleMaker::of::<U>());
         app.instance(self.home.clone());
         app.instance(self.two_factor_setup.clone());
         app.instance(self.contact.clone());

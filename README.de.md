@@ -98,6 +98,15 @@ einem Link per Mail. Passkeys sind in dieser Version nicht enthalten. [English](
   geschickt hat, und das Token. Es ist ein Link zum Zurücksetzen auf dieselbe Seite und gilt auch bei abgeschaltetem
   Zurücksetzen, für ein Konto, dessen `awaits_first_password` ja sagt. Er teilt sich das Fenster der Links zum
   Zurücksetzen: einer je Konto in 15 Minuten, und die Antwort sagt, wie lange zu warten ist.
+- **Ein erstes Passwort von der Konsole**, für das erste Konto einer neuen Installation, wenn es noch keinen
+  Administrator gibt, der einen Link schickt, oder wenn keine Mail hinausgeht. `passwords::first_password_link_at_console`
+  macht den Link für einen eigenen Befehl der Anwendung, etwa einen, der das Konto anlegt; es nimmt die `Console` des
+  Befehls, also kann keine Anfrage einen machen. `authentication:first-password-link {email}` gibt einen für ein Konto
+  aus, das es schon gibt. Das Framework macht Tokens zum Zurücksetzen nur in einer Anfrage, darum trägt dieser Link ein
+  eigenes Token des Pakets, gespeichert nur als SHA-256. Er führt auf dieselbe Seite, gilt einmal, 60 Minuten lang, nur
+  solange das Konto die Adresse hat, sich anmelden darf und auf sein erstes Passwort wartet; ein neuer ersetzt den
+  letzten. Wer ihn einlöst, setzt das Passwort über das Zurücksetzen des Frameworks, wie jeder Link zum Zurücksetzen.
+  Das Protokoll hält fest, dass er gemacht wurde.
 - **Passwörter, wie NIST es verlangt.** Mindestens 15 Zeichen, gleich wie der zweite Faktor eingestellt ist, keine
   Zusammensetzungsregeln, höchstens 72 Byte (Grenze von bcrypt, abgelehnt statt gekürzt). Das sind 72 Zeichen in
   einfachem ASCII, aber weniger mit Umlauten oder anderen Schriften, die zwei bis vier Byte je Zeichen brauchen: Eine
@@ -203,6 +212,7 @@ einem Link per Mail. Passkeys sind in dieser Version nicht enthalten. [English](
   ist, wenn man es nicht war; höchstens eine in zehn Minuten, abschaltbar mit der Einstellung `new_device_mail`.
   Sicherheits-Mails nennen den Kontakt, den die Anwendung mit `security_contact` angibt.
 - **`authentication:end-sessions {email}` und `--all`**, um ein Konto oder alle überall abzumelden.
+- **`authentication:first-password-link {email}`**, um einen Link zum ersten Passwort eines Kontos auszugeben (siehe oben).
 - **Eine Adresse je Konto.** `EmailAddress` entfernt Leerzeichen am Rand, schreibt klein und eine internationale
   Domain in ASCII, damit ein Postfach nur eine Schreibweise hat. Es nimmt nur Adressen, an die das Framework Mail
   schickt, und lehnt Listen, lokale Teile in Anführungszeichen und unsichtbare Zeichen wie Nullbreite oder

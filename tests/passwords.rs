@@ -600,3 +600,215 @@ async fn no_first_password_link_for_an_account_that_awaits_none(app: Application
 
     Ok(())
 }
+
+/// The token and the address in the fragment of the link a console command printed.
+fn printed_fragment(output: &str) -> (String, String) {
+    let link = output
+        .split_whitespace()
+        .find(|word| word.starts_with("http"))
+        .unwrap_or_default();
+    let (_, fragment) = link.split_once('#').unwrap_or_default();
+    let pairs: Vec<(String, String)> = form_urlencoded::parse(fragment.as_bytes()).into_owned().collect();
+    let value = |name: &str| {
+        pairs
+            .iter()
+            .find(|(key, _)| key == name)
+            .map_or_default(|(_, value)| value.clone())
+    };
+
+    (value("token"), value("email"))
+}
+
+/// The link to the first password of `email` that `authentication:first-password-link` prints.
+async fn console_link(app: &Application, email: &str) -> (String, String) {
+    let ran = app
+        .command(&format!("authentication:first-password-link {email}"))
+        .await;
+    ran.assert_successful();
+
+    printed_fragment(ran.output())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_first_password_link_from_the_console_works_once_while_resetting_is_switched_off(
+    app: Application,
+) -> laravel::Result<()> {
+    let newcomer = User::named("Newcomer").await?;
+    switch_resetting_off(&app).await?;
+    let events = event::fake();
+
+    let ran = app
+        .command("authentication:first-password-link Newcomer@Example.com")
+        .await;
+    ran.assert_successful()
+        .assert_output_contains("http://localhost/reset-password#token=")
+        .assert_error_output_contains("once, for 60 minutes");
+    let (token, email) = printed_fragment(ran.output());
+    assert_eq!(email, "newcomer@example.com");
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::user_id.eq(newcomer.id))
+        .filter(SecurityEvent::kind.eq(Kind::FirstPasswordLinkMade))
+        .first()
+        .await?;
+    assert_eq!(logged.map(|entry| entry.by_user_id), Some(None));
+    let stored: Vec<String> = laravel::db::table("authentication_first_password_links")
+        .pluck("token_hash")
+        .await?;
+    assert!(
+        stored.len() == 1 && !stored.contains(&token),
+        "only a hash of the token is stored"
+    );
+
+    reset(&app, &token, &email, NEW_PASSWORD).await.assert_no_content();
+    events.assert_dispatched_where::<PasswordChanged>(|event| event.user_id == newcomer.id && event.by_link);
+    app.post("/login")
+        .json(json!({ "email": "newcomer@example.com", "password": NEW_PASSWORD }))
+        .await
+        .assert_no_content();
+    // Spent, and its account chose its password: no second use, with resetting switched off or on...
+    reset(&app, &token, &email, "yet another long enough password")
+        .await
+        .assert_not_found();
+    switch(&app, "password_reset", true).await?;
+    reset(&app, &token, &email, "yet another long enough password")
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_application_makes_a_first_password_link_in_its_own_console_command(
+    app: Application,
+) -> laravel::Result<()> {
+    User::named("Newcomer").await?;
+    User::named("Ada").await?;
+
+    let ran = app.command("app:first-password-link newcomer@example.com").await;
+    ran.assert_successful();
+    let (token, email) = printed_fragment(ran.output());
+    app.command("app:first-password-link ada@example.com")
+        .await
+        .assert_exit_code(2);
+
+    reset(&app, &token, &email, NEW_PASSWORD).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_console_makes_no_first_password_link_for_an_account_that_awaits_none(
+    app: Application,
+) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let mut newcomer = User::named("Newcomer").await?;
+    update!(newcomer { is_active: false }).await?;
+
+    app.command("authentication:first-password-link ada@example.com")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("ada@example.com awaits no first password, or may not sign in.");
+    app.command("authentication:first-password-link newcomer@example.com")
+        .await
+        .assert_failed();
+    app.command("authentication:first-password-link nobody@example.com")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("No account has the address nobody@example.com.");
+    app.command("authentication:first-password-link not-an-address")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("That is no email address.");
+    let made = laravel::db::table("authentication_first_password_links")
+        .count()
+        .await?;
+    assert_eq!(made, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_new_first_password_link_from_the_console_replaces_the_last(app: Application) -> laravel::Result<()> {
+    User::named("Newcomer").await?;
+    let (first, email) = console_link(&app, "newcomer@example.com").await;
+    let (second, _) = console_link(&app, "newcomer@example.com").await;
+
+    reset(&app, &first, &email, NEW_PASSWORD)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+    reset(&app, &second, &email, NEW_PASSWORD).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_first_password_link_from_the_console_expires_after_an_hour(app: Application) -> laravel::Result<()> {
+    User::named("Newcomer").await?;
+    let (token, email) = console_link(&app, "newcomer@example.com").await;
+
+    app.travel(61.minutes());
+
+    reset(&app, &token, &email, NEW_PASSWORD)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+    app.command("authentication:prune").await.assert_successful();
+    let left = laravel::db::table("authentication_first_password_links")
+        .count()
+        .await?;
+    assert_eq!(left, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_first_password_link_from_the_console_holds_only_for_its_address_and_an_open_account(
+    app: Application,
+) -> laravel::Result<()> {
+    let mut newcomer = User::named("Newcomer").await?;
+    let (token, email) = console_link(&app, "newcomer@example.com").await;
+
+    reset(&app, &token, "ada@example.com", NEW_PASSWORD)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+    update!(newcomer {
+        email: "moved@example.com"
+    })
+    .await?;
+    reset(&app, &token, &email, NEW_PASSWORD)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+    reset(&app, &token, "moved@example.com", NEW_PASSWORD)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+
+    let (token, email) = console_link(&app, "moved@example.com").await;
+    let shut = newcomer.clone();
+    app.scope(async || laravel_rust_authentication::revoke_everything(&shut).await)
+        .await?;
+    reset(&app, &token, &email, NEW_PASSWORD)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_first_password_link_from_the_console_also_works_just_after_a_mailed_one(
+    app: Application,
+) -> laravel::Result<()> {
+    administrator(&app, "Root").await?;
+    let newcomer = User::named("Newcomer").await?;
+    let mail = mail::fake();
+    first_password_link(&app, &newcomer).await.assert_see("Sent");
+    let (mailed, _) = welcome_fragment(&mail);
+
+    let (token, email) = console_link(&app, "newcomer@example.com").await;
+    reset(&app, &token, &email, NEW_PASSWORD).await.assert_no_content();
+
+    // The password is chosen: the mailed link opens nothing any more...
+    reset(&app, &mailed, &email, "yet another long enough password")
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+
+    Ok(())
+}

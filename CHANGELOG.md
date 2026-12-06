@@ -4,6 +4,20 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [Unreleased]
+
+Run `laravel migrate` after updating: the links to a first password made at the console have a table of their own.
+Nothing of 0.2.0 changes.
+
+### Added
+
+- A link to an account's first password made at the console, for the first account of a new installation:
+  `passwords::first_password_link_at_console`, which takes the command's `Console`, returns a `ConsoleLink`, and the
+  command `authentication:first-password-link {email}`. It works once, for `CONSOLE_LINK_MINUTES` (60), on the page of
+  a reset link, also while resetting is switched off; the database keeps its token only as SHA-256. A new password,
+  `revoke_everything` and `authentication:prune` drop it.
+- `Kind::FirstPasswordLinkMade` in the security log, with its text in both languages.
+
 ## [0.2.0] - 2026-12-06
 
 Updating from 0.1.0, in the application:

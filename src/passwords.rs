@@ -7,6 +7,7 @@
 //! browser it happened in a known device, because whoever reads the mail is the owner.
 
 use laravel::auth::{Auth, Passwords};
+use laravel::console::Console;
 use laravel::db;
 use laravel::hash::Password;
 use laravel::mail::{self, Mailable};
@@ -15,6 +16,8 @@ use laravel::rate_limit::{self, Limit};
 use laravel::validation::{InvalidInput, ValidRequest, invalid};
 
 use crate::events::PasswordChanged;
+use crate::first_password::OpenLink;
+pub use crate::first_password::{CONSOLE_LINK_MINUTES, ConsoleLink};
 use crate::mail::{PasswordChangedNotice, ResetPasswordLink};
 use crate::password_rules::{Context, normalized, refusal};
 use crate::security_log::{self, Kind, Origin};
@@ -93,6 +96,7 @@ pub async fn change<U: AuthenticationUser>(
         device::forget_all(&changed).await?;
         crate::revoke::drop_reset_link(changed.auth_id()).await?;
         crate::magic_link::drop_open(changed.auth_id()).await?;
+        crate::first_password::drop_open(changed.auth_id()).await?;
         security_log::record(sudo.user().auth_id(), Kind::PasswordChanged, &origin).await?;
         PasswordChanged {
             user_id: changed.auth_id(),
@@ -232,7 +236,8 @@ pub async fn store<U: AuthenticationUser>(
 /// # Errors
 ///
 /// [`INVALID_LINK`] on `email` for a link that doesn't work; `404` while resetting is switched off, unless the link
-/// is one to the first password of an account that [awaits it](AuthenticationUser::awaits_first_password).
+/// is one to the first password of an account that [awaits it](AuthenticationUser::awaits_first_password), mailed or
+/// [made at the console](first_password_link_at_console).
 pub async fn update<U: AuthenticationUser>(
     passwords: Passwords<U>,
     contact: Inject<SecurityContact>,
@@ -244,14 +249,19 @@ pub async fn update<U: AuthenticationUser>(
         return throttle::refuse(request, "email", throttled);
     }
     let email = chosen.email.as_str();
-    let owner = passwords
+    let mailed = passwords
         .validate(email, &chosen.token)
         .await?
         .filter(AuthenticationUser::may_sign_in)
         .filter(|owner| resetting || owner.awaits_first_password());
-    let Some(owner) = owner else {
-        laravel::abort_unless(resetting, 404)?;
-        invalid!(email => INVALID_LINK);
+    let (owner, made_at_console) = if let Some(owner) = mailed {
+        (owner, None)
+    } else {
+        let Some((link, owner)) = OpenLink::find::<U>(&chosen.token, email).await? else {
+            laravel::abort_unless(resetting, 404)?;
+            invalid!(email => INVALID_LINK);
+        };
+        (owner, Some(link))
     };
 
     let origin = Origin::of(request);
@@ -259,11 +269,14 @@ pub async fn update<U: AuthenticationUser>(
         invalid!(password => refusal);
     }
     let user = db::transaction(async |_| {
-        let user = passwords
-            .reset(email, &chosen.token, &normalized(&chosen.password))
-            .await?;
+        let password = normalized(&chosen.password);
+        let user = match &made_at_console {
+            Some(link) => link.spend(&passwords, email, &password).await?,
+            None => passwords.reset(email, &chosen.token, &password).await?,
+        };
         device::forget_all(&user).await?;
         crate::magic_link::drop_open(user.auth_id()).await?;
+        crate::first_password::drop_open(user.auth_id()).await?;
         security_log::record(user.auth_id(), Kind::PasswordReset, &origin).await?;
         PasswordChanged {
             user_id: user.auth_id(),
@@ -304,7 +317,7 @@ pub async fn update<U: AuthenticationUser>(
 }
 
 /// The link in the mail: the page's path on `APP_URL`, with the token and the address in the fragment.
-fn link(page: &str, token: &str, email: &str) -> String {
+pub(crate) fn link(page: &str, token: &str, email: &str) -> String {
     let fragment = form_urlencoded::Serializer::new(String::new())
         .append_pair("token", token)
         .append_pair("email", email)
@@ -406,6 +419,42 @@ where
     .await?;
 
     Ok(FirstPasswordLink::Sent)
+}
+
+/// Makes `user`, an account that awaits its first password, a link to choose it, for a console command to show.
+///
+/// It is for the first account of a new installation, which has no administrator yet to send one, or for when mail
+/// doesn't go out.
+/// Only a console command holds a [`Console`], so no request can make a link this way: whoever runs the command holds
+/// the server. The link opens the page of a reset link, also while resetting is switched off, and works once, for
+/// [`CONSOLE_LINK_MINUTES`], only while the account still has the address, may sign in and awaits its first password.
+/// A new one replaces the account's last; a password set by any link or by its owner and
+/// [`revoke_everything`](crate::revoke_everything) drop it. The database keeps its token only as SHA-256, and the
+/// account's log notes that it was made. It is `None` for an account that awaits no first password or may not sign in.
+///
+/// ```ignore
+/// #[command("users:first-password-link")]
+/// async fn first_password_link(email: String, console: &mut Console) -> laravel::Result<u8> {
+///     let Some(user) = User::query().filter(User::email.eq(email)).first().await? else {
+///         return Ok(1);
+///     };
+///     match passwords::first_password_link_at_console(console, &user).await? {
+///         Some(link) => console.line(link.expose()),
+///         None => console.error("This account chose its password already."),
+///     }
+///
+///     Ok(0)
+/// }
+/// ```
+///
+/// # Errors
+///
+/// Fails when the link can't be stored.
+pub async fn first_password_link_at_console<U: AuthenticationUser>(
+    _console: &mut Console,
+    user: &U,
+) -> laravel::Result<Option<ConsoleLink>> {
+    crate::first_password::make(user, &laravel::url::route(update::<U>, ())?).await
 }
 
 /// What [`check`] found.

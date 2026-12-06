@@ -234,6 +234,21 @@ async fn first_password_link(
     Ok(format!("{sent:?}").into_response())
 }
 
+/// The application's own console command for the link to a first password, as an application builds one around the
+/// account it just created: it prints only the link.
+#[laravel::console::command("app:first-password-link")]
+async fn first_password_link_at_console(email: String, console: &mut laravel::console::Console) -> laravel::Result<u8> {
+    let Some(user) = User::query().filter(User::email.eq(email)).first().await? else {
+        return Ok(1);
+    };
+    let Some(link) = passwords::first_password_link_at_console(console, &user).await? else {
+        return Ok(2);
+    };
+    console.line(link.expose());
+
+    Ok(0)
+}
+
 /// The application's change of an address, after sudo: the address itself is the application's.
 async fn moved(
     actor: Authenticated<User>,
@@ -334,6 +349,9 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
             auth.discover(env!("CARGO_CRATE_NAME"));
             #[cfg(feature = "ui")]
             auth.discover("laravel_rust_authentication");
+        })
+        .with_commands(|commands, _| {
+            commands.discover(env!("CARGO_CRATE_NAME"));
         })
         .with_providers(move |providers| {
             providers.add(provider);

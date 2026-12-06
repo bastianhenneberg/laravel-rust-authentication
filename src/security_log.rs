@@ -71,6 +71,8 @@ pub enum Kind {
     SettingLoosened,
     /// Whoever looks after accounts mailed it a link to choose its first password.
     FirstPasswordLinkSent,
+    /// A link to choose its first password was made at the console.
+    FirstPasswordLinkMade,
     /// Its address changed, by its owner or by whoever looks after accounts.
     AddressChanged,
     /// It was mailed a link to sign in with.

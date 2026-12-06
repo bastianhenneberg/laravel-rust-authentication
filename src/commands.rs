@@ -7,6 +7,7 @@ use laravel::db::{self, col};
 use laravel::schedule::{self, Schedule};
 
 use crate::EmailAddress;
+use crate::first_password::{CONSOLE_LINK_MINUTES, ConsoleMaker, Made};
 use crate::security_log::{self, Kind, Origin};
 use crate::two_factor::reset::{self, ConsoleReset};
 
@@ -16,9 +17,10 @@ pub async fn prune(console: &mut Console) -> laravel::Result<()> {
     let deleted = security_log::prune().await?;
     let sign_ups = crate::registration::prune().await?;
     let links = crate::magic_link::prune().await?;
+    let first_password_links = crate::first_password::prune().await?;
     console.success(format!(
-        "Deleted {deleted} entries of the security log, {sign_ups} unconfirmed sign-ups and {links} links to sign in that \
-         no longer work."
+        "Deleted {deleted} entries of the security log, {sign_ups} unconfirmed sign-ups, {links} links to sign in and \
+         {first_password_links} links to a first password that no longer work."
     ));
 
     Ok(())
@@ -100,6 +102,40 @@ pub async fn reset_two_factor(
         }
         reset::Console::NoSecondFactor => {
             console.error(format!("{email} has no second factor."));
+            Err(laravel::abort(1))
+        }
+    }
+}
+
+/// Show a link to an account's first password, for the first account of a new installation or when mail doesn't go
+/// out; it works once, for 60 minutes, and replaces the account's last. Only for an account that awaits its first
+/// password: hand the link only to its owner.
+#[command("authentication:first-password-link")]
+pub async fn first_password_link(
+    /// The account's address.
+    email: String,
+    maker: Inject<ConsoleMaker>,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let Ok(email) = EmailAddress::parse(&email) else {
+        console.error("That is no email address.");
+        return Err(laravel::abort(1));
+    };
+
+    match maker.run(email.clone()).await? {
+        Made::Link(link) => {
+            console.line(link.expose());
+            console.success(format!(
+                "The link above chooses the first password of {email}, once, for {CONSOLE_LINK_MINUTES} minutes."
+            ));
+            Ok(())
+        }
+        Made::NoAccount => {
+            console.error(format!("No account has the address {email}."));
+            Err(laravel::abort(1))
+        }
+        Made::NotAwaited => {
+            console.error(format!("{email} awaits no first password, or may not sign in."));
             Err(laravel::abort(1))
         }
     }
