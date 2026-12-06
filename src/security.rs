@@ -9,10 +9,11 @@ use crate::devices::{self, Devices};
 use crate::two_factor::{self, Status, challenge};
 use crate::{AuthenticationUser, Methods, TwoFactor, passwords, security_log, sudo};
 
-/// Confirming who one is, which the changes on a page ask for first.
+/// Confirming who one is, which the changes on a page ask for first: a prop for the `ConfirmAccess` component that
+/// `authentication:ui` writes, on the application's own pages too.
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "AuthenticationConfirmation")]
-pub(crate) struct Confirmation {
+pub struct Confirmation {
     /// Where the password, and the code of an account with a second factor, confirm it.
     action: String,
     /// Whether this session confirmed it in the last 15 minutes.
@@ -23,7 +24,11 @@ pub(crate) struct Confirmation {
 
 impl Confirmation {
     /// How `user` confirms who they are in `session`.
-    pub(crate) async fn of<U: AuthenticationUser>(user: &U, session: &Session) -> laravel::Result<Self> {
+    ///
+    /// # Errors
+    ///
+    /// Fails when the route to confirm has no URL or the second factor can't be looked up.
+    pub async fn of<U: AuthenticationUser>(user: &U, session: &Session) -> laravel::Result<Self> {
         Ok(Self {
             action: laravel::url::route(sudo::store::<U>, ())?,
             confirmed: sudo::Sudo::current(session, user).is_some(),

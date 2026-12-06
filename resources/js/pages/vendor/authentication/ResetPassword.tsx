@@ -32,9 +32,11 @@ export default function ResetPassword({ action, forgot_password }: PageProps<'ve
     if (fragment && (!token || !email)) {
         return (
             <GuestFrame title={t('authentication.reset.title')} description={t('authentication.reset.missing')}>
-                <Button asChild className="w-full">
-                    <Link href={forgot_password}>{t('authentication.reset.again')}</Link>
-                </Button>
+                {forgot_password && (
+                    <Button asChild className="w-full">
+                        <Link href={forgot_password}>{t('authentication.reset.again')}</Link>
+                    </Button>
+                )}
             </GuestFrame>
         );
     }
@@ -81,11 +83,13 @@ export default function ResetPassword({ action, forgot_password }: PageProps<'ve
                 </Button>
             </form>
 
-            <p className="text-center text-sm">
-                <Link href={forgot_password} className="underline underline-offset-4">
-                    {t('authentication.reset.again')}
-                </Link>
-            </p>
+            {forgot_password && (
+                <p className="text-center text-sm">
+                    <Link href={forgot_password} className="underline underline-offset-4">
+                        {t('authentication.reset.again')}
+                    </Link>
+                </p>
+            )}
         </GuestFrame>
     );
 }

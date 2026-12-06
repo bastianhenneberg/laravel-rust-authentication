@@ -126,6 +126,13 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
         async { Ok(false) }
     }
 
+    /// Whether an administrator created the account and it waits for its owner to choose the first password, through
+    /// the link [`send_first_password_link`](crate::passwords::send_first_password_link) mails. Such a link works
+    /// while resetting passwords is switched off; no account waits unless given.
+    fn awaits_first_password(&self) -> bool {
+        false
+    }
+
     /// The language of the package's mails to this account.
     fn mail_locale(&self) -> Locale;
 

@@ -62,7 +62,11 @@ magic links besides. [Deutsch](README.de.md)
   else's address can't spoil theirs right away, and a mailbox gets at most four an hour. A reset ends every session,
   makes every other device new, lifts the lock on new devices and mails the owner; it signs nobody in, so it never skips
   a second factor. The event `PasswordChanged` lets the application end what the old password let in, such as API
-  tokens.
+  tokens; its `by_link` says the password came by a link from the account's mail, which proves the address.
+- **A first password.** For an account an administrator created, `passwords::send_first_password_link` mails a link in
+  the application's own mail. It is a reset link to the same page, and it works while resetting is switched off, for an
+  account whose `awaits_first_password` says yes. It shares the window of reset links: one per account in 15 minutes,
+  and the answer says how long to wait.
 - **Passwords as NIST asks.** At least 15 characters whatever the second factor's setting, no composition rules,
   at most 72 bytes (bcrypt's limit, refused rather than cut). That is 72 letters of plain ASCII, but fewer with
   umlauts or other scripts, which take two to four bytes each: a long passphrase full of them can hit it before NIST's
@@ -95,7 +99,13 @@ magic links besides. [Deutsch](README.de.md)
   for. `PUT /password` sets a new password after it, signs out every other session and keeps this browser signed in and
   known (`423` without sudo, as in Laravel). The 15 minutes are the price of not asking for the current password in
   every form: whoever takes over the session within them can change the password without knowing it. They count from the
-  confirmation and don't grow with use.
+  confirmation and don't grow with use. The application's own changes that a stranger at an open screen must not make
+  ask for the same `Sudo`: `Sudo::current` before the change, `sudo::required` as the answer without it, and with the
+  `ui` feature the prop `security::Confirmation` for the `ConfirmAccess` component on its page.
+- **The password for a single change.** `passwords::check` asks the password alone, for one change of the application
+  that a stranger at an open screen must not make, such as creating an API token. It counts a wrong password toward the
+  lock and shares the six tries a minute per client with confirming. A change to what protects the account asks for a
+  `Sudo` instead.
 - **Two-factor sign-in with an authenticator app.** Among `account_routes`, `POST /two-factor` starts a setup after
   sudo: a secret of 160 random bits, kept encrypted with `APP_KEY`, shown by `GET /two-factor` to a session with sudo
   as a QR code in SVG, an `otpauth://` link and in groups of four, until a code confirms it with `PUT /two-factor`.

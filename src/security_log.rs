@@ -68,6 +68,8 @@ pub enum Kind {
     DevicesEnded,
     /// It saved a sign-in setting that opens something, after confirming who it is.
     SettingLoosened,
+    /// Whoever looks after accounts mailed it a link to choose its first password.
+    FirstPasswordLinkSent,
 }
 
 /// One entry of the log.

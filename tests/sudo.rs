@@ -166,7 +166,7 @@ async fn a_new_password_signs_out_everywhere_else_and_keeps_this_browser_known(
         .with_cookies_from(&elsewhere)
         .await
         .assert_redirect_to("/login");
-    events.assert_dispatched_where::<PasswordChanged>(|event| event.user_id == ada.id);
+    events.assert_dispatched_where::<PasswordChanged>(|event| event.user_id == ada.id && !event.by_link);
     mail.assert_queued_where::<PasswordChangedNotice>(|queued| {
         queued.has_to("ada@example.com") && queued.text().is_some_and(|text| text.contains("security@example.com"))
     });
@@ -254,4 +254,38 @@ fn reset_token(mail: &mail::MailFake) -> String {
     let token = text.split("#token=").nth(1).unwrap_or_default();
 
     token.split('&').next().unwrap_or_default().to_owned()
+}
+
+async fn create_key(app: &Application, session: &TestResponse, password: &str) -> TestResponse {
+    app.post("/keys")
+        .with_cookies_from(session)
+        .json(json!({ "password": password }))
+        .await
+}
+
+#[laravel::test(app = common::create)]
+async fn a_password_check_counts_toward_the_lock_and_shares_the_tries_of_sudo(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com", 1).await;
+
+    create_key(&app, &session, PASSWORD)
+        .await
+        .assert_ok()
+        .assert_see("Right");
+    create_key(&app, &session, "a wrong password")
+        .await
+        .assert_ok()
+        .assert_see("Wrong");
+    let failures =
+        laravel::db::query!("SELECT password_failures::bigint FROM authentication_accounts WHERE user_id = {ada.id}")
+            .scalar::<i64>()
+            .await?;
+    assert_eq!(failures, Some(1));
+
+    for _ in 0..4 {
+        confirm(&app, &session, "a wrong password").await.assert_status(422);
+    }
+    create_key(&app, &session, PASSWORD).await.assert_see("Throttled");
+
+    Ok(())
 }

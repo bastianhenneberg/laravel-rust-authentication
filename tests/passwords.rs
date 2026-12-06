@@ -152,7 +152,7 @@ async fn a_reset_ends_every_session_signs_nobody_in_and_tells_the_owner(app: App
         .with_cookies_from(&elsewhere)
         .await
         .assert_redirect_to("/login");
-    events.assert_dispatched_where::<PasswordChanged>(|event| event.user_id == ada.id);
+    events.assert_dispatched_where::<PasswordChanged>(|event| event.user_id == ada.id && event.by_link);
     mail.assert_queued_where::<PasswordChangedNotice>(|queued| {
         queued.has_to("ada@example.com") && queued.text().is_some_and(|text| text.contains("security@example.com"))
     });
@@ -367,6 +367,138 @@ async fn a_mailbox_gets_at_most_four_reset_links_an_hour(app: Application) -> la
     laravel::task::sleep(200.milliseconds()).await;
 
     mail.assert_queued_times::<ResetPasswordLink>(4);
+
+    Ok(())
+}
+
+/// The token and the address in the fragment of the link in the last welcome mail.
+fn welcome_fragment(mail: &mail::MailFake) -> (String, String) {
+    let queued = mail.queued::<common::Welcome>();
+    let text = queued.last().and_then(|queued| queued.text()).unwrap_or_default();
+    let (_, fragment) = text.split_once('#').unwrap_or_default();
+    let pairs: Vec<(String, String)> = form_urlencoded::parse(fragment.trim().as_bytes())
+        .into_owned()
+        .collect();
+    let value = |name: &str| {
+        pairs
+            .iter()
+            .find(|(key, _)| key == name)
+            .map_or_default(|(_, value)| value.clone())
+    };
+
+    (value("token"), value("email"))
+}
+
+async fn switch_resetting_off(app: &Application) -> laravel::Result<()> {
+    app.scope(laravel_rust_authentication::Methods::current).await?;
+    laravel::db::table("features")
+        .filter(laravel::db::col("name").eq("authentication_methods"))
+        .update(laravel::db::values! { value: json!({ "password_reset": false }).to_string() })
+        .await?;
+
+    Ok(())
+}
+
+/// An administrator signed in, who confirmed who they are and mails `user` the link to its first password.
+async fn first_password_link(app: &Application, user: &User) -> TestResponse {
+    let admin = app
+        .post("/login")
+        .json(json!({ "email": "root@example.com", "password": PASSWORD }))
+        .await;
+    admin.assert_no_content();
+    let confirmed = app
+        .post("/profile/confirm-password")
+        .with_cookies_from(&admin)
+        .json(json!({ "password": PASSWORD }))
+        .await;
+    confirmed.assert_no_content();
+
+    app.post(format!("/users/{}/first-password-link", user.id))
+        .with_cookies_from(&confirmed)
+        .json(json!({}))
+        .await
+}
+
+#[laravel::test(app = common::create)]
+async fn a_first_password_link_works_while_resetting_is_switched_off(app: Application) -> laravel::Result<()> {
+    User::named("Root").await?;
+    let newcomer = User::named("Newcomer").await?;
+    switch_resetting_off(&app).await?;
+    let mail = mail::fake();
+    let events = event::fake();
+
+    first_password_link(&app, &newcomer)
+        .await
+        .assert_ok()
+        .assert_see("Sent");
+    mail.assert_queued_where::<common::Welcome>(|queued| {
+        queued.has_to("newcomer@example.com")
+            && queued
+                .text()
+                .is_some_and(|text| text.contains("http://localhost/reset-password#token="))
+    });
+    let (token, email) = welcome_fragment(&mail);
+    let root = User::query()
+        .filter(User::name.eq("Root"))
+        .first()
+        .await?
+        .map(|root| root.id);
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::user_id.eq(newcomer.id))
+        .filter(SecurityEvent::kind.eq(Kind::FirstPasswordLinkSent))
+        .first()
+        .await?;
+    assert_eq!(logged.and_then(|entry| entry.by_user_id), root);
+
+    reset(&app, &token, &email, NEW_PASSWORD).await.assert_no_content();
+    events.assert_dispatched_where::<PasswordChanged>(|event| event.user_id == newcomer.id && event.by_link);
+    forgot(&app, "newcomer@example.com").await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_reset_link_of_an_account_that_awaits_nothing_stops_when_resetting_is_switched_off(
+    app: Application,
+) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let mail = mail::fake();
+    forgot(&app, "ada@example.com").await.assert_status(202);
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
+    let (token, email) = fragment(&mail);
+
+    switch_resetting_off(&app).await?;
+
+    reset(&app, &token, &email, NEW_PASSWORD).await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn an_account_gets_one_first_password_link_in_fifteen_minutes(app: Application) -> laravel::Result<()> {
+    User::named("Root").await?;
+    let newcomer = User::named("Newcomer").await?;
+    let mail = mail::fake();
+
+    first_password_link(&app, &newcomer).await.assert_see("Sent");
+    first_password_link(&app, &newcomer).await.assert_see("Wait");
+    app.travel(15.minutes());
+    first_password_link(&app, &newcomer).await.assert_see("Sent");
+
+    mail.assert_queued_times::<common::Welcome>(2);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn no_first_password_link_for_an_account_that_awaits_none(app: Application) -> laravel::Result<()> {
+    User::named("Root").await?;
+    let ada = User::named("Ada").await?;
+    let mail = mail::fake();
+
+    first_password_link(&app, &ada).await.assert_see("NotAwaited");
+
+    mail.assert_queued_times::<common::Welcome>(0);
 
     Ok(())
 }

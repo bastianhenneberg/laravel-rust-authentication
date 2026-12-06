@@ -64,6 +64,16 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
         expect(screen.queryByRole('button', { name: text(locale, 'authentication.reset.submit') })).toBeNull();
     });
 
+    it('offers no new link while resetting is switched off, for the link to a first password', async () => {
+        opened('#token=abc123&email=ada%40example.com');
+        render(<ResetPassword action="/reset-password" forgot_password={null} />, { wrapper: Ui });
+
+        expect(
+            await screen.findByText(text(locale, 'authentication.reset.for', { email: 'ada@example.com' })),
+        ).toBeTruthy();
+        expect(screen.queryByRole('link', { name: text(locale, 'authentication.reset.again') })).toBeNull();
+    });
+
     it('sends the token of the confirmation link in the body, with the password', async () => {
         opened('#token=xyz789');
         render(<ConfirmRegistration action="/register/confirmation" register="/register" />, { wrapper: Ui });

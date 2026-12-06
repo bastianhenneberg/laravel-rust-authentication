@@ -62,6 +62,8 @@ pub struct SignedOut {
 pub struct PasswordChanged {
     /// The account.
     pub user_id: i64,
+    /// Whether it came by a link from the account's mail, which proves that its owner reads that mailbox.
+    pub by_link: bool,
 }
 
 /// A person confirmed their sign-up, and the application made an account of it.

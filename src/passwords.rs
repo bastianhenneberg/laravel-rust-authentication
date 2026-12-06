@@ -95,6 +95,7 @@ pub async fn change<U: AuthenticationUser>(
         security_log::record(sudo.user().auth_id(), Kind::PasswordChanged, &origin).await?;
         PasswordChanged {
             user_id: changed.auth_id(),
+            by_link: false,
         }
         .dispatch()
         .await?;
@@ -139,8 +140,8 @@ struct ForgotPasswordPage {
 struct ResetPasswordPage {
     /// Where the form sets the new password, with `PUT`.
     action: String,
-    /// The page to ask for a new link.
-    forgot_password: String,
+    /// The page to ask for a new link, while resetting is switched on.
+    forgot_password: Option<String>,
 }
 
 /// `GET /forgot-password`, with the `ui` feature: the page that mails a link to choose a new password.
@@ -159,19 +160,25 @@ pub async fn create(links: Inject<crate::ui::Links>) -> laravel::Result<laravel:
     .render())
 }
 
-/// `GET /reset-password`, with the `ui` feature: the page the link in the mail opens, without the token, which stays
-/// in the fragment. It sends no `Referer` anywhere.
+/// `GET /reset-password`, with the `ui` feature: the page the link in the mail opens.
+///
+/// It comes without the token, which stays in the fragment, and sends no `Referer` anywhere. It is also there while
+/// resetting is switched off, for the link to a first password.
 ///
 /// # Errors
 ///
-/// `404` while resetting is switched off.
+/// Fails when the settings can't be read.
 #[cfg(feature = "ui")]
 pub async fn edit(links: Inject<crate::ui::Links>) -> laravel::Result<Response> {
-    switched_on().await?;
+    let forgot_password = if Methods::current().await?.password_reset() {
+        Some(links.forgot_password()?)
+    } else {
+        None
+    };
 
     Ok(ResetPasswordPage {
         action: links.reset_password()?,
-        forgot_password: links.forgot_password()?,
+        forgot_password,
     }
     .render()
     .into_response()
@@ -223,23 +230,26 @@ pub async fn store<U: AuthenticationUser>(
 ///
 /// # Errors
 ///
-/// [`INVALID_LINK`] on `email` for a link that doesn't work; `404` while resetting is switched off.
+/// [`INVALID_LINK`] on `email` for a link that doesn't work; `404` while resetting is switched off, unless the link
+/// is one to the first password of an account that [awaits it](AuthenticationUser::awaits_first_password).
 pub async fn update<U: AuthenticationUser>(
     passwords: Passwords<U>,
     contact: Inject<SecurityContact>,
     chosen: ValidRequest<NewPassword>,
 ) -> laravel::Result<Response> {
-    switched_on().await?;
+    let resetting = Methods::current().await?.password_reset();
     let request = chosen.request();
     if let Some(throttled) = throttle::client(request, "reset-password").await? {
         return throttle::refuse(request, "email", throttled);
     }
     let email = chosen.email.as_str();
-    let Some(owner) = passwords
+    let owner = passwords
         .validate(email, &chosen.token)
         .await?
         .filter(AuthenticationUser::may_sign_in)
-    else {
+        .filter(|owner| resetting || owner.awaits_first_password());
+    let Some(owner) = owner else {
+        laravel::abort_unless(resetting, 404)?;
         invalid!(email => INVALID_LINK);
     };
 
@@ -255,6 +265,7 @@ pub async fn update<U: AuthenticationUser>(
         security_log::record(user.auth_id(), Kind::PasswordReset, &origin).await?;
         PasswordChanged {
             user_id: user.auth_id(),
+            by_link: true,
         }
         .dispatch()
         .await?;
@@ -320,6 +331,139 @@ fn context_of<U: AuthenticationUser>(user: &U) -> Context {
     Context::of(Some(user.name()), user.email(), user.context_words())
 }
 
+/// What became of a link to a first password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FirstPasswordLink {
+    /// It is on its way.
+    Sent,
+    /// A link went out less than 15 minutes ago and still works; a new one may go out in `seconds`.
+    Wait {
+        /// Seconds until a new link may go out.
+        seconds: u64,
+    },
+    /// None went out: the account doesn't [await its first password](AuthenticationUser::awaits_first_password), or
+    /// may not sign in.
+    NotAwaited,
+}
+
+/// Mails `user`, which an administrator created, a link to choose its first password.
+///
+/// The mail is the one `mail` makes from the account and the link. The administrator confirmed who they are with
+/// `sudo`; whether they may look after `user` at all, the application decides before. The link opens the page of a reset link, also while resetting is switched
+/// off, and works like one: its token in the fragment, once, for 60 minutes. One link of either kind goes out per
+/// account in 15 minutes. The account's log notes who sent it.
+///
+/// Only a confirmation the session holds makes a [`Sudo`]; no code can make one up:
+///
+/// ```compile_fail,E0451
+/// fn forge<U>(user: &U) -> laravel_rust_authentication::Sudo<'_, U> {
+///     laravel_rust_authentication::Sudo { user }
+/// }
+/// ```
+///
+/// # Errors
+///
+/// Fails when the link can't be stored or the mail can't be queued.
+pub async fn send_first_password_link<U, M>(
+    sudo: &Sudo<'_, U>,
+    passwords: &Passwords<U>,
+    user: &U,
+    mail: impl FnOnce(&U, String) -> M + Send,
+    request: &Request,
+) -> laravel::Result<FirstPasswordLink>
+where
+    U: AuthenticationUser,
+    M: Mailable + 'static,
+{
+    if !user.awaits_first_password() || !user.may_sign_in() {
+        return Ok(FirstPasswordLink::NotAwaited);
+    }
+    let email = user.email();
+    if let Some(throttled) = throttle::take(&link_window(email), one_per_window()).await? {
+        return Ok(FirstPasswordLink::Wait {
+            seconds: throttled.seconds,
+        });
+    }
+
+    let page = laravel::url::route(update::<U>, ())?;
+    passwords
+        .send_reset_link_with(email, async |user, token| {
+            let url = link(&page, &token, email);
+
+            mail::to(user.email()).queue(mail(&user, url)).await
+        })
+        .await?;
+    security_log::record_by(
+        user.auth_id(),
+        Some(sudo.user().auth_id()),
+        Kind::FirstPasswordLinkSent,
+        &Origin::of(request),
+    )
+    .await?;
+
+    Ok(FirstPasswordLink::Sent)
+}
+
+/// What [`check`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PasswordCheck {
+    /// The password is the account's.
+    Right,
+    /// It is not; counted toward the lock on new devices.
+    Wrong,
+    /// Too many tries from this client: the next may come in `seconds`.
+    Throttled {
+        /// Seconds until the next try.
+        seconds: u64,
+    },
+}
+
+/// Checks that `password` is `user`'s, before a single change that a stranger at an open screen must not make.
+///
+/// A wrong password counts toward the lock on new devices, and the six tries a minute per client are the ones
+/// confirming with [`Sudo`] has.
+///
+/// This asks for the password alone, for a package whose interface wants just that, such as a confirmation of the
+/// permissions package. Wherever the application can, it asks for a [`Sudo`] instead: one confirmation for a while,
+/// which an account with a second factor confirms with a code too. A wrong password lands in the account's log, and an
+/// account without a password costs a hash all the same, so the answer takes as long.
+///
+/// # Errors
+///
+/// Fails when the tries can't be counted.
+pub async fn check<U: AuthenticationUser>(
+    user: &U,
+    password: &Password,
+    request: &Request,
+) -> laravel::Result<PasswordCheck> {
+    if let Some(throttled) = throttle::client(request, "confirm-password").await? {
+        return Ok(PasswordCheck::Throttled {
+            seconds: throttled.seconds,
+        });
+    }
+    let matches = match user.auth_password() {
+        Some(stored) => crate::password_rules::matches(password, stored).await,
+        None => laravel::hash::make(password).await.map(|_| false)?,
+    };
+    if !matches {
+        crate::login::failed(user, true, &Origin::of(request)).await?;
+        return Ok(PasswordCheck::Wrong);
+    }
+
+    Ok(PasswordCheck::Right)
+}
+
+/// The key of the 15 minutes in which `email` gets one link.
+fn link_window(email: &str) -> String {
+    format!("authentication:reset-link:{email}")
+}
+
+fn one_per_window() -> Limit {
+    Limit::per(1, LINK_LASTS_AT_LEAST_MINUTES.minutes())
+}
+
 /// Mails the account of `email`, if it may sign in, the link to choose a new password in the mail `mail` makes.
 ///
 /// A new link replaces a waiting one only 15 minutes after it went out: whoever asks for links for someone else's
@@ -334,8 +478,7 @@ where
     M: Mailable + 'static,
 {
     let page = laravel::url::route(update::<U>, ())?;
-    let one_per_window = Limit::per(1, LINK_LASTS_AT_LEAST_MINUTES.minutes());
-    if rate_limit::attempt(&format!("authentication:reset-link:{email}"), one_per_window)
+    if rate_limit::attempt(&link_window(email), one_per_window())
         .await?
         .is_err()
     {

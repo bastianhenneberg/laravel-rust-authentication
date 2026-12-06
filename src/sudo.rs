@@ -133,9 +133,15 @@ pub async fn store<U: AuthenticationUser>(
     Ok(Redirect::back().into_response())
 }
 
-/// The answer to a change that needs a confirmation the session doesn't have: `423` with [`REQUIRED`] for a JSON
-/// client, as Laravel answers; a browser goes back with [`REQUIRED`] on `password`.
-pub(crate) fn required(request: &Request) -> laravel::Result<Response> {
+/// The answer to a change that needs a confirmation the session doesn't have, also for the application's own changes.
+///
+/// A JSON client gets `423` with [`REQUIRED`], as Laravel answers; a browser goes back with [`REQUIRED`] on
+/// `password`.
+///
+/// # Errors
+///
+/// For a browser, always: [`REQUIRED`] on `password`.
+pub fn required(request: &Request) -> laravel::Result<Response> {
     if request.wants_json() {
         return Ok((StatusCode::LOCKED, Json(serde_json::json!({ "message": REQUIRED }))).into_response());
     }

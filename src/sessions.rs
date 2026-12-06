@@ -65,7 +65,10 @@ pub async fn create(links: Inject<crate::ui::Links>) -> laravel::Result<laravel:
         forgot_password: methods.password_reset().then(|| links.forgot_password()).transpose()?,
         register: methods.registration().then(|| links.register()).transpose()?,
     }
-    .render())
+    .render()
+    // A session ended elsewhere, by a theft or an administrator, left the key to the account's pages in this
+    // browser's history; the login is where its next request lands...
+    .clear_history())
 }
 
 /// `POST /login`: signs in with an address and a password.

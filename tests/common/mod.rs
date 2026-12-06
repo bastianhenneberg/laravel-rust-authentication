@@ -4,6 +4,7 @@ use laravel::hash::PasswordHash;
 use laravel::model::{self, create, model};
 use laravel::testing::prelude::*;
 
+use laravel_rust_authentication::passwords;
 use laravel_rust_authentication::two_factor::RequireSecondFactor;
 use laravel_rust_authentication::{
     AuthenticationServiceProvider, AuthenticationUser, EmailAddress, Locale, Methods, SignUp, Sudo, TwoFactor,
@@ -44,6 +45,11 @@ impl AuthenticationUser for User {
 
     fn may_sign_in(&self) -> bool {
         self.is_active
+    }
+
+    /// An administrator created the account named Newcomer, which waits for its first password.
+    fn awaits_first_password(&self) -> bool {
+        self.name == "Newcomer"
     }
 
     fn manages_accounts(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
@@ -174,7 +180,56 @@ async fn overwrite(session: Session) -> &'static str {
     "overwritten"
 }
 
-/// The package as the test application registers it.
+/// The application's mail with the link to a first password.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Welcome {
+    pub url: String,
+}
+
+impl laravel::mail::Mailable for Welcome {
+    fn build(&self) -> laravel::Result<laravel::mail::Message> {
+        Ok(laravel::mail::Message::new()
+            .subject("Welcome")
+            .text(format!("Choose your password: {}", self.url)))
+    }
+}
+
+/// An administrator mails an account the link to its first password, in the application's mail.
+async fn first_password_link(
+    admin: Authenticated<User>,
+    session: Session,
+    passwords: laravel::auth::Passwords<User>,
+    Params(id): Params<i64>,
+    request: Request,
+) -> laravel::Result<Response> {
+    let Some(sudo) = Sudo::current(&session, &*admin) else {
+        return Ok(StatusCode::LOCKED.into_response());
+    };
+    let Some(user) = User::find(id).await? else {
+        return Err(laravel::abort(404));
+    };
+    let sent =
+        passwords::send_first_password_link(&sudo, &passwords, &user, |_, url| Welcome { url }, &request).await?;
+
+    Ok(format!("{sent:?}").into_response())
+}
+
+#[laravel::input]
+#[validate(anyone)]
+struct KeyRequest {
+    password: laravel::hash::Password,
+}
+
+/// A change of the application that asks for the password alone, such as creating an API key.
+async fn create_key(
+    user: Authenticated<User>,
+    input: laravel::validation::ValidRequest<KeyRequest>,
+) -> laravel::Result<String> {
+    let checked = passwords::check(&*user, &input.password, input.request()).await?;
+
+    Ok(format!("{checked:?}"))
+}
+
 /// The provider of the test application; it asks no breach service, so no test goes onto the network unfaked.
 /// The settings page of the application: it turns the rule for managers off, after sudo.
 async fn managers_rule_off(
@@ -280,6 +335,10 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
                     .post("/api-tool/settings/two-factor-required", two_factor_required_by_token)
                     .middleware(Authenticate);
                 route.get("/reports", reports).middleware(Authenticate);
+                route
+                    .post("/users/{id}/first-password-link", first_password_link)
+                    .middleware(Authenticate);
+                route.post("/keys", create_key).middleware(Authenticate);
                 route
                     .prefix("/profile")
                     .middleware(Authenticate)

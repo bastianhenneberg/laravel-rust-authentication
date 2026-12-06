@@ -18,6 +18,12 @@ All notable changes to this crate are documented here. The format follows
 - `settings_routes` (`GET` and `PUT /authentication`), for the installation's super admin; opening a setting asks for
   sudo.
 - `DELETE /two-factor-challenge` gives up a sign-in that waits for its code.
+- `passwords::send_first_password_link` mails an account an administrator created the link to its first password,
+  also while resetting is switched off (`AuthenticationUser::awaits_first_password`); `PasswordChanged::by_link` says
+  a new password came by a link from the account's mail.
+- `passwords::check`: the password alone, for a package whose interface asks just that, counted toward the lock.
+- `sudo::required` and, with `ui`, `security::Confirmation`: the application's own changes ask for the same sudo.
+- The login page drops the history's key, so a session ended elsewhere leaves none behind.
 - Opening registration and switching the mail on a new device off count as loosening (`Loosening::RegistrationOpened`,
   `Loosening::NewDeviceMailOff`): they ask for sudo and are logged.
 - 100 wrong codes of a kind from new devices spend it for new devices only: the owner's known devices still sign in

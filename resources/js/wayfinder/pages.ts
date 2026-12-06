@@ -2,7 +2,8 @@
 // The props of the Inertia pages, from the Rust types their handlers render.
 
 /**
- * Confirming who one is, which the changes on a page ask for first.
+ * Confirming who one is, which the changes on a page ask for first: a prop for the `ConfirmAccess` component that
+ * `authentication:ui` writes, on the application's own pages too.
  */
 export type AuthenticationConfirmation = { 
 /**
@@ -26,7 +27,7 @@ export type AuthenticationDevices = { sessions: Array<AuthenticationSignedInDevi
 /**
  * What happened.
  */
-export type AuthenticationEventKind = "signed_in" | "sign_in_failed" | "locked_out" | "signed_out" | "sessions_ended" | "revoked" | "breach_check_failed" | "known_password" | "sign_in_refused" | "device_forgotten" | "password_reset" | "password_changed" | "registered" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "second_factor_failed" | "second_factor_spent" | "remembered" | "remember_cookie_stolen" | "devices_ended" | "setting_loosened";
+export type AuthenticationEventKind = "signed_in" | "sign_in_failed" | "locked_out" | "signed_out" | "sessions_ended" | "revoked" | "breach_check_failed" | "known_password" | "sign_in_refused" | "device_forgotten" | "password_reset" | "password_changed" | "registered" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "second_factor_failed" | "second_factor_spent" | "remembered" | "remember_cookie_stolen" | "devices_ended" | "setting_loosened" | "first_password_link_sent";
 
 /**
  * Where the list stands among its pages, with the links to the one before and after.
@@ -214,8 +215,8 @@ export type VendorAuthenticationRegister = {
 export type VendorAuthenticationResetPassword = {
     /** Where the form sets the new password, with `PUT`. */
     action: string;
-    /** The page to ask for a new link. */
-    forgot_password: string;
+    /** The page to ask for a new link, while resetting is switched on. */
+    forgot_password: string | null;
 };
 
 /** The account's security page. */

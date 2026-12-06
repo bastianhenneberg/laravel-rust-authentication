@@ -100,7 +100,12 @@ async fn the_pages_for_guests_show_what_the_settings_offer(app: Application) -> 
         .equals("forgot_password", Value::Null)
         .equals("register", "http://localhost/register");
     app.get("/forgot-password").await.assert_not_found();
-    app.get("/reset-password").await.assert_not_found();
+    // There for the link to a first password, without a way to ask for a new one...
+    app.get("/reset-password")
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/ResetPassword")
+        .equals("forgot_password", Value::Null);
     app.get("/register")
         .await
         .assert_inertia()
@@ -684,6 +689,10 @@ async fn the_pages_of_the_account_stay_out_of_caches_and_the_plain_history(app: 
     }
     let login = app.get("/login").await;
     assert!(!login.assert_inertia().page().encrypt_history);
+    assert!(
+        login.assert_inertia().page().clear_history,
+        "a session ended elsewhere leaves no key behind"
+    );
 
     let signed_out = app
         .post("/logout")
