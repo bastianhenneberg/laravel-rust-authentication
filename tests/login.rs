@@ -253,6 +253,8 @@ async fn five_tries_a_minute_from_one_client(app: Application) -> laravel::Resul
 
 #[laravel::test(app = common::create)]
 async fn parallel_guesses_share_the_five_tries(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
     User::named("Ada").await?;
 
     let answers = laravel::task::map(0..10, 10, async |_| {
@@ -273,6 +275,8 @@ async fn parallel_guesses_share_the_five_tries(app: Application) -> laravel::Res
 // guesses on without end.
 #[laravel::test(app = common::create)]
 async fn guessing_from_many_addresses_still_holds_up_the_address(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
     User::named("Ada").await?;
 
     for address in 1..=20 {

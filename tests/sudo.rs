@@ -323,6 +323,8 @@ async fn create_key(app: &Application, session: &TestResponse, password: &str) -
 
 #[laravel::test(app = common::create)]
 async fn a_password_check_counts_toward_the_lock_and_shares_the_tries_of_sudo(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
     let ada = User::named("Ada").await?;
     let session = signed_in(&app, "ada@example.com", 1).await;
 
