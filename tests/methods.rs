@@ -336,6 +336,49 @@ async fn turning_the_manager_rule_off_needs_sudo_and_is_logged(app: Application)
     Ok(())
 }
 
+// A client written for 0.1.0 doesn't know the settings of the sign-in links: what it saves leaves them as they are...
+#[laravel::test(app = common::create)]
+async fn saving_without_the_sign_in_link_settings_keeps_them(app: Application) -> laravel::Result<()> {
+    common::User::named("Ada").await?;
+    let sudo = signed_in_with_sudo(&app).await;
+    let mut settings = json!({
+        "registration": false,
+        "email_verification": true,
+        "password_reset": true,
+        "two_factor": "optional",
+        "managers_need_second_factor": true,
+        "magic_link": "everyone",
+        "magic_link_minutes": 12,
+        "new_device_mail": true,
+    });
+    app.put("/super-admin/authentication")
+        .with_cookies_from(&sudo)
+        .json(settings.clone())
+        .await
+        .assert_no_content();
+
+    if let Some(settings) = settings.as_object_mut() {
+        settings.remove("magic_link");
+        settings.remove("magic_link_minutes");
+        settings.insert("password_reset".to_owned(), json!(false));
+    }
+    app.put("/super-admin/authentication")
+        .with_cookies_from(&sudo)
+        .json(settings)
+        .await
+        .assert_no_content();
+
+    let methods = read(&app).await?;
+    assert!(!methods.password_reset());
+    assert_eq!(methods.magic_link(), MagicLink::Everyone);
+    assert_eq!(
+        methods.magic_link_minutes(),
+        LinkLifetime::minutes(12).expect("12 minutes")
+    );
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn mcp_cannot_turn_the_manager_rule_off(app: Application) -> laravel::Result<()> {
     common::User::named("Ada").await?;

@@ -145,10 +145,6 @@ pub enum Loosening {
     SecondFactorOff,
     /// The accounts that manage others no longer need a second factor.
     ManagersNoLongerNeedSecondFactor,
-    /// Magic links now sign in accounts without a second factor, too.
-    MagicLinkForEveryone,
-    /// Magic links now work longer than the recommended 10 minutes.
-    MagicLinkLongerThanRecommended,
     /// Anyone may now create an account.
     RegistrationOpened,
     /// A forgotten password can be reset by mail again: the mailbox alone then opens an account without a second
@@ -156,6 +152,10 @@ pub enum Loosening {
     PasswordResetOn,
     /// The owner no longer gets a mail when their account signs in on a new device, the warning before an attack.
     NewDeviceMailOff,
+    /// Magic links now sign in accounts without a second factor, too.
+    MagicLinkForEveryone,
+    /// Magic links now work longer than the recommended 10 minutes.
+    MagicLinkLongerThanRecommended,
 }
 
 impl Default for Methods {

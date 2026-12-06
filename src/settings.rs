@@ -7,7 +7,8 @@ use laravel::validation::ValidRequest;
 use crate::sudo::{self, Sudo};
 use crate::{AuthenticationUser, LinkLifetime, MagicLink, Methods, TwoFactor, toast};
 
-/// The settings as a form sends them: every one of them, each as [`Methods`] names it.
+/// The settings as a form sends them, each as [`Methods`] names it. Those of the sign-in links may be left out, as a
+/// client written for 0.1.0 does: they then stay as they are.
 #[derive(Debug)]
 #[laravel::input]
 #[validate(anyone)]
@@ -21,25 +22,25 @@ pub struct Settings {
     password_reset: bool,
     two_factor: TwoFactor,
     managers_need_second_factor: bool,
-    magic_link: MagicLink,
+    magic_link: Option<MagicLink>,
     #[validate(between(5, 15))]
-    magic_link_minutes: u8,
+    magic_link_minutes: Option<u8>,
     new_device_mail: bool,
 }
 
 impl Settings {
-    fn methods(&self) -> Methods {
+    fn methods(&self, current: Methods) -> Methods {
         Methods::default()
             .with_email_verification(self.email_verification)
             .with_registration(self.registration)
             .with_password_reset(self.password_reset)
             .with_two_factor(self.two_factor)
             .with_managers_need_second_factor(self.managers_need_second_factor)
-            .with_magic_link(self.magic_link)
+            .with_magic_link(self.magic_link.unwrap_or(current.magic_link()))
             // `between(5, 15)` lets only a lifetime through...
-            .with_magic_link_minutes(
-                LinkLifetime::minutes(self.magic_link_minutes).unwrap_or(LinkLifetime::RECOMMENDED),
-            )
+            .with_magic_link_minutes(self.magic_link_minutes.map_or(current.magic_link_minutes(), |minutes| {
+                LinkLifetime::minutes(minutes).unwrap_or(LinkLifetime::RECOMMENDED)
+            }))
             .with_new_device_mail(self.new_device_mail)
     }
 }
@@ -95,10 +96,11 @@ pub async fn update<U: AuthenticationUser>(
     settings: ValidRequest<Settings>,
 ) -> laravel::Result<Response> {
     let request = settings.request();
-    let methods = settings.methods();
+    let current = Methods::current().await?;
+    let methods = settings.methods(current);
     match Sudo::current(&session, &*user) {
         Some(sudo) => methods.save(&sudo, request).await?,
-        None if methods.loosens(&Methods::current().await?).is_empty() => methods.save_without_sudo().await?,
+        None if methods.loosens(&current).is_empty() => methods.save_without_sudo().await?,
         None => return sudo::required(request),
     }
 
