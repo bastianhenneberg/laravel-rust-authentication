@@ -498,3 +498,37 @@ async fn using_a_link_gives_the_session_a_new_id(app: Application) -> laravel::R
 
     Ok(())
 }
+
+fn over_https() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database"), ("SESSION_SECURE_COOKIE", "true")])
+        .create()
+}
+
+// RFC 6265bis §4.1.3: over HTTPS a page on a sibling subdomain can't plant its own browser cookie to receive a link
+// someone else asked for.
+#[laravel::test(app = over_https)]
+async fn over_https_the_browser_cookie_is_bound_to_this_host(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    asked.assert_status(202);
+    assert!(asked.cookie("__Host-authentication_magic_link").is_some());
+    assert_eq!(asked.cookie("authentication_magic_link"), None);
+    let token = mailed_token(&mail, 1).await;
+    let signed_in = redeem(&app, Some(&asked), &token).await;
+    signed_in.assert_no_content();
+    assert_eq!(signed_in_as(&app, &signed_in).await, "signed in as Ada");
+    let removal = signed_in
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find(|value| value.starts_with("__Host-authentication_magic_link="))
+        .unwrap_or_default();
+    assert!(removal.contains("Max-Age=0") && removal.contains("Path=/"), "{removal}");
+
+    Ok(())
+}

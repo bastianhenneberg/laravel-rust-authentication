@@ -36,7 +36,7 @@ link by mail and with passkeys are not in this release. [Deutsch](README.de.md)
   end it. A session the remembered browser signed in ends with it, also when it is ended in the list of devices.
   Signing out ends only this browser. The framework's remember cookie, one token for all browsers of an account, is
   never used.
-- **Cookies bound to this host.** Over HTTPS the remember and device cookies are named `__Host-…` (RFC 6265bis): a
+- **Cookies bound to this host.** Over HTTPS the remember, device and sign-in link cookies are named `__Host-…` (RFC 6265bis): a
   browser takes them only over HTTPS, for this host and every path, so a page on a sibling subdomain or plain HTTP
   can't plant or overwrite one. With a `SESSION_DOMAIN` they are named `__Secure-…`, as a domain rules out `__Host-`.
   Over plain HTTP, in development, they keep their plain names.
@@ -66,8 +66,8 @@ link by mail and with passkeys are not in this release. [Deutsch](README.de.md)
   makes every other device new, lifts the lock on new devices and mails the owner; it signs nobody in, so it never skips
   a second factor. The event `PasswordChanged` lets the application end what the old password let in, such as API
   tokens; its `by_link` says the password came by a link from the account's mail, which proves the address.
-- **Guest forms that one client can't jam.** Asking for a reset link, resetting and signing up take six requests a
-  minute per address and client, and 30 a minute per client in all, so one person behind an office's IP holds up
+- **Guest forms that one client can't jam.** Asking for a reset link or a sign-in link, resetting and signing up take
+  six requests a minute per address and client, and 30 a minute per client in all, so one person behind an office's IP holds up
   nobody else. An IPv6 client counts by its /64, the network a connection gets whole (RFC 6177).
 - **A first password.** For an account an administrator created, `passwords::send_first_password_link` mails a link in
   the application's own mail. It takes a `ManageProof`: the administrator may look after this account, as for resetting

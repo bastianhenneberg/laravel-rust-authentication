@@ -13,7 +13,7 @@ All notable changes to this crate are documented here. The format follows
   device's right password is refused there too.
 - Asking for a reset link, resetting and signing up count six a minute per address and client, and 30 a minute per
   client in all; an IPv6 client counts by its /64.
-- Over HTTPS the remember and device cookies are named `__Host-…`, or `__Secure-…` with a `SESSION_DOMAIN`. Browsers
+- Over HTTPS the remember, device and sign-in link cookies are named `__Host-…`, or `__Secure-…` with a `SESSION_DOMAIN`. Browsers
   remembered or known under the old names sign in again once.
 - Switching resetting by mail back on counts as loosening (`Loosening::PasswordResetOn`). Switching email
   verification off stays open to a token, as it closes registration, the only thing it guards.
