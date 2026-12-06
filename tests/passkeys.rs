@@ -6,6 +6,8 @@ mod common;
 mod mailed;
 
 use authenticator::Authenticator;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::{PASSWORD, User};
 use laravel::db::{self, col, values};
 use laravel::model::update;
@@ -1255,7 +1257,13 @@ async fn the_user_handle_is_random_and_since_counts_passkeys(app: Application) -
         .unwrap_or_default();
     assert_eq!(stored_handle.len(), 36, "a UUID");
     assert_eq!(stored_handle.as_bytes()[14], b'4', "version 4, random");
-    assert!(!handle.contains(&ada.id.to_string()) && !handle.contains("ada"));
+    // ...and it is what the browser keeps, rather than the account's id or address...
+    let uuid = stored_handle.replace('-', "");
+    let bytes: Vec<u8> = (0..uuid.len())
+        .step_by(2)
+        .filter_map(|at| u8::from_str_radix(&uuid[at..at + 2], 16).ok())
+        .collect();
+    assert_eq!(URL_SAFE_NO_PAD.decode(&handle).ok(), Some(bytes));
 
     let since = two_factor::second_factor_since(&[ada.id]).await?;
     assert!(since.contains_key(&ada.id));

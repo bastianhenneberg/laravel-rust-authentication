@@ -623,15 +623,15 @@ impl TwoFactorNotice {
                  findest ihn unter Sicherheit in deinem Profil, mit dem Namen, den er bekam.",
             ),
             TwoFactorNews::PasskeyRemoved => (
-                "Passkey gelöscht",
-                "Ein Passkey deines Kontos wurde gelöscht; mit ihm meldet sich niemand mehr an. Jedes andere Gerät \
+                "Passkey entfernt",
+                "Ein Passkey deines Kontos wurde entfernt; mit ihm meldet sich niemand mehr an. Jedes andere Gerät \
                  ist abgemeldet.",
             ),
             TwoFactorNews::PasskeyCloneSuspected => (
                 "Ein Passkey wurde vielleicht kopiert",
-                "Ein Passkey deines Kontos hat sich mit einem Zähler gemeldet, der kleiner war als beim letzten Mal. \
-                 Das passiert, wenn jemand ihn kopiert hat. Die Anmeldung wurde abgelehnt. Lösche den Passkey unter \
-                 Sicherheit in deinem Profil und lege einen neuen an.",
+                "Ein Passkey deines Kontos hat sich mit einem Zähler gemeldet, der nicht höher war als beim letzten \
+                 Mal. Das passiert, wenn jemand ihn kopiert hat. Die Anmeldung wurde abgelehnt. Entferne den Passkey \
+                 unter Sicherheit in deinem Profil und lege einen neuen an.",
             ),
         }
     }
@@ -690,8 +690,8 @@ impl TwoFactorNotice {
             ),
             TwoFactorNews::PasskeyCloneSuspected => (
                 "A passkey may have been copied",
-                "A passkey of your account signed with a counter lower than the last time. That happens when someone \
-                 copied it. The sign-in was refused. Remove the passkey under Security in your profile and add a new \
+                "A passkey of your account signed with a counter no higher than the last time. That happens when \
+                 someone copied it. The sign-in was refused. Remove the passkey under Security in your profile and add a new \
                  one.",
             ),
         }
