@@ -911,3 +911,37 @@ async fn while_mail_doesnt_go_out_the_pages_offer_no_link_and_the_settings_say_w
 
     Ok(())
 }
+
+#[laravel::test(app = stored)]
+async fn everyones_log_page_leaves_out_an_account_hidden_from_its_reader(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    let root = User::named("Root").await?;
+    let bob = User::named("Bob").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+    update!(ada { is_admin: true }).await?;
+    let now = laravel::time::Timestamp::from(laravel::now());
+    db::table("authentication_two_factor")
+        .insert(values! { user_id: ada.id, confirmed_at: now })
+        .await?;
+    db::table("authentication_events")
+        .insert(values! { user_id: root.id, kind: "signed_in", created_at: now })
+        .await?;
+    db::table("authentication_events")
+        .insert(values! { user_id: bob.id, by_user_id: root.id, kind: "first_password_link_sent", created_at: now })
+        .await?;
+
+    let page = app.get("/admin/security-log").with_cookies_from(&session).await;
+    page.assert_inertia()
+        .has_count("entries", 2)
+        .equals("entries.0.email", "bob@example.com")
+        .equals("entries.0.by_someone_else", true)
+        .equals("entries.1.email", "ada@example.com")
+        .equals("pages.total", 2);
+    page.assert_dont_see("root@example.com");
+    app.get(format!("/admin/security-log?user={}", root.id))
+        .with_cookies_from(&session)
+        .await
+        .assert_not_found();
+
+    Ok(())
+}

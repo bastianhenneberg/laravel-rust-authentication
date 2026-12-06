@@ -85,8 +85,13 @@ ts-rs = { version = "12", optional = true }
 ui = ["laravel-rust/inertia", "dep:laravel-rust-wayfinder", "dep:ts-rs"]
 # `ManageProof::by_token`: a manager acting through laravel-rust-mcp-access, with a token that may write.
 mcp-access = ["dep:laravel-rust-mcp-access", "dep:laravel-rust-api-tokens"]
+# For the application's tests: `AuthenticationServiceProvider::fake_breach_service` and `testing::breached`, so no
+# test asks Have I Been Pwned over the network.
+testing = []
 
 [dev-dependencies]
+# The package's own tests take the breach service from its fake, with or without the other features.
+laravel-rust-authentication = { path = ".", features = ["testing"] }
 laravel-rust = { version = "0.2.0", default-features = false, features = ["database", "database-postgres"] }
 serde_json = "1"
 

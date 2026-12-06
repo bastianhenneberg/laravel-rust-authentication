@@ -1817,6 +1817,7 @@ dependencies = [
  "idna",
  "laravel-rust",
  "laravel-rust-api-tokens",
+ "laravel-rust-authentication",
  "laravel-rust-localization",
  "laravel-rust-mcp-access",
  "laravel-rust-wayfinder",

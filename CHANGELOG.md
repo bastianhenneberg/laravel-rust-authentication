@@ -61,6 +61,10 @@ All notable changes to this crate are documented here. The format follows
   managers need one (`OFF_WHILE_MANAGERS_NEED_IT`).
 - `AuthenticationUser::emails_of`: everyone's log names each account by its address, in one query.
 - The sudo dialog says when it also asks for a code.
+- `AuthenticationUser::hidden_accounts`: everyone's log leaves those accounts out, `?user=` answers `404` for them,
+  and both logs leave whoever of them caused an entry unnamed; JSON entries say `by_someone_else`.
+- The `testing` feature: `AuthenticationServiceProvider::fake_breach_service` answers every test from a breach service
+  that knows no password; `testing::breach_service` and `testing::breached` set a hit or an outage for one test.
 - A new reset link replaces a waiting one at the earliest 15 minutes after it went out.
 - New passwords refused when common, mostly context words (`AuthenticationUser::name`, `context_words`) or breached
   (Have I Been Pwned's range API, `check_breached_passwords`, fail-open within 1.5 seconds and logged).

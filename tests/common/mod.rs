@@ -86,6 +86,15 @@ impl AuthenticationUser for User {
         Ok(found.into_iter().map(|user| (user.id, user.email)).collect())
     }
 
+    /// Root, the super admin, stays hidden from every other manager.
+    fn hidden_accounts(&self) -> Option<laravel::db::Builder> {
+        (self.name != "Root").then(|| {
+            laravel::db::table("users")
+                .select(["id"])
+                .filter(laravel::db::col("name").eq("Root"))
+        })
+    }
+
     async fn register(sign_up: SignUp) -> laravel::Result<Self> {
         create!(User {
             name: sign_up.name,
@@ -286,7 +295,7 @@ pub fn provider() -> AuthenticationServiceProvider<User> {
         .home(home)
         .two_factor_setup(two_factor_setup)
         .security_contact("security@example.com")
-        .check_breached_passwords(false)
+        .fake_breach_service()
         .mail_works(|| async { Ok(!laravel::cache::has(MAIL_BROKEN).await?) })
 }
 

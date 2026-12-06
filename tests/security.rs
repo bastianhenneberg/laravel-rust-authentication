@@ -452,3 +452,73 @@ async fn revoking_makes_every_device_new_and_keeps_a_lock(app: Application) -> l
 
     Ok(())
 }
+
+/// Ada and Root manage accounts, both with a second factor; Root, the super admin, signed in and sent Bob a link with
+/// token 5.
+async fn root_among_managers() -> laravel::Result<(User, User, User)> {
+    let mut ada = User::named("Ada").await?;
+    let mut root = User::named("Root").await?;
+    let bob = User::named("Bob").await?;
+    update!(ada { is_admin: true }).await?;
+    update!(root { is_admin: true }).await?;
+    let now = laravel::time::Timestamp::from(laravel::now());
+    for manager in [ada.id, root.id] {
+        laravel::db::table("authentication_two_factor")
+            .insert(laravel::db::values! { user_id: manager, confirmed_at: now })
+            .await?;
+    }
+    laravel::db::table("authentication_events")
+        .insert(laravel::db::values! { user_id: root.id, kind: "signed_in", ip: "203.0.113.9", created_at: now })
+        .await?;
+    laravel::db::table("authentication_events")
+        .insert(laravel::db::values! {
+            user_id: bob.id,
+            by_user_id: root.id,
+            by_token_id: 5,
+            kind: "first_password_link_sent",
+            created_at: now,
+        })
+        .await?;
+
+    Ok((ada, root, bob))
+}
+
+#[laravel::test(app = common::create)]
+async fn a_hidden_account_stays_out_of_everyones_log(app: Application) -> laravel::Result<()> {
+    let (ada, root, bob) = root_among_managers().await?;
+    let json = |user: &User, path: String| app.get(path).acting_as(user).header("accept", "application/json");
+
+    // Ada doesn't see Root's entries, nor who sent Bob his link, only that someone else did...
+    let everyone = json(&ada, "/admin/security-log".to_owned()).await;
+    everyone.assert_ok();
+    assert_eq!(listed(&everyone), [(bob.id, "first_password_link_sent".to_owned())]);
+    let entry = &everyone.json()["data"][0];
+    assert_eq!(entry["by_user_id"], json!(null));
+    assert_eq!(entry["by_token_id"], json!(null));
+    assert_eq!(entry["by_someone_else"], json!(true));
+    assert!(!everyone.text().contains("203.0.113.9"));
+    json(&ada, format!("/admin/security-log?user={}", root.id))
+        .await
+        .assert_not_found();
+    // ...nor does Bob in his own...
+    let bobs = json(&bob, "/profile/security-log".to_owned()).await;
+    assert_eq!(bobs.json()["data"][0]["by_user_id"], json!(null));
+    assert_eq!(bobs.json()["data"][0]["by_someone_else"], json!(true));
+
+    // ...while Root sees everything.
+    let all = json(&root, "/admin/security-log".to_owned()).await;
+    assert_eq!(
+        listed(&all),
+        [
+            (bob.id, "first_password_link_sent".to_owned()),
+            (root.id, "signed_in".to_owned())
+        ]
+    );
+    assert_eq!(all.json()["data"][0]["by_user_id"], json!(root.id));
+    assert_eq!(all.json()["data"][0]["by_token_id"], json!(5));
+    json(&root, format!("/admin/security-log?user={}", root.id))
+        .await
+        .assert_ok();
+
+    Ok(())
+}

@@ -160,6 +160,12 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
     /// Fails when the accounts can't be looked up.
     fn emails_of(ids: &[i64]) -> impl Future<Output = laravel::Result<HashMap<i64, String>>> + Send;
 
+    /// The keys of the accounts `self` may not see, as a query of one column, or `None` when `self` sees every account.
+    /// Everyone's security log leaves their entries out, `?user=` doesn't find them, and an entry they caused for
+    /// someone else no longer names them, in the browser as in JSON. An application whose super admins stay hidden
+    /// from the administrators of its customers answers `db::table("users").select(["id"]).filter(…)` for those.
+    fn hidden_accounts(&self) -> Option<laravel::db::Builder>;
+
     /// Makes an account of a sign-up its person confirmed: its address is proven, and it may sign in. Only called while
     /// registration is open.
     ///

@@ -39,6 +39,8 @@ pub mod settings;
 mod startup;
 pub mod sudo;
 mod switch;
+#[cfg(feature = "testing")]
+pub mod testing;
 mod throttle;
 mod toast;
 pub mod two_factor;
@@ -178,6 +180,8 @@ pub struct AuthenticationServiceProvider<U: AuthenticationUser> {
     contact: SecurityContact,
     breach_check: BreachCheck,
     mail_works: MailWorks,
+    #[cfg(feature = "testing")]
+    breach_fake: Option<std::sync::OnceLock<laravel::http::client::HttpFake>>,
     user: PhantomData<fn() -> U>,
 }
 
@@ -192,6 +196,8 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
             contact: SecurityContact::default(),
             breach_check: BreachCheck(true),
             mail_works: MailWorks::default(),
+            #[cfg(feature = "testing")]
+            breach_fake: None,
             user: PhantomData,
         }
     }
@@ -231,6 +237,17 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
     #[must_use]
     pub fn check_breached_passwords(mut self, on: bool) -> Self {
         self.breach_check = BreachCheck(on);
+        self
+    }
+
+    /// For the application's tests: Have I Been Pwned answers from a fake that knows no password, for as long as the
+    /// application lives, so no test asks it over the network and every sign-in still takes the way through it. A test
+    /// that needs a hit or an outage puts its own `client::fake()` on top, with [`testing::breached`] or
+    /// `client::failed_connection()`.
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub fn fake_breach_service(mut self) -> Self {
+        self.breach_fake = Some(std::sync::OnceLock::new());
         self
     }
 
@@ -292,6 +309,10 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
     }
 
     fn boot(&self, app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
+        #[cfg(feature = "testing")]
+        if let Some(held) = &self.breach_fake {
+            held.get_or_init(testing::no_breaches);
+        }
         let checked = match startup::problem(app.config()) {
             Some(problem) => Err(laravel::abort_with(500, problem)),
             None => Ok(()),

@@ -3,6 +3,7 @@
 
 use laravel::db::col;
 use laravel::model::{create, model};
+use laravel::pagination::Paginator;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -193,7 +194,42 @@ pub async fn mine<U: AuthenticationUser>(
         return Ok(crate::ui::of_the_account(page::Mine::of(entries)?.render()).into_response());
     }
 
-    Ok(Json(entries).into_response())
+    Ok(Json(seen(entries, user.hidden_accounts()).await?).into_response())
+}
+
+/// An entry as its reader may see it: whether someone else caused it, and who, unless that account is hidden from them.
+#[derive(Debug, Serialize)]
+struct Seen {
+    #[serde(flatten)]
+    event: SecurityEvent,
+    by_someone_else: bool,
+}
+
+/// The entries of `found` with whoever caused them left unnamed where `hidden` holds them, in one query.
+async fn seen(
+    found: Paginator<SecurityEvent>,
+    hidden: Option<laravel::db::Builder>,
+) -> laravel::Result<Paginator<Seen>> {
+    let acting: Vec<i64> = found.items().iter().filter_map(|event| event.by_user_id).collect();
+    let unnamed: Vec<i64> = match hidden {
+        Some(hidden) if !acting.is_empty() => {
+            SecurityEvent::query()
+                .filter(SecurityEvent::id.is_in(found.items().iter().map(|event| event.id).collect::<Vec<_>>()))
+                .filter(SecurityEvent::by_user_id.is_in(hidden))
+                .pluck(SecurityEvent::id)
+                .await?
+        }
+        _ => Vec::new(),
+    };
+
+    Ok(found.map(|mut event| {
+        let by_someone_else = event.by_user_id.is_some_and(|by| by != event.user_id);
+        if unnamed.contains(&event.id) {
+            event.by_user_id = None;
+            event.by_token_id = None;
+        }
+        Seen { event, by_someone_else }
+    }))
 }
 
 /// Which account's entries to list.
@@ -205,11 +241,12 @@ pub struct Filter {
 
 /// `GET /security-log` among the administration's routes: everyone's entries, newest first, 25 a page.
 ///
-/// `?user=` lists one account's. Only for an account that [manages accounts](AuthenticationUser::manages_accounts).
+/// `?user=` lists one account's. Only for an account that [manages accounts](AuthenticationUser::manages_accounts),
+/// and without the accounts [hidden](AuthenticationUser::hidden_accounts) from it.
 ///
 /// # Errors
 ///
-/// Fails with `403` for any other account, and when the log can't be read.
+/// Fails with `403` for any other account, `404` for `?user=` of a hidden account, and when the log can't be read.
 pub async fn index<U: AuthenticationUser>(
     user: Authenticated<U>,
     filter: Query<Filter>,
@@ -222,9 +259,17 @@ pub async fn index<U: AuthenticationUser>(
     if !user.manages_accounts().await? {
         return Err(laravel::abort(StatusCode::FORBIDDEN));
     }
+    let hidden = user.hidden_accounts();
     let mut entries = SecurityEvent::query();
-    if let Some(user) = filter.user {
-        entries = entries.filter(col("user_id").eq(user));
+    if let Some(hidden) = &hidden {
+        if let Some(account) = filter.user {
+            let is_hidden = hidden.clone().filter(col("id").eq(account)).exists().await?;
+            laravel::abort_if(is_hidden, 404)?;
+        }
+        entries = entries.filter(SecurityEvent::user_id.is_not_in(hidden.clone()));
+    }
+    if let Some(account) = filter.user {
+        entries = entries.filter(SecurityEvent::user_id.eq(account));
     }
     let entries = entries.order_by(SecurityEvent::id.desc()).paginate(PER_PAGE).await?;
 
@@ -241,7 +286,7 @@ pub async fn index<U: AuthenticationUser>(
         return Ok(crate::ui::of_the_account(page::Everyone::of(entries, account, &emails)?.render()).into_response());
     }
 
-    Ok(Json(entries).into_response())
+    Ok(Json(seen(entries, hidden).await?).into_response())
 }
 
 /// The pages of the log, with the `ui` feature.

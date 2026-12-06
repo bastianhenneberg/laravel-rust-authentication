@@ -180,6 +180,7 @@ magic links besides. [Deutsch](README.de.md)
 | --- | --- | --- |
 | `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
 | `mcp-access` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.2: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
+| `testing` | no | For the application's tests, in its `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, a Have I Been Pwned that knows no password, and `testing::breach_service` and `testing::breached` for a test that needs a hit or an outage. |
 
 ## Install
 
@@ -294,8 +295,13 @@ that has to wait gets `429` with `authentication_throttled` in the request's lan
 - Answer `awaits_first_password` with no once the account has a password of its own: listen for `PasswordChanged`
   and clear the application's marker there. Otherwise the first-password link keeps working while resetting is
   switched off.
+- Let no test ask Have I Been Pwned over the network: with the `testing` feature, build the test application's
+  provider with `fake_breach_service()`. Switching the check off instead would leave the way through it untested.
 - Answer `emails_of` with the addresses of the accounts asked for, in one query: everyone's log names each account by
   it.
+- Answer `hidden_accounts` with the accounts a reader may not see, such as the super admins for the administrators
+  of a customer: everyone's log leaves them out, `?user=` answers `404` for them, and an entry they caused for someone
+  else no longer names them (`by_user_id`, `by_token_id`), in the browser as in JSON. `None` shows every account.
 - A list of accounts reads who has a second factor with `two_factor::enabled_since`, in one query. A tool no browser
   uses, such as one for MCP, reads `two_factor::status_of` and `devices::list`: the status without the secret of a
   waiting setup, the devices without one of them being this browser. Changing them stays in the browser, after sudo.
