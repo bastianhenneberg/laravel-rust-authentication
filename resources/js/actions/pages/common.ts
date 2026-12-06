@@ -59,6 +59,14 @@ export const marked = $action<void, ['post']>({
     segments: ['marked'],
 });
 
+/** `POST /users/{id}/moved`: `pages::common::moved` */
+export const moved = $action<{ id: $Value } | [id: $Value] | $Value, ['post']>({
+    handler: 'pages::common::moved',
+    methods: ['post'],
+    uri: '/users/{id}/moved',
+    segments: ['users', ['', { name: 'id' }], 'moved'],
+});
+
 /** `POST /overwrite`: `pages::common::overwrite` */
 export const overwrite = $action<void, ['post']>({
     handler: 'pages::common::overwrite',
@@ -107,4 +115,4 @@ export const whyTwoFactor = $action<void, ['get', 'head']>({
     segments: ['why-two-factor'],
 });
 
-export default { around, createKey, firstPasswordLink, home, managersRuleOff, managersRuleOffByToken, marked, overwrite, recoveryCode, reports, twoFactorRequiredByToken, twoFactorSetup, whyTwoFactor };
+export default { around, createKey, firstPasswordLink, home, managersRuleOff, managersRuleOffByToken, marked, moved, overwrite, recoveryCode, reports, twoFactorRequiredByToken, twoFactorSetup, whyTwoFactor };

@@ -234,6 +234,22 @@ async fn first_password_link(
     Ok(format!("{sent:?}").into_response())
 }
 
+/// The application's change of an address, after sudo: the address itself is the application's.
+async fn moved(
+    actor: Authenticated<User>,
+    session: Session,
+    Params(id): Params<i64>,
+    request: Request,
+) -> laravel::Result<StatusCode> {
+    let Some(sudo) = Sudo::current(&session, &*actor) else {
+        return Ok(StatusCode::LOCKED);
+    };
+    let account = User::find(id).await?.ok_or_else(|| laravel::abort(404))?;
+    laravel_rust_authentication::security_log::address_changed(&account, &sudo, &request).await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[laravel::input]
 #[validate(anyone)]
 struct KeyRequest {
@@ -366,6 +382,7 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
                     .post("/users/{id}/first-password-link", first_password_link)
                     .middleware(Authenticate);
                 route.post("/keys", create_key).middleware(Authenticate);
+                route.post("/users/{id}/moved", moved).middleware(Authenticate);
                 route
                     .prefix("/profile")
                     .middleware(Authenticate)

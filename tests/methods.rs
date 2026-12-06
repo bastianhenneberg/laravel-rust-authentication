@@ -392,19 +392,32 @@ async fn a_token_can_switch_resetting_off_but_not_back_on(app: Application) -> l
 }
 
 // Email verification guards registration only, and switching it off closes registration: nothing opens, so a token
-// may do it.
+// may do it. The sign-up itself answers as while registration is closed.
 #[laravel::test(app = common::create)]
 async fn switching_email_verification_off_closes_registration_and_opens_nothing(
     app: Application,
 ) -> laravel::Result<()> {
-    let unverified = Methods::default().with_email_verification(false);
+    let sign_up = json!({
+        "name": "Grace", "email": "grace@example.com",
+        "password": "a long enough password", "password_confirmation": "a long enough password",
+    });
+    app.scope(Methods::current).await?;
+    laravel::db::table("features")
+        .filter(laravel::db::col("name").eq("authentication_methods"))
+        .update(laravel::db::values! { value: json!({ "registration": true, "email_verification": true }).to_string() })
+        .await?;
+    app.post("/register").json(sign_up.clone()).await.assert_status(202);
+    let open = read(&app).await?;
+    let unverified = open.with_email_verification(false);
+    assert!(!unverified.registration(), "switching it off closes registration");
 
     app.scope(async move || unverified.save_without_sudo().await).await?;
 
     let methods = read(&app).await?;
     assert!(!methods.email_verification());
     assert!(!methods.registration());
-    assert_eq!(unverified.loosens(&Methods::default().with_registration(true)), []);
+    assert_eq!(unverified.loosens(&open), []);
+    app.post("/register").json(sign_up).await.assert_not_found();
     let reopened = methods.with_registration(true);
     assert!(
         reopened.email_verification(),

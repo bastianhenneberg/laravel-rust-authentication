@@ -15,7 +15,10 @@ All notable changes to this crate are documented here. The format follows
   client in all; an IPv6 client counts by its /64.
 - Over HTTPS the remember and device cookies are named `__Host-…`, or `__Secure-…` with a `SESSION_DOMAIN`. Browsers
   remembered or known under the old names sign in again once.
-- Switching resetting by mail back on counts as loosening (`Loosening::PasswordResetOn`).
+- Switching resetting by mail back on counts as loosening (`Loosening::PasswordResetOn`). Switching email
+  verification off stays open to a token, as it closes registration, the only thing it guards.
+- `security_log::address_changed` and `Kind::AddressChanged`: an application logs each address it changes, after
+  sudo, under whoever moved someone else's account.
 - Resetting the second factor of an account hidden from the manager answers `404`, as for one that doesn't exist.
 - The JSON answers without sudo (`423`), without a second factor (`403`) and to a loosening with a token (`403`) come
   in the request's language, as the validation messages do.

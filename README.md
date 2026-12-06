@@ -318,7 +318,9 @@ that has to wait gets `429` with `authentication_throttled` in the request's lan
 - End the application's own tokens where the package ends sessions: listen for `PasswordChanged` with
   `#[listener(at_dispatch)]`, so it runs in the same transaction, and revoke them there.
 - Change an address only after sudo, confirm the new one with a link sent to it, and tell the old one: the package
-  signs in by address but doesn't change it.
+  signs in by address but doesn't change it. Log each change with `security_log::address_changed`, which names
+  whoever moved someone else's account. Where an administrator sets an address without a link, the sudo and the mail
+  to the old address are all that stand between a stolen session and the account.
 - Call `revoke_everything` in the transaction that deactivates or deletes an account.
 - A list of accounts reads who has a second factor with `two_factor::enabled_since`, in one query. A tool no browser
   uses, such as one for MCP, reads `two_factor::status_of` and `devices::list`: the status without the secret of a

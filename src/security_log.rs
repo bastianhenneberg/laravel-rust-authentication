@@ -8,6 +8,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::AuthenticationUser;
+use crate::sudo::Sudo;
 
 /// How long the log keeps an entry.
 pub const KEPT_DAYS: i64 = 90;
@@ -70,6 +71,8 @@ pub enum Kind {
     SettingLoosened,
     /// Whoever looks after accounts mailed it a link to choose its first password.
     FirstPasswordLinkSent,
+    /// Its address changed, by its owner or by whoever looks after accounts.
+    AddressChanged,
 }
 
 /// One entry of the log.
@@ -117,6 +120,25 @@ impl Origin {
     pub(crate) fn user_agent(&self) -> Option<&str> {
         self.user_agent.as_deref()
     }
+}
+
+/// Logs that `account` signs in with another address now, by the account that confirmed with `sudo`.
+///
+/// That is its owner, or whoever looks after it, whom the entry then names. An application that changes an address
+/// calls it, as the address leads to the password through a reset link (OWASP ASVS 6.3.7).
+///
+/// # Errors
+///
+/// Fails when the entry can't be stored.
+pub async fn address_changed<U: AuthenticationUser>(
+    account: &U,
+    sudo: &Sudo<'_, U>,
+    request: &Request,
+) -> laravel::Result<()> {
+    let by = sudo.user().auth_id();
+    let by = (by != account.auth_id()).then_some(by);
+
+    record_by(account.auth_id(), by, Kind::AddressChanged, &Origin::of(request)).await
 }
 
 /// Writes an entry for `user_id`.

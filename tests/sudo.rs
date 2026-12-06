@@ -344,3 +344,32 @@ async fn a_password_check_counts_toward_the_lock_and_shares_the_tries_of_sudo(ap
 
     Ok(())
 }
+
+// An application that changes an address logs it: the address leads to the password through a reset link (OWASP
+// ASVS 6.3.7). The entry names whoever moved someone else's account, and only after their sudo.
+#[laravel::test(app = common::create)]
+async fn a_moved_address_lands_in_the_log_and_names_who_moved_it(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    let session = signed_in(&app, "ada@example.com", 1).await;
+    let moved = |session: &TestResponse, id: i64| {
+        app.post(format!("/users/{id}/moved"))
+            .with_cookies_from(session)
+            .json(json!({}))
+    };
+
+    moved(&session, bob.id).await.assert_status(423);
+    let confirmed = confirm(&app, &session, PASSWORD).await;
+    moved(&confirmed, bob.id).await.assert_no_content();
+    moved(&confirmed, ada.id).await.assert_no_content();
+
+    let entries = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::AddressChanged))
+        .order_by(laravel::db::col("id").asc())
+        .get()
+        .await?;
+    let logged: Vec<_> = entries.iter().map(|entry| (entry.user_id, entry.by_user_id)).collect();
+    assert_eq!(logged, [(bob.id, Some(ada.id)), (ada.id, None)]);
+
+    Ok(())
+}
