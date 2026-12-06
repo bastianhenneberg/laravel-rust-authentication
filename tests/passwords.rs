@@ -274,6 +274,8 @@ async fn the_new_password_has_fifteen_characters_and_is_typed_twice(app: Applica
 
 #[laravel::test(app = common::create)]
 async fn six_requests_a_minute_from_one_client(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
     for _ in 0..6 {
         forgot(&app, "nobody@example.com").await.assert_status(202);
     }
@@ -295,6 +297,8 @@ async fn six_requests_a_minute_from_one_client(app: Application) -> laravel::Res
 // budget of six is per address and client, the one of the client alone is 30.
 #[laravel::test(app = common::create)]
 async fn a_client_runs_out_per_address_before_it_runs_out_for_everyone(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
     for _ in 0..6 {
         forgot(&app, "nobody@example.com").await;
     }
@@ -312,6 +316,8 @@ async fn a_client_runs_out_per_address_before_it_runs_out_for_everyone(app: Appl
 // A connection over IPv6 gets a whole /64: changing the rest of the address is no new client.
 #[laravel::test(app = common::create)]
 async fn the_addresses_of_one_ipv6_network_are_one_client(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
     let from = |host: u16| std::net::Ipv6Addr::new(0x2001, 0xdb8, 0x1, 0x2, 0, 0, 0, host);
     for host in 1..=6 {
         app.post("/forgot-password")

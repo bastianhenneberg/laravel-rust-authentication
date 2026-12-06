@@ -146,6 +146,8 @@ async fn wrong_passwords_at_sudo_count_toward_the_lock(app: Application) -> lara
 
 #[laravel::test(app = common::create)]
 async fn five_confirmations_a_minute_from_one_client(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
     User::named("Ada").await?;
     let session = signed_in(&app, "ada@example.com", 1).await;
 
@@ -161,6 +163,8 @@ async fn five_confirmations_a_minute_from_one_client(app: Application) -> larave
 // stranger at the sign-in.
 #[laravel::test(app = common::create)]
 async fn a_thief_of_the_session_gets_twenty_tries_an_hour_over_every_address(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
     User::named("Ada").await?;
     let session = signed_in(&app, "ada@example.com", 1).await;
 

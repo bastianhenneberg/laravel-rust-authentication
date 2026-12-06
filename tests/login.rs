@@ -220,6 +220,8 @@ async fn the_application_chooses_how_long_a_session_lasts(app: Application) -> l
 
 #[laravel::test(app = common::create)]
 async fn five_tries_a_minute_from_one_client(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
     User::named("Ada").await?;
     for _ in 0..5 {
         assert!(failed(&log_in(&app, 1, "ada@example.com", "a wrong password").await));
@@ -769,6 +771,8 @@ async fn an_unencrypted_device_cookie_from_a_database_dump_is_ignored(app: Appli
 
 #[laravel::test(app = common::create)]
 async fn spelling_the_address_differently_buys_no_tries(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
     User::named("Ada").await?;
 
     for spelling in [

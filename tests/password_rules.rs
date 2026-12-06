@@ -581,6 +581,8 @@ async fn a_leaked_password_gets_the_answer_of_a_wrong_one(app: Application) -> l
 
 #[laravel::test(app = common::create)]
 async fn a_leaked_password_costs_a_try_like_a_wrong_one(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
     leaked_ada().await?;
     let _mail = mail::fake();
 

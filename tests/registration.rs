@@ -292,6 +292,8 @@ async fn closed_registration_is_not_there(app: Application) -> laravel::Result<(
 
 #[laravel::test(app = open_registration)]
 async fn one_client_signs_up_six_times_a_minute_per_address_and_thirty_in_all(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
     open(&app).await?;
 
     for _ in 0..6 {
@@ -330,6 +332,8 @@ async fn the_confirmation_link_ignores_the_host_header(app: Application) -> lara
 
 #[laravel::test(app = open_registration)]
 async fn six_confirmations_a_minute_from_one_client(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
     open(&app).await?;
     let mail = mail::fake();
     register(&app, "grace@example.com", CHOSEN).await;
