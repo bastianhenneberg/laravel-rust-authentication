@@ -636,12 +636,19 @@ async fn everyones_log_names_each_account_by_its_address_in_one_query(app: Appli
         (page, queries.swap(0, Ordering::SeqCst))
     };
 
+    // The first visit waits out what signing in left running...
+    visit().await;
     let (_, alone) = visit().await;
+    // Written straight to the log, so no work after a sign-in runs while the page is counted...
     for name in ["Bob", "Cleo", "Dan"] {
-        User::named(name).await?;
-        app.post("/login")
-            .json(json!({ "email": format!("{}@example.com", name.to_lowercase()), "password": "a wrong password" }))
-            .await;
+        let user = User::named(name).await?;
+        db::table("authentication_events")
+            .insert(values! {
+                user_id: user.id,
+                kind: "sign_in_failed",
+                created_at: laravel::time::Timestamp::from(laravel::now()),
+            })
+            .await?;
     }
     let (page, with_three_more) = visit().await;
 
