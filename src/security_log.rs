@@ -246,7 +246,8 @@ pub struct Filter {
 ///
 /// # Errors
 ///
-/// Fails with `403` for any other account, `404` for `?user=` of a hidden account, and when the log can't be read.
+/// Fails with `403` for any other account, `404` for `?user=` of a hidden account or of none, and when the log can't
+/// be read.
 pub async fn index<U: AuthenticationUser>(
     user: Authenticated<U>,
     filter: Query<Filter>,
@@ -260,25 +261,30 @@ pub async fn index<U: AuthenticationUser>(
         return Err(laravel::abort(StatusCode::FORBIDDEN));
     }
     let hidden = user.hidden_accounts();
+    // A key without an account answers as a hidden one does, so nobody tells the hidden apart by trying keys...
+    let account = match filter.user {
+        Some(id) => match U::find_by_id(id).await? {
+            Some(account) => Some(account),
+            None => return Err(laravel::abort(StatusCode::NOT_FOUND)),
+        },
+        None => None,
+    };
     let mut entries = SecurityEvent::query();
     if let Some(hidden) = &hidden {
-        if let Some(account) = filter.user {
-            let is_hidden = hidden.clone().filter(col("id").eq(account)).exists().await?;
+        if let Some(account) = &account {
+            let is_hidden = hidden.clone().filter(col("id").eq(account.auth_id())).exists().await?;
             laravel::abort_if(is_hidden, 404)?;
         }
         entries = entries.filter(SecurityEvent::user_id.is_not_in(hidden.clone()));
     }
-    if let Some(account) = filter.user {
-        entries = entries.filter(SecurityEvent::user_id.eq(account));
+    if let Some(account) = &account {
+        entries = entries.filter(SecurityEvent::user_id.eq(account.auth_id()));
     }
     let entries = entries.order_by(SecurityEvent::id.desc()).paginate(PER_PAGE).await?;
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {
-        let account = match filter.user {
-            Some(id) => U::find_by_id(id).await?.map(|account| account.email().to_owned()),
-            None => None,
-        };
+        let account = account.map(|account| account.email().to_owned());
         let mut ids: Vec<i64> = entries.items().iter().map(|entry| entry.user_id).collect();
         ids.sort_unstable();
         ids.dedup();

@@ -497,7 +497,13 @@ async fn a_hidden_account_stays_out_of_everyones_log(app: Application) -> larave
     assert_eq!(entry["by_token_id"], json!(null));
     assert_eq!(entry["by_someone_else"], json!(true));
     assert!(!everyone.text().contains("203.0.113.9"));
-    json(&ada, format!("/admin/security-log?user={}", root.id))
+    let hidden = json(&ada, format!("/admin/security-log?user={}", root.id)).await;
+    hidden.assert_not_found();
+    // ...and a key without an account answers alike, so trying keys tells nothing...
+    let missing = json(&ada, "/admin/security-log?user=999999".to_owned()).await;
+    missing.assert_not_found();
+    assert_eq!(missing.json(), hidden.json());
+    json(&root, "/admin/security-log?user=999999".to_owned())
         .await
         .assert_not_found();
     // ...nor does Bob in his own...

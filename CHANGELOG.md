@@ -62,7 +62,8 @@ All notable changes to this crate are documented here. The format follows
 - `AuthenticationUser::emails_of`: everyone's log names each account by its address, in one query.
 - The sudo dialog says when it also asks for a code.
 - `AuthenticationUser::hidden_accounts`: everyone's log leaves those accounts out, `?user=` answers `404` for them,
-  and both logs leave whoever of them caused an entry unnamed; JSON entries say `by_someone_else`.
+  and both logs leave whoever of them caused an entry unnamed; JSON entries say `by_someone_else`. `?user=` of a key
+  without an account answers `404` alike.
 - The `testing` feature: `AuthenticationServiceProvider::fake_breach_service` answers every test from a breach service
   that knows no password; `testing::breach_service` and `testing::breached` set a hit or an outage for one test.
 - A new reset link replaces a waiting one at the earliest 15 minutes after it went out.

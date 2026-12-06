@@ -300,7 +300,7 @@ that has to wait gets `429` with `authentication_throttled` in the request's lan
 - Answer `emails_of` with the addresses of the accounts asked for, in one query: everyone's log names each account by
   it.
 - Answer `hidden_accounts` with the accounts a reader may not see, such as the super admins for the administrators
-  of a customer: everyone's log leaves them out, `?user=` answers `404` for them, and an entry they caused for someone
+  of a customer: everyone's log leaves them out, `?user=` answers `404` for them as for a key without an account, and an entry they caused for someone
   else no longer names them (`by_user_id`, `by_token_id`), in the browser as in JSON. `None` shows every account.
 - A list of accounts reads who has a second factor with `two_factor::enabled_since`, in one query. A tool no browser
   uses, such as one for MCP, reads `two_factor::status_of` and `devices::list`: the status without the secret of a
