@@ -170,7 +170,7 @@ pub async fn create(links: Inject<crate::ui::Links>) -> laravel::Result<laravel:
 /// Fails when the settings can't be read.
 #[cfg(feature = "ui")]
 pub async fn edit(links: Inject<crate::ui::Links>) -> laravel::Result<Response> {
-    let forgot_password = if Methods::current().await?.password_reset() {
+    let forgot_password = if Methods::in_effect().await?.password_reset() {
         Some(links.forgot_password()?)
     } else {
         None
@@ -323,7 +323,7 @@ pub(crate) fn on_app_url(url: &str) -> String {
 }
 
 async fn switched_on() -> laravel::Result<()> {
-    laravel::abort_unless(Methods::current().await?.password_reset(), 404)
+    laravel::abort_unless(Methods::in_effect().await?.password_reset(), 404)
 }
 
 /// The words a new password of `user` may not lean on.

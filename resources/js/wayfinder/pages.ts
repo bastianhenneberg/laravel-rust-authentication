@@ -262,6 +262,8 @@ export type VendorAuthenticationAdminSettings = {
     action: string;
     /** Opening something asks for it first. */
     confirmation: AuthenticationConfirmation;
+    /** Whether mail goes out now; while it doesn't, resetting and registering are off whatever they say. */
+    mail_works: boolean;
 };
 
 /** Each page's props, by the page's component. */

@@ -276,7 +276,11 @@ pub fn provider() -> AuthenticationServiceProvider<User> {
         .two_factor_setup(two_factor_setup)
         .security_contact("security@example.com")
         .check_breached_passwords(false)
+        .mail_works(|| async { Ok(!laravel::cache::has(MAIL_BROKEN).await?) })
 }
+
+/// While the cache holds this key, the test application says mail doesn't go out.
+pub const MAIL_BROKEN: &str = "test:mail-broken";
 
 /// The test application without its database, to start it as another environment would.
 pub fn application() -> ApplicationBuilder {

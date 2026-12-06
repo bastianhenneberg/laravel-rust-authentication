@@ -151,6 +151,8 @@ const en = {
     'authentication.settings.description': 'How people sign in to this installation.',
     'authentication.settings.accounts': 'Accounts',
     'authentication.settings.accounts_hint': 'Who may make an account, and how a forgotten password comes back.',
+    'authentication.settings.mail_missing':
+        'Mail doesn’t go out yet, so registering and resetting a password are off whatever is switched here. They come on once mail works.',
     'authentication.settings.registration': 'Anyone may sign up',
     'authentication.settings.email_verification': 'New accounts confirm their address',
     'authentication.settings.password_reset': 'A forgotten password can be reset by mail',
@@ -322,6 +324,8 @@ const de: Record<MessageKey, string> = {
     'authentication.settings.description': 'Wie man sich bei dieser Installation anmeldet.',
     'authentication.settings.accounts': 'Konten',
     'authentication.settings.accounts_hint': 'Wer ein Konto anlegen darf und wie ein vergessenes Passwort zurückkommt.',
+    'authentication.settings.mail_missing':
+        'Noch geht keine Mail hinaus, deshalb sind Registrieren und Passwort-Zurücksetzen aus, egal was hier eingestellt ist. Sie gehen an, sobald Mail funktioniert.',
     'authentication.settings.registration': 'Jeder darf sich registrieren',
     'authentication.settings.email_verification': 'Neue Konten bestätigen ihre Adresse',
     'authentication.settings.password_reset': 'Ein vergessenes Passwort lässt sich per Mail zurücksetzen',

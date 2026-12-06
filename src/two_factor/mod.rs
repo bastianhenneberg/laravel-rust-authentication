@@ -14,6 +14,8 @@ mod qr;
 mod required;
 pub mod reset;
 
+use std::collections::HashMap;
+
 use laravel::crypt;
 use laravel::db::{self, col, values};
 use laravel::mail;
@@ -125,6 +127,27 @@ async fn record(user_id: i64) -> laravel::Result<Record> {
 /// Whether signing in to the account asks for a second factor.
 pub(crate) async fn is_on(user_id: i64) -> laravel::Result<bool> {
     Ok(record(user_id).await?.on)
+}
+
+/// When each of the accounts `user_ids` switched its second factor on, for those that did.
+///
+/// For a list of accounts: one query for all of them.
+///
+/// # Errors
+///
+/// Fails when the table can't be read.
+pub async fn enabled_since(user_ids: &[i64]) -> laravel::Result<HashMap<i64, Timestamp>> {
+    if user_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = db::table(TABLE)
+        .filter(col("user_id").is_in(user_ids.to_vec()))
+        .filter(col("confirmed_at").is_not_null())
+        .select(["user_id", "confirmed_at"])
+        .get::<(i64, Timestamp)>()
+        .await?;
+
+    Ok(rows.into_iter().collect())
 }
 
 /// Whether the account has to have a second factor: everyone has while the settings require it, and whoever manages
@@ -280,9 +303,24 @@ pub async fn show<U: AuthenticationUser>(user: Authenticated<U>, session: Sessio
 
 /// Where the two-factor sign-in of `user` stands, as `GET /two-factor` shows it to `session`.
 pub(crate) async fn status<U: AuthenticationUser>(user: &U, session: &Session) -> laravel::Result<Status> {
+    status_with_setup(user, Sudo::current(session, user).is_some()).await
+}
+
+/// What the account's two-factor sign-in looks like now, without the secret of a setup that waits.
+///
+/// For a tool of the application that no browser uses, such as one for MCP.
+///
+/// # Errors
+///
+/// Fails when the account's row or its recovery codes can't be read.
+pub async fn status_of<U: AuthenticationUser>(user: &U) -> laravel::Result<Status> {
+    status_with_setup(user, false).await
+}
+
+async fn status_with_setup<U: AuthenticationUser>(user: &U, with_setup: bool) -> laravel::Result<Status> {
     let record = record(user.auth_id()).await?;
-    let setup = match (&record.pending_secret, Sudo::current(session, user)) {
-        (Some(secret), Some(_sudo)) => Some(setup(user, &crypt::decrypt_string(secret)?)?),
+    let setup = match &record.pending_secret {
+        Some(secret) if with_setup => Some(setup(user, &crypt::decrypt_string(secret)?)?),
         _ => None,
     };
     let state = match (record.on, record.pending_secret.is_some()) {

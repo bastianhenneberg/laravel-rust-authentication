@@ -58,7 +58,7 @@ struct LoginPage {
 #[cfg(feature = "ui")]
 #[laravel::auth::page(login)]
 pub async fn create(links: Inject<crate::ui::Links>) -> laravel::Result<laravel::inertia::Page> {
-    let methods = crate::Methods::current().await?;
+    let methods = crate::Methods::in_effect().await?;
 
     Ok(LoginPage {
         action: links.login()?,

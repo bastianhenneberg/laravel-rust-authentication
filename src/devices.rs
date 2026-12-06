@@ -81,14 +81,33 @@ pub(crate) async fn of<U: AuthenticationUser>(
     session: &Session,
     request: &Request,
 ) -> laravel::Result<Devices> {
-    let this_session = hex_of(&session.id());
+    listed(user, Some(hex_of(&session.id())), remember::selector_of(request)).await
+}
+
+/// The devices of `user`, as `GET /devices` lists them, none of them this browser.
+///
+/// For a tool of the application that no browser uses, such as one for MCP. Ending them stays with the owner in the
+/// browser, after sudo.
+///
+/// # Errors
+///
+/// Fails when the sessions or the remembered browsers can't be read.
+pub async fn list<U: AuthenticationUser>(user: &U) -> laravel::Result<Devices> {
+    listed(user, None, None).await
+}
+
+async fn listed<U: AuthenticationUser>(
+    user: &U,
+    this_session: Option<String>,
+    this_remembered: Option<String>,
+) -> laravel::Result<Devices> {
     let sessions = sessions(user.auth_id())
         .await?
         .into_iter()
         .map(|(id, ip, user_agent, last_active_at)| {
             let key = hex_of(&id);
             Ok(SignedIn {
-                this_browser: key == this_session,
+                this_browser: this_session.as_deref() == Some(key.as_str()),
                 end: laravel::url::route(destroy::<U>, &key)?,
                 key,
                 browser: describe(user_agent.as_deref()),
@@ -98,7 +117,6 @@ pub(crate) async fn of<U: AuthenticationUser>(
         })
         .collect::<laravel::Result<_>>()?;
 
-    let this_remembered = remember::selector_of(request);
     let remembered = db::table(REMEMBERED)
         .filter(col("user_id").eq(user.auth_id()))
         .filter(col("expires_at").gt(Timestamp::from(laravel::now())))

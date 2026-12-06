@@ -24,6 +24,10 @@ All notable changes to this crate are documented here. The format follows
 - `passwords::check`: the password alone, for a package whose interface asks just that, counted toward the lock.
 - `sudo::required` and, with `ui`, `security::Confirmation`: the application's own changes ask for the same sudo.
 - The login page drops the history's key, so a session ended elsewhere leaves none behind.
+- `AuthenticationServiceProvider::mail_works` and `Methods::in_effect`: while the application says mail doesn't go out,
+  resetting and registering are off, and the settings page says why.
+- `two_factor::enabled_since` (who of a list has a second factor, in one query), `two_factor::status_of` and
+  `devices::list` (for a tool without a browser, without secrets).
 - Opening registration and switching the mail on a new device off count as loosening (`Loosening::RegistrationOpened`,
   `Loosening::NewDeviceMailOff`): they ask for sudo and are logged.
 - 100 wrong codes of a kind from new devices spend it for new devices only: the owner's known devices still sign in

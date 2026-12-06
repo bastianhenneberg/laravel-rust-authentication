@@ -348,3 +348,41 @@ async fn a_token_can_neither_open_registration_nor_switch_the_new_device_mail_of
 
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn while_mail_doesnt_go_out_resetting_and_registering_are_off(app: Application) -> laravel::Result<()> {
+    common::User::named("Ada").await?;
+    app.scope(Methods::current).await?;
+    laravel::db::table("features")
+        .filter(laravel::db::col("name").eq("authentication_methods"))
+        .update(laravel::db::values! { value: json!({ "registration": true, "email_verification": true }).to_string() })
+        .await?;
+    laravel::cache::put(common::MAIL_BROKEN, true, 1.hours()).await?;
+
+    app.post("/forgot-password")
+        .json(json!({ "email": "ada@example.com" }))
+        .await
+        .assert_not_found();
+    app.post("/register")
+        .json(json!({
+            "name": "Bob",
+            "email": "bob@example.com",
+            "password": "a long enough sentence of words",
+            "password_confirmation": "a long enough sentence of words",
+        }))
+        .await
+        .assert_not_found();
+    let stored = read(&app).await?;
+    assert!(
+        stored.registration() && stored.password_reset(),
+        "the settings stay as they were"
+    );
+
+    laravel::cache::forget(common::MAIL_BROKEN).await?;
+    app.post("/forgot-password")
+        .json(json!({ "email": "ada@example.com" }))
+        .await
+        .assert_status(202);
+
+    Ok(())
+}

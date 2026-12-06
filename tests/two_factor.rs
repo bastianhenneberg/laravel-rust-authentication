@@ -1186,3 +1186,53 @@ async fn only_a_session_with_sudo_sees_the_waiting_secret(app: Application) -> l
 
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn a_list_of_accounts_learns_who_has_a_second_factor(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    let cleo = User::named("Cleo").await?;
+    enabled(&app, "ada@example.com").await?;
+    let bobs_session = with_sudo(&app, &signed_in(&app, "bob@example.com").await).await;
+    app.post("/profile/two-factor")
+        .with_cookies_from(&bobs_session)
+        .json(json!({}))
+        .await
+        .assert_created();
+
+    let since = laravel_rust_authentication::two_factor::enabled_since(&[ada.id, bob.id, cleo.id]).await?;
+
+    assert_eq!(
+        since.keys().copied().collect::<Vec<_>>(),
+        [ada.id],
+        "Bob's setup waits for its first code"
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn a_tool_without_a_browser_sees_the_status_and_devices_but_no_secret(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    app.post("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_created();
+    assert!(
+        status(&app, &session).await["setup"].is_object(),
+        "the browser with sudo sees it"
+    );
+
+    let status = serde_json::to_value(laravel_rust_authentication::two_factor::status_of(&ada).await?)?;
+    let devices = serde_json::to_value(laravel_rust_authentication::devices::list(&ada).await?)?;
+
+    assert_eq!(status["state"], "pending");
+    assert!(status["setup"].is_null(), "a tool never gets the secret: {status}");
+    let sessions = devices["sessions"].as_array().map_or_default(Clone::clone);
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0]["this_browser"], false);
+
+    Ok(())
+}

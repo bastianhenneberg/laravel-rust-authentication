@@ -1,6 +1,7 @@
 import { setLayoutProps, useForm, usePage } from '@inertiajs/react';
 import { type FormEvent, useEffect } from 'react';
 
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Label } from '@/components/ui/label';
@@ -26,7 +27,12 @@ type Switched =
     | 'new_device_mail';
 
 // The installation's sign-in settings. Settings the package doesn't offer pages for yet keep their values.
-export default function Settings({ methods, action, confirmation }: PageProps<'vendor/authentication/admin/Settings'>) {
+export default function Settings({
+    methods,
+    action,
+    confirmation,
+    mail_works,
+}: PageProps<'vendor/authentication/admin/Settings'>) {
     const { t } = useTranslation();
     // Opening something without the confirmation comes back with a message on the password, which this form has not.
     const { url, props } = usePage<{ errors: Record<string, string | undefined> }>();
@@ -64,6 +70,11 @@ export default function Settings({ methods, action, confirmation }: PageProps<'v
                     title={t('authentication.settings.accounts')}
                     description={t('authentication.settings.accounts_hint')}
                 >
+                    {!mail_works && (
+                        <Alert>
+                            <AlertDescription>{t('authentication.settings.mail_missing')}</AlertDescription>
+                        </Alert>
+                    )}
                     {toggle('registration', 'authentication.settings.registration')}
                     {toggle('email_verification', 'authentication.settings.email_verification')}
                     {toggle('password_reset', 'authentication.settings.password_reset')}

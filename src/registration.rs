@@ -312,5 +312,5 @@ fn digest(token: &str) -> String {
 }
 
 async fn open() -> laravel::Result<()> {
-    laravel::abort_unless(Methods::current().await?.registration(), 404)
+    laravel::abort_unless(Methods::in_effect().await?.registration(), 404)
 }

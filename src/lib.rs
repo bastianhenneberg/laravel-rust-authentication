@@ -112,6 +112,22 @@ impl Home {
     }
 }
 
+/// How the package learns whether mail goes out now: the check the application named, if any.
+#[derive(Clone, Default)]
+pub(crate) struct MailWorks(Option<Arc<MailCheck>>);
+
+type MailCheck = dyn Fn() -> std::pin::Pin<Box<dyn Future<Output = laravel::Result<bool>> + Send>> + Send + Sync;
+
+impl MailWorks {
+    /// Whether mail goes out now; yes unless the application's check says no.
+    pub(crate) async fn now() -> laravel::Result<bool> {
+        match &laravel::resolve::<Self>().await?.0 {
+            Some(check) => check().await,
+            None => Ok(true),
+        }
+    }
+}
+
 /// Where a browser goes while its account has to set up a second factor: the page the application named, if any.
 #[derive(Clone)]
 pub struct TwoFactorSetup(Option<Arc<dyn Fn() -> laravel::Result<String> + Send + Sync>>);
@@ -154,6 +170,7 @@ pub struct AuthenticationServiceProvider<U: AuthenticationUser> {
     longest_session: Span,
     contact: SecurityContact,
     breach_check: BreachCheck,
+    mail_works: MailWorks,
     user: PhantomData<fn() -> U>,
 }
 
@@ -167,6 +184,7 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
             longest_session: 12.hours(),
             contact: SecurityContact::default(),
             breach_check: BreachCheck(true),
+            mail_works: MailWorks::default(),
             user: PhantomData,
         }
     }
@@ -209,6 +227,19 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
         self
     }
 
+    /// Asks `check` whether mail goes out now, such as whether a test mail went through. While it says no, resetting a
+    /// password and registering are off whatever the [settings](Methods) say, as their links would never arrive; the
+    /// settings page says why. Without it, mail counts as working.
+    #[must_use]
+    pub fn mail_works<F, Fut>(mut self, check: F) -> Self
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
+    {
+        self.mail_works = MailWorks(Some(Arc::new(move || Box::pin(check()))));
+        self
+    }
+
     /// Ends every session after `span` since it signed in, however busy it was: 12 hours unless chosen otherwise
     /// (OWASP ASVS 7.3.2, NIST SP 800-63B §2.2.3). A session idle for longer than `SESSION_LIFETIME` ends before.
     #[must_use]
@@ -243,6 +274,7 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
         app.instance(self.two_factor_setup.clone());
         app.instance(self.contact.clone());
         app.instance(self.breach_check);
+        app.instance(self.mail_works.clone());
         #[cfg(feature = "ui")]
         app.instance(ui::Links::of::<U>());
         let longest = self.longest_session;

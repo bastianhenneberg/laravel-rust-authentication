@@ -76,6 +76,7 @@ pub async fn edit<U: AuthenticationUser>(
             methods,
             action: laravel::url::route(update::<U>, ())?,
             confirmation: crate::security::Confirmation::of(&*user, &session).await?,
+            mail_works: crate::MailWorks::now().await?,
         };
         return Ok(crate::ui::of_the_account(page.render()).into_response());
     }
@@ -126,5 +127,7 @@ mod page {
         pub(super) action: String,
         /// Opening something asks for it first.
         pub(super) confirmation: Confirmation,
+        /// Whether mail goes out now; while it doesn't, resetting and registering are off whatever they say.
+        pub(super) mail_works: bool,
     }
 }

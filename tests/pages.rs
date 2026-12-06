@@ -708,3 +708,34 @@ async fn the_pages_of_the_account_stay_out_of_caches_and_the_plain_history(app: 
 
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn while_mail_doesnt_go_out_the_pages_offer_no_link_and_the_settings_say_why(
+    app: Application,
+) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    set_methods(&app, json!({ "registration": true, "email_verification": true })).await?;
+    let session = signed_in(&app, "ada@example.com").await;
+    laravel::cache::put(common::MAIL_BROKEN, true, 1.hours()).await?;
+
+    app.get("/login")
+        .await
+        .assert_inertia()
+        .equals("forgot_password", Value::Null)
+        .equals("register", Value::Null);
+    app.get("/super-admin/authentication")
+        .with_cookies_from(&session)
+        .await
+        .assert_inertia()
+        .equals("mail_works", false)
+        .equals("methods.registration", true);
+
+    laravel::cache::forget(common::MAIL_BROKEN).await?;
+    app.get("/super-admin/authentication")
+        .with_cookies_from(&session)
+        .await
+        .assert_inertia()
+        .equals("mail_works", true);
+
+    Ok(())
+}

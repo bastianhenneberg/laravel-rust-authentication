@@ -200,6 +200,26 @@ impl Methods {
         Ok(Self::read(stored))
     }
 
+    /// The settings as they act now: as [`current`](Self::current), with resetting a password and registering off while
+    /// the application says mail doesn't go out
+    /// ([`mail_works`](crate::AuthenticationServiceProvider::mail_works)).
+    ///
+    /// # Errors
+    ///
+    /// When the feature store can't be read, or the application's check fails.
+    pub async fn in_effect() -> laravel::Result<Self> {
+        let stored = Self::current().await?;
+        if crate::MailWorks::now().await? {
+            return Ok(stored);
+        }
+
+        Ok(Self {
+            registration: false,
+            password_reset: false,
+            ..stored
+        })
+    }
+
     /// Whether anyone may create an account; only ever together with [`email_verification`](Self::email_verification).
     #[must_use]
     pub const fn registration(&self) -> bool {

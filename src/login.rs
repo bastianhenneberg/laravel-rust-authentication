@@ -180,7 +180,7 @@ pub async fn attempt<U: AuthenticationUser>(
     let known = password_rules::known_to_attackers(password, breach, user.auth_id(), &origin).await?;
     if known {
         security_log::record(user.auth_id(), Kind::KnownPassword, &origin).await?;
-        if Methods::current().await?.password_reset() {
+        if Methods::in_effect().await?.password_reset() {
             return Ok(Attempted::KnownToAttackers(KnownPassword { user }));
         }
     }

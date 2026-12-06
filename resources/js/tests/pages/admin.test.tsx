@@ -35,6 +35,7 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
                 methods={methods}
                 action="/super-admin/authentication"
                 confirmation={{ action: '/profile/confirm-password', confirmed: true, needs_code: true }}
+                mail_works
             />,
             { wrapper: Ui },
         );
@@ -50,6 +51,31 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
         );
     });
 
+    it('says why registering and resetting are off while mail doesn’t go out', () => {
+        onPage(locale, '/super-admin/authentication');
+        const { rerender } = render(
+            <Settings
+                methods={methods}
+                action="/super-admin/authentication"
+                confirmation={{ action: '/profile/confirm-password', confirmed: true, needs_code: false }}
+                mail_works
+            />,
+            { wrapper: Ui },
+        );
+        expect(screen.queryByText(text(locale, 'authentication.settings.mail_missing'))).toBeNull();
+
+        rerender(
+            <Settings
+                methods={methods}
+                action="/super-admin/authentication"
+                confirmation={{ action: '/profile/confirm-password', confirmed: true, needs_code: false }}
+                mail_works={false}
+            />,
+        );
+
+        expect(screen.getByText(text(locale, 'authentication.settings.mail_missing'))).toBeTruthy();
+    });
+
     it('says that opening a setting asks for the password, and shows why it was refused', () => {
         onPage(locale, '/super-admin/authentication', { password: 'Confirm your password first.' });
         render(
@@ -57,6 +83,7 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
                 methods={methods}
                 action="/super-admin/authentication"
                 confirmation={{ action: '/profile/confirm-password', confirmed: false, needs_code: false }}
+                mail_works
             />,
             { wrapper: Ui },
         );

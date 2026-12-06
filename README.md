@@ -182,7 +182,9 @@ Application::configure()
         providers.add(
             AuthenticationServiceProvider::<User>::new()
                 .home(dashboard::show)
-                .security_contact("it@example.com"),
+                .security_contact("it@example.com")
+                // Whether mail goes out, such as after a test mail went through.
+                .mail_works(|| async { Ok(MailStatus::current().await?.is_working()) }),
         );
     })
     .with_routing(|routing, _| {
@@ -270,6 +272,11 @@ The pages show these messages as the server sends them, so a language without th
   after signing in. The `ui` feature brings both pages.
 - Mount `settings_routes` only behind a check that the user is the installation's super admin: the package doesn't
   know who that is.
+- Tell the package with `mail_works` whether mail goes out, if it can fail: while it says no, resetting and registering
+  are off, as their links would never arrive, and the settings page says why. Without it, mail counts as working.
+- A list of accounts reads who has a second factor with `two_factor::enabled_since`, in one query. A tool no browser
+  uses, such as one for MCP, reads `two_factor::status_of` and `devices::list`: the status without the secret of a
+  waiting setup, the devices without one of them being this browser. Changing them stays in the browser, after sudo.
 
 ## Pages
 
