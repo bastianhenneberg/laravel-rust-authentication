@@ -794,6 +794,22 @@ async fn a_first_password_link_from_the_console_holds_only_for_its_address_and_a
 }
 
 #[laravel::test(app = common::create)]
+async fn a_first_password_link_from_the_console_holds_no_longer_once_the_account_chose_its_password_elsewhere(
+    app: Application,
+) -> laravel::Result<()> {
+    let mut newcomer = User::named("Newcomer").await?;
+    let (token, email) = console_link(&app, "newcomer@example.com").await;
+
+    update!(newcomer { name: "Settled" }).await?;
+
+    reset(&app, &token, &email, NEW_PASSWORD)
+        .await
+        .assert_invalid_messages(&[("email", INVALID_LINK)]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_first_password_link_from_the_console_also_works_just_after_a_mailed_one(
     app: Application,
 ) -> laravel::Result<()> {
