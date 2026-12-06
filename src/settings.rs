@@ -2,7 +2,7 @@
 //! application mounts behind its own check of who that is.
 
 use laravel::prelude::*;
-use laravel::validation::{ValidRequest, invalid};
+use laravel::validation::ValidRequest;
 
 use crate::sudo::{self, Sudo};
 use crate::{AuthenticationUser, LinkLifetime, MagicLink, Methods, TwoFactor, toast};
@@ -103,9 +103,6 @@ pub async fn update<U: AuthenticationUser>(
     let request = settings.request();
     let current = Methods::current().await?;
     let methods = settings.methods(current);
-    if methods.passkeys() && !current.passkeys() && crate::passkeys::party().is_none() {
-        invalid!(passkeys => crate::passkeys::UNAVAILABLE);
-    }
     match Sudo::current(&session, &*user) {
         Some(sudo) => methods.save(&sudo, request).await?,
         None if methods.loosens(&current).is_empty() => methods.save_without_sudo().await?,

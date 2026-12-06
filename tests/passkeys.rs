@@ -209,6 +209,18 @@ async fn passkeys_need_an_app_url_with_a_domain(app: Application) -> laravel::Re
     Ok(())
 }
 
+#[laravel::test(app = on_an_ip_address)]
+async fn a_token_cannot_switch_passkeys_on_without_a_domain_either(app: Application) -> laravel::Result<()> {
+    let refused = app
+        .scope(async || Methods::current().await?.with_passkeys(true).save_without_sudo().await)
+        .await;
+
+    assert!(refused.is_err());
+    assert!(!app.scope(Methods::current).await?.passkeys());
+
+    Ok(())
+}
+
 fn on_an_ip_address() -> Application {
     common::configure()
         .with_envs([("FEATURE_STORE", "database"), ("APP_URL", "http://127.0.0.1:8000")])

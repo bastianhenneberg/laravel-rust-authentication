@@ -4,7 +4,7 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
-## [0.4.0] - 2026-12-06
+## [0.4.0] - 2026-12-07
 
 Updating from 0.3.0, in the application:
 
@@ -30,8 +30,8 @@ A client of `PUT` on the sign-in settings written for 0.3.0 sends no `passkeys`;
   (`passkeys::sign_in::challenge_options`, `challenge`); and sudo with one (`passkeys::confirm_options`, `confirm`).
   A passkey counts as both factors and fulfils `managers_need_second_factor`. A counter that goes back, or that
   another sign-in passed meanwhile, refuses the sign-in and mails the owner.
-- `Methods::passkeys` and `Methods::with_passkeys`, off by default; the settings page has its switch, refused with
-  `passkeys::UNAVAILABLE` while `APP_URL` can't have passkeys.
+- `Methods::passkeys` and `Methods::with_passkeys`, off by default; the settings page has its switch. `Methods::save`
+  and `save_without_sudo` refuse to switch them on with `passkeys::UNAVAILABLE` while `APP_URL` can't have passkeys.
 - `Factor::Passkey`; the events `PasskeyAdded`, `PasskeyRenamed`, `PasskeyRemoved` and `PasskeyCloneSuspected`;
   `Kind::PasskeyAdded`, `PasskeyRenamed`, `PasskeyRemoved` and `PasskeyCloneSuspected` in the security log, with their
   texts in both languages; the owner's mails on a passkey added, removed and possibly copied.

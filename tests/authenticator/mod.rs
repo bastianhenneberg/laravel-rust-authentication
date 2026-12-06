@@ -1,6 +1,8 @@
 //! A passkey for the tests: a P-256 key that answers the options of the package as a browser's authenticator would, and
 //! that can be told to answer wrongly, as a phishing page or a copied key would.
 
+#![cfg(test)]
+
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use p256::ecdsa::signature::Signer;
@@ -39,10 +41,6 @@ pub struct Authenticator {
 impl Authenticator {
     /// A passkey of its own for each `seed`, for the test application at `http://localhost`, that counts nothing, as
     /// many do.
-    #[expect(
-        clippy::expect_used,
-        reason = "32 equal bytes from 1 to 255 are a scalar below the curve's order"
-    )]
     pub fn new(seed: u8) -> Self {
         let key = SigningKey::from_slice(&[seed.max(1); 32]).expect("a P-256 key");
         Self {
@@ -90,7 +88,6 @@ impl Authenticator {
     }
 
     /// The answer to creation `options`, as `PublicKeyCredential.toJSON()` gives it.
-    #[expect(clippy::expect_used, reason = "an uncompressed point always has both coordinates")]
     pub fn register(&mut self, options: &Value) -> Value {
         let public_key = &options["publicKey"];
         self.user_handle = public_key["user"]["id"].as_str().map(str::to_owned);

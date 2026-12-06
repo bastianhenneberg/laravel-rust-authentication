@@ -366,10 +366,12 @@ impl Methods {
     ///
     /// # Errors
     ///
-    /// When the feature store can't be read or written.
+    /// [`UNAVAILABLE`](crate::passkeys::UNAVAILABLE) on `passkeys` for switching passkeys on while `APP_URL` can't
+    /// have them; when the feature store can't be read or written.
     pub async fn save<U: AuthenticationUser>(self, sudo: &Sudo<'_, U>, request: &Request) -> laravel::Result<()> {
-        let opened = self.loosens(&Self::current().await?);
-        self.store().await?;
+        let before = Self::current().await?;
+        let opened = self.loosens(&before);
+        self.store(&before).await?;
 
         let by = sudo.user().auth_id();
         let origin = Origin::of(request);
@@ -387,22 +389,27 @@ impl Methods {
     ///
     /// # Errors
     ///
-    /// `403` with [`LOOSENING_NEEDS_SUDO`] for a change that opens something, and nothing is stored; or when the
-    /// feature store can't be read or written.
+    /// `403` with [`LOOSENING_NEEDS_SUDO`] for a change that opens something, and nothing is stored;
+    /// [`UNAVAILABLE`](crate::passkeys::UNAVAILABLE) on `passkeys` for switching passkeys on while `APP_URL` can't have
+    /// them; or when the feature store can't be read or written.
     pub async fn save_without_sudo(self) -> laravel::Result<()> {
-        if !self.loosens(&Self::current().await?).is_empty() {
+        let before = Self::current().await?;
+        if !self.loosens(&before).is_empty() {
             return Err(laravel::abort_with(
                 403,
                 crate::translated("authentication_loosening_needs_sudo", LOOSENING_NEEDS_SUDO),
             ));
         }
 
-        self.store().await
+        self.store(&before).await
     }
 
-    async fn store(self) -> laravel::Result<()> {
+    async fn store(self, before: &Self) -> laravel::Result<()> {
         if self.holds_back_managers() {
             invalid!(two_factor => OFF_WHILE_MANAGERS_NEED_IT);
+        }
+        if self.passkeys && !before.passkeys && crate::passkeys::party().is_none() {
+            invalid!(passkeys => crate::passkeys::UNAVAILABLE);
         }
 
         feature::activate_with(methods, serde_json::to_value(self)?).await
