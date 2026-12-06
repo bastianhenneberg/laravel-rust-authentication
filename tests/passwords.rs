@@ -706,8 +706,9 @@ async fn the_console_makes_no_first_password_link_for_an_account_that_awaits_non
 
     app.command("authentication:first-password-link ada@example.com")
         .await
-        .assert_failed()
-        .assert_error_output_contains("ada@example.com awaits no first password, or may not sign in.");
+        .assert_exit_code(1)
+        .assert_error_output_contains("ada@example.com awaits no first password, or may not sign in.")
+        .assert_error_output_missing("panic");
     app.command("authentication:first-password-link newcomer@example.com")
         .await
         .assert_failed();

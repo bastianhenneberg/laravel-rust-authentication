@@ -1069,8 +1069,9 @@ async fn the_console_resets_a_second_factor(app: Application) -> laravel::Result
         .assert_error_output_contains("bob@example.com has no second factor.");
     app.command("authentication:reset-two-factor nobody@example.com")
         .await
-        .assert_failed()
-        .assert_error_output_contains("No account has the address nobody@example.com.");
+        .assert_exit_code(1)
+        .assert_error_output_contains("No account has the address nobody@example.com.")
+        .assert_error_output_missing("panic");
 
     Ok(())
 }

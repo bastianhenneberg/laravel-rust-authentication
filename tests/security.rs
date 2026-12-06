@@ -357,8 +357,9 @@ async fn end_sessions_of_one_account_or_all(app: Application) -> laravel::Result
 
     app.command("authentication:end-sessions nobody@example.com")
         .await
-        .assert_failed()
-        .assert_error_output_contains("No account has the address nobody@example.com.");
+        .assert_exit_code(1)
+        .assert_error_output_contains("No account has the address nobody@example.com.")
+        .assert_error_output_missing("panic");
 
     Ok(())
 }

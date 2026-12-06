@@ -18,6 +18,11 @@ Nothing of 0.2.0 changes.
   `revoke_everything` and `authentication:prune` drop it.
 - `Kind::FirstPasswordLinkMade` in the security log, with its text in both languages.
 
+### Fixed
+
+- `authentication:end-sessions` and `authentication:reset-two-factor` end with exit code 1 when they refuse, without
+  the panic message `` `1` isn't an HTTP status code `` after their own.
+
 ## [0.2.0] - 2026-12-06
 
 Updating from 0.1.0, in the application:

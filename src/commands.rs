@@ -41,23 +41,23 @@ pub async fn end_sessions(
     #[arg(long, conflicts_with = "email")]
     all: bool,
     console: &mut Console,
-) -> laravel::Result<()> {
+) -> laravel::Result<u8> {
     let config = laravel::config();
     if !matches!(config.session.driver, Driver::Database) {
         console.error("Ending sessions needs SESSION_DRIVER=database: other stores can't find a user's sessions.");
-        return Err(laravel::abort(1));
+        return Ok(1);
     }
     let sessions = db::table(config.session.table.as_str());
 
     if all {
         let ended = sessions.filter(col("user_id").is_not_null()).delete().await?;
         console.success(format!("Ended {ended} sessions."));
-        return Ok(());
+        return Ok(0);
     }
 
     let Ok(email) = EmailAddress::parse(email.as_deref().unwrap_or_default()) else {
         console.error("That is no email address.");
-        return Err(laravel::abort(1));
+        return Ok(1);
     };
     let Some(user_id) = db::table("users")
         .filter(col("email").eq(email.as_str()))
@@ -65,14 +65,14 @@ pub async fn end_sessions(
         .await?
     else {
         console.error(format!("No account has the address {email}."));
-        return Err(laravel::abort(1));
+        return Ok(1);
     };
 
     let ended = crate::revoke::end_sessions(user_id).await?;
     security_log::record(user_id, Kind::SessionsEnded, &Origin::default()).await?;
     console.success(format!("Ended {ended} sessions of {email}."));
 
-    Ok(())
+    Ok(0)
 }
 
 /// Switch off an account's second factor, for an owner who lost their phone and their recovery codes; the owner sets it
@@ -83,10 +83,10 @@ pub async fn reset_two_factor(
     email: String,
     reset: Inject<ConsoleReset>,
     console: &mut Console,
-) -> laravel::Result<()> {
+) -> laravel::Result<u8> {
     let Ok(email) = EmailAddress::parse(&email) else {
         console.error("That is no email address.");
-        return Err(laravel::abort(1));
+        return Ok(1);
     };
 
     match reset.run(email.clone()).await? {
@@ -94,15 +94,15 @@ pub async fn reset_two_factor(
             console.success(format!(
                 "Switched off the second factor of {email}; they set it up again after signing in."
             ));
-            Ok(())
+            Ok(0)
         }
         reset::Console::NoAccount => {
             console.error(format!("No account has the address {email}."));
-            Err(laravel::abort(1))
+            Ok(1)
         }
         reset::Console::NoSecondFactor => {
             console.error(format!("{email} has no second factor."));
-            Err(laravel::abort(1))
+            Ok(1)
         }
     }
 }
@@ -116,10 +116,10 @@ pub async fn first_password_link(
     email: String,
     maker: Inject<ConsoleMaker>,
     console: &mut Console,
-) -> laravel::Result<()> {
+) -> laravel::Result<u8> {
     let Ok(email) = EmailAddress::parse(&email) else {
         console.error("That is no email address.");
-        return Err(laravel::abort(1));
+        return Ok(1);
     };
 
     match maker.run(email.clone()).await? {
@@ -128,15 +128,15 @@ pub async fn first_password_link(
             console.success(format!(
                 "The link above chooses the first password of {email}, once, for {CONSOLE_LINK_MINUTES} minutes."
             ));
-            Ok(())
+            Ok(0)
         }
         Made::NoAccount => {
             console.error(format!("No account has the address {email}."));
-            Err(laravel::abort(1))
+            Ok(1)
         }
         Made::NotAwaited => {
             console.error(format!("{email} awaits no first password, or may not sign in."));
-            Err(laravel::abort(1))
+            Ok(1)
         }
     }
 }
