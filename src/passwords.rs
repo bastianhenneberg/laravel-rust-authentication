@@ -435,13 +435,15 @@ where
 /// ```ignore
 /// #[command("users:first-password-link")]
 /// async fn first_password_link(email: String, console: &mut Console) -> laravel::Result<u8> {
-///     let Some(user) = User::query().filter(User::email.eq(email)).first().await? else {
+///     let Some(user) = User::query().filter(User::email.eq(email.to_lowercase())).first().await? else {
+///         console.error("No account has this address.");
 ///         return Ok(1);
 ///     };
-///     match passwords::first_password_link_at_console(console, &user).await? {
-///         Some(link) => console.line(link.expose()),
-///         None => console.error("This account chose its password already."),
-///     }
+///     let Some(link) = passwords::first_password_link_at_console(console, &user).await? else {
+///         console.error("This account chose its password already.");
+///         return Ok(1);
+///     };
+///     console.line(link.expose());
 ///
 ///     Ok(0)
 /// }

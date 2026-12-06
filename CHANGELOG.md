@@ -6,8 +6,9 @@ All notable changes to this crate are documented here. The format follows
 
 ## [Unreleased]
 
-Run `laravel migrate` after updating: the links to a first password made at the console have a table of their own.
-Nothing of 0.2.0 changes.
+Run `laravel migrate` after updating: the links to a first password made at the console have a table of their own,
+and until it exists, resetting or changing a password, `revoke_everything` and `authentication:prune` fail. Nothing
+else of 0.2.0 changes.
 
 ### Added
 

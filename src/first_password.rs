@@ -161,6 +161,8 @@ impl OpenLink {
             return Err(invalid_link());
         }
 
+        // The framework's reset tokens live in the cache, which this transaction doesn't roll back: should a later step
+        // fail, a reset link mailed earlier stays dropped and its owner asks for a new one. Nothing opens by that.
         crate::revoke::drop_reset_link(self.user_id).await?;
         let mut made = None;
         passwords
