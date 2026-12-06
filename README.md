@@ -300,8 +300,17 @@ that has to wait gets `429` with `authentication_throttled` in the request's lan
 - Answer `emails_of` with the addresses of the accounts asked for, in one query: everyone's log names each account by
   it.
 - Answer `hidden_accounts` with the accounts a reader may not see, such as the super admins for the administrators
-  of a customer: everyone's log leaves them out, `?user=` answers `404` for them as for a key without an account, and an entry they caused for someone
-  else no longer names them (`by_user_id`, `by_token_id`), in the browser as in JSON. `None` shows every account.
+  of a customer: everyone's log leaves them out, `?user=` answers `404` for them as for a key without an account, and
+  an entry they caused for someone else no longer names them (`by_user_id`, `by_token_id`), in the browser as in JSON.
+  `None` shows every account.
+- Hold API and MCP tokens to the same second factor: a token whose owner must have one
+  (`two_factor::required_for`) and has none (`two_factor::enabled_since`) works no more. The package only guards
+  sessions.
+- End the application's own tokens where the package ends sessions: listen for `PasswordChanged` with
+  `#[listener(at_dispatch)]`, so it runs in the same transaction, and revoke them there.
+- Change an address only after sudo, confirm the new one with a link sent to it, and tell the old one: the package
+  signs in by address but doesn't change it.
+- Call `revoke_everything` in the transaction that deactivates or deletes an account.
 - A list of accounts reads who has a second factor with `two_factor::enabled_since`, in one query. A tool no browser
   uses, such as one for MCP, reads `two_factor::status_of` and `devices::list`: the status without the secret of a
   waiting setup, the devices without one of them being this browser. Changing them stays in the browser, after sudo.
@@ -369,6 +378,23 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
 ## Developing
 
 See `AGENTS.md` for the commands of this repository; CI runs the same steps.
+
+## Standards and deviations
+
+The package aims at OWASP ASVS 5.0 level 2 for everything it does. An application meets ASVS 6.3.3 (level 2:
+multi-factor authentication) only with `TwoFactor::Required`, or for those who manage accounts with
+`managers_need_second_factor`, which is on by default. Where it goes another way, it says so:
+
+| Requirement | The package | Why |
+| --- | --- | --- |
+| NIST SP 800-63B AAL2: idle time at most 1 hour (should) | 2 hours | A tool used with long forms; a should, not a shall |
+| NIST SP 800-63B AAL2: at most 24 hours in all (should) | A remembered browser for 30 days | Each browser can be ended on its own, a stolen cookie ends them all, and sudo guards everything critical |
+| ASVS 6.2.9 (level 2): passwords of 64 characters or more | At most 72 bytes | The framework hashes with bcrypt; longer passwords are refused with a message, never cut off |
+| ASVS 6.2.8 (level 1): the password checked as typed | Unicode NFKC, after a try as typed | NIST recommends normalising; without it, passwords that look the same fail on another keyboard |
+| NIST SP 800-63B §3.1.3.1, ASVS 6.3.6 (level 3): mail is no factor | Only while the super admin lets magic links sign in everyone (default: only accounts with a second factor) | As strong as a reset link; choosing it needs sudo and is logged |
+| ASVS 6.5.5: out-of-band codes at most 10 minutes | Only while more than 10 minutes are chosen for magic links (default 10, at most 15) | Mail can be slow; choosing it needs sudo and is logged |
+| ASVS 7.1.2: a limit of sessions | No limit; every session is listed and can be ended | A choice of the installation instead of a limit |
+| ASVS 6.3.3 (level 2): multi-factor authentication | Required of everyone only with `TwoFactor::Required`; required of managers by default | Each installation chooses, with the safe default |
 
 ## Data sent elsewhere
 
