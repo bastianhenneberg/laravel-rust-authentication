@@ -102,7 +102,7 @@ impl AuthenticationUser for User {
             password: sign_up.password,
             is_active: true,
             is_admin: false,
-            locale: if sign_up.locale == Locale::German { "de" } else { "en" }
+            locale: sign_up.locale.code()
         })
         .await
     }

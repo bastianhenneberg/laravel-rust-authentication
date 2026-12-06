@@ -7,8 +7,9 @@ use laravel::hash::PasswordHash;
 
 use crate::EmailAddress;
 
-/// A language the package writes its mails in.
+/// A language the package writes its mails in. More may come, so a `match` on it needs an arm for the others.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Locale {
     /// German.
     German,
@@ -28,7 +29,9 @@ impl Locale {
         }
     }
 
-    pub(crate) const fn code(self) -> &'static str {
+    /// Its language tag (BCP 47), such as `de`, for an application that stores the language of an account.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
         match self {
             Self::German => "de",
             Self::English => "en",
