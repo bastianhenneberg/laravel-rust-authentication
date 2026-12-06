@@ -70,7 +70,7 @@ impl Confirmation {
 #[ts(rename = "AuthenticationTwoFactorSection")]
 struct TwoFactorSection {
     status: Status,
-    /// Whether the account has to have a second factor, so it can't be switched off.
+    /// Whether the account has to have a second factor and has no passkey, so the app can't be switched off.
     required: bool,
     /// Where `POST` starts the setup, `PUT` confirms it and `DELETE` switches it off.
     action: String,
@@ -154,12 +154,13 @@ pub async fn show<U: AuthenticationUser>(
         recovery_codes_left: status.recovery_codes_left(),
         required,
     };
+    let list = passkeys::of(&*user).await?;
     let has_one = status.state() != two_factor::State::Off;
     let offered = Methods::current().await?.two_factor() != TwoFactor::Off;
     let two_factor = if offered || has_one {
         Some(TwoFactorSection {
             status,
-            required,
+            required: required && list.is_empty(),
             action: laravel::url::route(two_factor::store::<U>, ())?,
             recovery_codes: laravel::url::route(two_factor::regenerate::<U>, ())?,
             new_recovery_codes: two_factor::new_recovery_codes(&session),
@@ -168,7 +169,7 @@ pub async fn show<U: AuthenticationUser>(
         None
     };
 
-    let passkeys = passkey_section(&*user, &app, two_factor.is_none(), &session).await?;
+    let passkeys = passkey_section(&*user, list, &app, two_factor.is_none(), &session).await?;
     let page = SecurityPage {
         password: laravel::url::route(passwords::change::<U>, ())?,
         confirmation: Confirmation::of(&*user, &session).await?,
@@ -190,16 +191,16 @@ struct App {
     required: bool,
 }
 
-/// The section on passkeys of `user`, while the installation offers them or the account has any; it shows the
-/// recovery codes when `without_app_section`, as the section on the app is missing then.
+/// The section on the passkeys of `user`, those in `list`, while the installation offers them or the account has any;
+/// it shows the recovery codes when `without_app_section`, as the section on the app is missing then.
 async fn passkey_section<U: AuthenticationUser>(
     user: &U,
+    list: Vec<passkeys::PasskeyEntry>,
     app: &App,
     without_app_section: bool,
     session: &Session,
 ) -> laravel::Result<Option<PasskeySection>> {
     let user_id = user.auth_id();
-    let list = passkeys::of(user).await?;
     let offered = passkeys::offered().await?;
     if !offered && list.is_empty() {
         return Ok(None);

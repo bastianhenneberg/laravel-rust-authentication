@@ -204,7 +204,7 @@ export type AuthenticationTwoFactor = "off" | "optional" | "required";
  */
 export type AuthenticationTwoFactorSection = { status: AuthenticationTwoFactorStatus, 
 /**
- * Whether the account has to have a second factor, so it can't be switched off.
+ * Whether the account has to have a second factor and has no passkey, so the app can't be switched off.
  */
 required: boolean, 
 /**
