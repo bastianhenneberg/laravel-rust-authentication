@@ -283,7 +283,22 @@ async fn the_login_says_once_why_a_deactivated_account_was_signed_out(app: Appli
         .assert_inertia()
         .equals("deactivated", false);
 
-    // Signing out leaves nothing to explain...
+    // A session that ends for another reason, such as its twelve hours, or signing out leave nothing to explain...
+    let mut busy = bobs;
+    for _ in 0..11 {
+        app.travel(1.hours());
+        busy = app.get("/home").with_cookies_from(&busy).await;
+        busy.assert_ok();
+    }
+    app.travel(61.minutes());
+    let expired = app.get("/home").with_cookies_from(&busy).await;
+    expired.assert_redirect_to("/login");
+    app.get("/login")
+        .with_cookies_from(&expired)
+        .await
+        .assert_inertia()
+        .equals("deactivated", false);
+    let bobs = signed_in(&app, "bob@example.com").await;
     let left = app.post("/logout").with_cookies_from(&bobs).await;
     app.get("/login")
         .with_cookies_from(&left)
