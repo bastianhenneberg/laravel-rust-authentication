@@ -12,7 +12,7 @@ vi.mock('@inertiajs/react', async (importOriginal) => ({
     setLayoutProps: vi.fn(),
 }));
 
-for (const method of ['visit', 'get', 'post', 'put', 'patch', 'delete', 'reload'] as const) {
+for (const method of ['visit', 'get', 'post', 'put', 'patch', 'delete', 'reload', 'replace'] as const) {
     vi.spyOn(router, method).mockImplementation(() => undefined);
 }
 

@@ -170,7 +170,7 @@ pub async fn mine<U: AuthenticationUser>(
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {
-        return Ok(page::Mine::of(entries)?.render().into_response());
+        return Ok(crate::ui::of_the_account(page::Mine::of(entries)?.render()).into_response());
     }
 
     Ok(Json(entries).into_response())
@@ -214,7 +214,7 @@ pub async fn index<U: AuthenticationUser>(
             Some(id) => U::find_by_id(id).await?.map(|account| account.email().to_owned()),
             None => None,
         };
-        return Ok(page::Everyone::of(entries, account)?.render().into_response());
+        return Ok(crate::ui::of_the_account(page::Everyone::of(entries, account)?.render()).into_response());
     }
 
     Ok(Json(entries).into_response())

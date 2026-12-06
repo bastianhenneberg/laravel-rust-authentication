@@ -17,6 +17,12 @@ use laravel::console::{Console, command};
 
 use crate::{AuthenticationUser, passwords, registration, sessions, two_factor};
 
+/// A page of the account: kept encrypted in the browser's history, so the back button after signing out shows none of
+/// it, and kept in no cache (OWASP ASVS 14.3.2). Its props can hold a secret, such as recovery codes.
+pub(crate) fn of_the_account(page: laravel::inertia::Page) -> laravel::inertia::Page {
+    page.encrypt_history(true).with_header("cache-control", "no-store")
+}
+
 /// Where the package's pages lead, for its handlers that know no user type: `#[laravel::auth::page(..)]` marks only
 /// handlers without generic parameters. The provider registers it for the application's users.
 #[derive(Debug, Clone, Copy)]

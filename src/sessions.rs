@@ -186,6 +186,9 @@ pub async fn destroy<U: AuthenticationUser>(auth: Auth<U>, request: Request) -> 
         return Ok(StatusCode::NO_CONTENT.into_response().without_cookie(remember::COOKIE));
     }
 
+    // The pages of the account stay in the browser's history, encrypted with a key the next page drops...
+    #[cfg(feature = "ui")]
+    laravel::inertia::clear_history()?;
     Ok(Redirect::to("/").without_cookie(remember::COOKIE).into_response())
 }
 

@@ -72,13 +72,12 @@ pub async fn edit<U: AuthenticationUser>(
 
     #[cfg(feature = "ui")]
     if !request.wants_json() {
-        return Ok(page::Settings {
+        let page = page::Settings {
             methods,
             action: laravel::url::route(update::<U>, ())?,
             confirmation: crate::security::Confirmation::of(&*user, &session).await?,
-        }
-        .render()
-        .into_response());
+        };
+        return Ok(crate::ui::of_the_account(page.render()).into_response());
     }
     Ok(Json(methods).into_response())
 }

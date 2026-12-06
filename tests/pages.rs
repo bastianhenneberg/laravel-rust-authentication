@@ -233,6 +233,8 @@ async fn a_recovery_code_leads_to_its_replacement_before_anything_else(app: Appl
         .await;
     signed.assert_redirect_to("/new-recovery-code");
     let shown = app.get("/new-recovery-code").with_cookies_from(&signed).await;
+    shown.assert_header("cache-control", "no-store");
+    assert!(shown.assert_inertia().page().encrypt_history);
     shown
         .assert_inertia()
         .component("vendor/authentication/NewRecoveryCode")
@@ -662,6 +664,38 @@ async fn the_command_writes_through_no_symbolic_link(app: Application) -> larave
 
     assert_eq!(fs::read_to_string(&target)?, "// elsewhere");
     assert!(!login.exists());
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_pages_of_the_account_stay_out_of_caches_and_the_plain_history(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+
+    for page in [
+        "/profile/security",
+        "/profile/security-log",
+        "/super-admin/authentication",
+    ] {
+        let response = app.get(page).with_cookies_from(&session).await;
+        response.assert_header("cache-control", "no-store");
+        assert!(response.assert_inertia().page().encrypt_history, "{page}");
+    }
+    let login = app.get("/login").await;
+    assert!(!login.assert_inertia().page().encrypt_history);
+
+    let signed_out = app
+        .post("/logout")
+        .with_cookies_from(&session)
+        .header("accept", BROWSER)
+        .await;
+    signed_out.assert_redirect_to("/");
+    let next = app.get("/login").with_cookies_from(&signed_out).await;
+    assert!(
+        next.assert_inertia().page().clear_history,
+        "the next page drops the history's key"
+    );
 
     Ok(())
 }

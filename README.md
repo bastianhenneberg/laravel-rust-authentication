@@ -203,7 +203,45 @@ With `ui`, also let the framework find the package's login page, so a guest is s
 })
 ```
 
-Translate the package's messages by the names in `MESSAGES`, such as `validation.authentication_failed`.
+Translate the package's messages by the names in `MESSAGES`, such as `validation.authentication_failed`: register
+each with the framework, then put the translations under those names in your language files.
+
+```rust,ignore
+.with_localization_config(|localization| {
+    for (name, english) in laravel_rust_authentication::MESSAGES {
+        localization.add_validation_template(*name, *english);
+    }
+})
+```
+
+In German, for `lang/de/validation.json`:
+
+<!-- messages:de -->
+```json
+{
+    "authentication_failed": "Diese Zugangsdaten passen zu keinem Konto.",
+    "authentication_throttled": "Zu viele Anmeldeversuche. Versuche es in :seconds Sekunden noch einmal.",
+    "authentication_invalid_link": "Dieser Link zum Wählen eines neuen Passworts gilt nicht mehr. Fordere einen neuen an.",
+    "authentication_wrong_password": "Das Passwort ist falsch.",
+    "authentication_confirm_first": "Bestätige zuerst dein Passwort.",
+    "authentication_not_confirmed": "Diese Registrierung lässt sich mit diesem Passwort nicht bestätigen.",
+    "authentication_common_password": "Dieses Passwort gehört zu den häufigsten. Nimm stattdessen einen Satz aus mehreren Wörtern.",
+    "authentication_context_password": "Ohne den Namen dieser Anwendung, deinen Namen und deine Adresse ist dieses Passwort zu kurz. Nimm stattdessen einen Satz aus mehreren Wörtern.",
+    "authentication_breached_password": "Dieses Passwort stand in einem Datenleck, deshalb probieren Angreifer es zuerst. Nimm stattdessen einen Satz aus mehreren Wörtern.",
+    "authentication_wrong_code": "Der Code stimmt nicht.",
+    "authentication_code_required": "Gib einen Code aus deiner Authenticator-App oder einen Ersatzcode ein.",
+    "authentication_two_factor_on": "Die Zwei-Faktor-Anmeldung ist schon an.",
+    "authentication_two_factor_not_pending": "Beginne zuerst mit der Einrichtung der Zwei-Faktor-Anmeldung.",
+    "authentication_two_factor_off": "Die Zwei-Faktor-Anmeldung ist aus.",
+    "authentication_two_factor_required": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, deshalb lässt er sich nicht abschalten.",
+    "authentication_sign_in_again": "Melde dich noch einmal an.",
+    "authentication_set_up_two_factor": "Richte zuerst die Zwei-Faktor-Anmeldung ein.",
+    "authentication_this_device": "Melde dich ab, um die Sitzung dieses Browsers zu beenden.",
+    "authentication_loosening_needs_sudo": "Eine Anmelde-Einstellung zu öffnen verlangt das im Browser bestätigte Passwort."
+}
+```
+
+The pages show these messages as the server sends them, so a language without them shows English.
 
 ## What the application must do itself
 
@@ -262,8 +300,13 @@ import { AuthenticationUi } from '@/vendor/authentication/ui';
 links to the pages before and after.
 
 The reset and confirmation links carry their token in the URL's fragment, which no server and no `Referer` sees. Their
-pages read it in the browser, take it out of the address bar and send it in the request's body; the server answers
-those pages with `Referrer-Policy: no-referrer` besides.
+pages read it in the browser, take it out of the address bar and Inertia's history entry and send it in the request's
+body; the server answers those pages with `Referrer-Policy: no-referrer` besides.
+
+The account's pages, which can hold recovery codes or the secret of an authenticator app, are kept encrypted in the
+browser's history and in no cache (`Cache-Control: no-store`), and signing out drops the history's key, so the back
+button after signing out shows none of them. Inertia encrypts with the browser's Web Crypto API, which works only over
+HTTPS and on `localhost`.
 
 After a change the package flashes a toast, `flash.toast`, whose `message` is a key of its wording, such as
 `authentication.toasts.password_changed`. The wording of the toasts alone is in `@/vendor/authentication/toasts`
@@ -275,6 +318,8 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
 - The session check runs in the `web` group. An application that removes it there, or signs users in with a session
   on routes outside the group, isn't protected by it. laravel-rust 0.2 gives a service provider no way to read the
   final middleware at startup, so this can't be checked when the application starts.
+- A session ended from elsewhere, by `revoke_everything` or a stolen remember cookie, leaves the key of its history in
+  that browser until the tab is closed: no answer goes to that browser to drop it. Its next request signs it out.
 
 ## Developing
 

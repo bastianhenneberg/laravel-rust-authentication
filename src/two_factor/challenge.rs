@@ -130,7 +130,7 @@ pub async fn new_code(session: Session, home: Inject<Home>) -> laravel::Result<R
         return Ok(Redirect::to(next).into_response());
     };
 
-    Ok(NewRecoveryCodePage { code, next }.render().into_response())
+    Ok(crate::ui::of_the_account(NewRecoveryCodePage { code, next }.render()).into_response())
 }
 
 /// Where a browser goes after the right password of an account with a second factor: the application's page that

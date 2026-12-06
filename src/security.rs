@@ -90,7 +90,7 @@ pub async fn show<U: AuthenticationUser>(
         None
     };
 
-    Ok(SecurityPage {
+    let page = SecurityPage {
         password: laravel::url::route(passwords::change::<U>, ())?,
         confirmation: Confirmation::of(&*user, &session).await?,
         two_factor,
@@ -98,6 +98,7 @@ pub async fn show<U: AuthenticationUser>(
         devices: devices::of(&*user, &session, &request).await?,
         end_other_devices: laravel::url::route(devices::destroy_others::<U>, ())?,
         security_log: laravel::url::route(security_log::mine::<U>, ())?,
-    }
-    .render())
+    };
+
+    Ok(crate::ui::of_the_account(page.render()))
 }

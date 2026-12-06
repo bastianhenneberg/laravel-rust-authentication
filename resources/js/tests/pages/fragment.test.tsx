@@ -8,6 +8,7 @@ import ResetPassword from '../../pages/vendor/authentication/ResetPassword';
 import { onPage, text, Ui } from '../ui';
 
 const put = vi.spyOn(router, 'put');
+const replace = vi.spyOn(router, 'replace');
 
 function opened(fragment: string) {
     window.history.replaceState(null, '', `/reset-password${fragment}`);
@@ -16,6 +17,7 @@ function opened(fragment: string) {
 describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
     beforeEach(() => {
         put.mockClear();
+        replace.mockClear();
         onPage(locale, '/reset-password');
     });
 
@@ -26,8 +28,7 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
         expect(
             await screen.findByText(text(locale, 'authentication.reset.for', { email: 'ada@example.com' })),
         ).toBeTruthy();
-        expect(window.location.hash).toBe('');
-        expect(window.location.pathname).toBe('/reset-password');
+        expect(replace).toHaveBeenCalledWith(expect.objectContaining({ url: '/reset-password' }));
 
         await userEvent.type(
             screen.getByLabelText(text(locale, 'authentication.reset.password')),
@@ -68,7 +69,7 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
         render(<ConfirmRegistration action="/register/confirmation" register="/register" />, { wrapper: Ui });
 
         const password = await screen.findByLabelText(text(locale, 'authentication.confirm_registration.password'));
-        expect(window.location.hash).toBe('');
+        expect(replace).toHaveBeenCalledWith(expect.objectContaining({ url: '/reset-password' }));
         await userEvent.type(password, 'the chosen password');
         await userEvent.click(
             screen.getByRole('button', { name: text(locale, 'authentication.confirm_registration.submit') }),

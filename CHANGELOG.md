@@ -12,7 +12,9 @@ All notable changes to this crate are documented here. The format follows
   registration and its confirmation), the account's security page and log, everyone's log and the sign-in settings,
   rendered with Inertia, their props typed in Rust for `wayfinder:generate`; `laravel authentication:ui` writes them
   into the application, `assert_ui_current` checks the copy. Wording and toasts in German and English. The reset and
-  confirmation pages read their token from the fragment and send it in the body.
+  confirmation pages read their token from the fragment, take it out of the address bar and Inertia's history, and
+  send it in the body. The account's pages are kept encrypted in the history and in no cache; signing out drops the
+  history's key. The README lists the package's messages in German.
 - `settings_routes` (`GET` and `PUT /authentication`), for the installation's super admin; opening a setting asks for
   sudo.
 - `DELETE /two-factor-challenge` gives up a sign-in that waits for its code.
