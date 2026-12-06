@@ -151,22 +151,11 @@ pub async fn attempt<U: AuthenticationUser>(
     let new_device = device.is_none();
     let origin = Origin::of(request);
     if !matches {
-        failed(&user, new_device, &origin).await?;
-        if let Some(device) = &device
-            && device::failed(user.auth_id(), device).await?
-        {
-            forgot_device(&user, &origin).await?;
-        }
+        wrong_password(&user, device.as_ref(), &origin).await?;
         return Ok(Attempted::Failed);
     }
     if !user.may_sign_in() || (new_device && lockout::is_locked(user.auth_id()).await?) {
-        // The same answer as a wrong password, but whoever looks after the account learns that someone knows it...
-        security_log::record(user.auth_id(), Kind::SignInRefused, &origin).await?;
-        SignInRefused {
-            user_id: user.auth_id(),
-        }
-        .dispatch()
-        .await?;
+        refused(&user, &origin).await?;
         return Ok(Attempted::Failed);
     }
     // Asked before anything counts as a success: a known password costs a try like a wrong one, so nothing tells it
@@ -200,6 +189,34 @@ pub async fn attempt<U: AuthenticationUser>(
         device,
         origin,
     )))
+}
+
+/// Logs that the right password of `user` was refused, because new devices are locked out or it may not sign in: the
+/// answer is the same as to a wrong one, but whoever looks after the account learns that someone knows it.
+pub(crate) async fn refused<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<()> {
+    security_log::record(user.auth_id(), Kind::SignInRefused, origin).await?;
+    SignInRefused {
+        user_id: user.auth_id(),
+    }
+    .dispatch()
+    .await
+}
+
+/// A wrong password of `user`: logged, from a new device counted toward the lock, and from a known `device` toward the
+/// ten after which it counts as new.
+pub(crate) async fn wrong_password<U: AuthenticationUser>(
+    user: &U,
+    device: Option<&KnownDevice>,
+    origin: &Origin,
+) -> laravel::Result<()> {
+    failed(user, device.is_none(), origin).await?;
+    if let Some(device) = device
+        && device::failed(user.auth_id(), device).await?
+    {
+        forgot_device(user, origin).await?;
+    }
+
+    Ok(())
 }
 
 /// Logs a wrong password for `user`, and from a new device counts it toward the lock; the 100th tells the owner.

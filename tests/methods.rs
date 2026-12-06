@@ -373,6 +373,48 @@ async fn a_token_can_neither_open_registration_nor_switch_the_new_device_mail_of
     Ok(())
 }
 
+// The mailbox alone then opens an account without a second factor, so only a person who confirmed who they are
+// switches resetting back on.
+#[laravel::test(app = common::create)]
+async fn a_token_can_switch_resetting_off_but_not_back_on(app: Application) -> laravel::Result<()> {
+    let off = Methods::default().with_password_reset(false);
+    let on = Methods::default();
+
+    app.scope(async move || off.save_without_sudo().await).await?;
+    let refused = app.scope(async move || on.save_without_sudo().await).await;
+
+    assert!(refused.is_err());
+    assert!(!read(&app).await?.password_reset());
+    assert_eq!(off.loosens(&on), []);
+    assert_eq!(on.loosens(&off), [Loosening::PasswordResetOn]);
+
+    Ok(())
+}
+
+// Email verification guards registration only, and switching it off closes registration: nothing opens, so a token
+// may do it.
+#[laravel::test(app = common::create)]
+async fn switching_email_verification_off_closes_registration_and_opens_nothing(
+    app: Application,
+) -> laravel::Result<()> {
+    let unverified = Methods::default().with_email_verification(false);
+
+    app.scope(async move || unverified.save_without_sudo().await).await?;
+
+    let methods = read(&app).await?;
+    assert!(!methods.email_verification());
+    assert!(!methods.registration());
+    assert_eq!(unverified.loosens(&Methods::default().with_registration(true)), []);
+    let reopened = methods.with_registration(true);
+    assert!(
+        reopened.email_verification(),
+        "opening registration switches it back on"
+    );
+    assert_eq!(reopened.loosens(&methods), [Loosening::RegistrationOpened]);
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn while_mail_doesnt_go_out_resetting_and_registering_are_off(app: Application) -> laravel::Result<()> {
     common::User::named("Ada").await?;

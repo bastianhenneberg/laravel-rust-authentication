@@ -16,6 +16,7 @@ mod account;
 mod assurance;
 mod breaches;
 mod commands;
+mod cookies;
 mod device;
 pub mod devices;
 mod email;
@@ -105,6 +106,14 @@ pub const MESSAGES: &[(&str, &str)] = &[
         methods::OFF_WHILE_MANAGERS_NEED_IT,
     ),
 ];
+
+/// `english`, one of the [`MESSAGES`] named `name`, in the request's language: the application's translation under
+/// `validation.{name}`, as for invalid input, or `english` where it has none.
+pub(crate) fn translated(name: &str, english: &str) -> String {
+    let key = format!("validation.{name}");
+    let text = laravel_rust_localization::trans(&key);
+    if text == key { english.to_owned() } else { text }
+}
 
 /// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.
 #[derive(Clone)]

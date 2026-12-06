@@ -291,15 +291,19 @@ async fn closed_registration_is_not_there(app: Application) -> laravel::Result<(
 }
 
 #[laravel::test(app = open_registration)]
-async fn six_sign_ups_a_minute_from_one_client(app: Application) -> laravel::Result<()> {
+async fn one_client_signs_up_six_times_a_minute_per_address_and_thirty_in_all(app: Application) -> laravel::Result<()> {
     open(&app).await?;
 
-    for number in 0..6 {
+    for _ in 0..6 {
+        register(&app, "grace@example.com", CHOSEN).await.assert_status(202);
+    }
+    register(&app, "grace@example.com", CHOSEN).await.assert_status(429);
+    for number in 0..24 {
         register(&app, &format!("person{number}@example.com"), CHOSEN)
             .await
             .assert_status(202);
     }
-    register(&app, "person6@example.com", CHOSEN).await.assert_status(429);
+    register(&app, "person24@example.com", CHOSEN).await.assert_status(429);
 
     Ok(())
 }

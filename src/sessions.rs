@@ -182,7 +182,7 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
 fn remembered(answer: Response, cookie: Option<Cookie>) -> Response {
     match cookie {
         Some(cookie) => answer.with_cookie(cookie),
-        None => answer.without_cookie(remember::COOKIE),
+        None => answer.without_cookie(remember::removed()),
     }
 }
 
@@ -201,13 +201,15 @@ pub async fn destroy<U: AuthenticationUser>(auth: Auth<U>, request: Request) -> 
     auth.logout().await?;
 
     if request.wants_json() {
-        return Ok(StatusCode::NO_CONTENT.into_response().without_cookie(remember::COOKIE));
+        return Ok(StatusCode::NO_CONTENT
+            .into_response()
+            .without_cookie(remember::removed()));
     }
 
     // The pages of the account stay in the browser's history, encrypted with a key the next page drops...
     #[cfg(feature = "ui")]
     laravel::inertia::clear_history()?;
-    Ok(Redirect::to("/").without_cookie(remember::COOKIE).into_response())
+    Ok(Redirect::to("/").without_cookie(remember::removed()).into_response())
 }
 
 /// `url` when it is a page of this application, on `origin`: never another site, also not one written so a browser

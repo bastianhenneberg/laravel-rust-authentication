@@ -609,3 +609,83 @@ async fn the_old_cookie_from_elsewhere_within_the_minute_is_a_theft(app: Applica
 
     Ok(())
 }
+
+fn over_https() -> Application {
+    common::configure()
+        .with_envs([
+            ("FEATURE_STORE", "database"),
+            ("SESSION_SECURE_COOKIE", "true"),
+            // `__Host-` asks for every path, whatever the session's...
+            ("SESSION_PATH", "/app"),
+        ])
+        .create()
+}
+
+fn over_https_on_a_domain() -> Application {
+    common::configure()
+        .with_envs([
+            ("FEATURE_STORE", "database"),
+            ("SESSION_SECURE_COOKIE", "true"),
+            ("SESSION_DOMAIN", "example.com"),
+        ])
+        .create()
+}
+
+/// The `Set-Cookie` header of `response` for the cookie `name`.
+fn set_cookie<'a>(response: &'a TestResponse, name: &str) -> Option<&'a str> {
+    response
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find(|value| value.starts_with(&format!("{name}=")))
+}
+
+// RFC 6265bis §4.1.3: over HTTPS a page on a sibling subdomain or plain HTTP can't plant or overwrite the cookies that
+// keep a browser signed in or make it a known device.
+#[laravel::test(app = over_https)]
+async fn over_https_the_cookies_are_bound_to_this_host(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    let signed_in = sign_in(&app, "ada@example.com", true).await;
+
+    for name in ["__Host-authentication_remember", "__Host-authentication_device"] {
+        let header = set_cookie(&signed_in, name).unwrap_or_default();
+        let attributes: Vec<&str> = header.split("; ").skip(1).collect();
+        assert!(
+            attributes.contains(&"Secure") && attributes.contains(&"Path=/"),
+            "{name}: {header}"
+        );
+        assert!(
+            !attributes.iter().any(|attribute| attribute.starts_with("Domain")),
+            "{name}: {header}"
+        );
+    }
+    assert_eq!(signed_in.cookie(REMEMBER), None);
+    let remembered = signed_in.cookie("__Host-authentication_remember").unwrap_or_default();
+    let back = app
+        .get("/home")
+        .cookie("__Host-authentication_remember", &remembered)
+        .await;
+    back.assert_ok();
+    let signed_out = app.post("/logout").with_cookies_from(&back).json(json!({})).await;
+    let removal = set_cookie(&signed_out, "__Host-authentication_remember").unwrap_or_default();
+    assert!(removal.contains("Max-Age=0") && removal.contains("Secure"), "{removal}");
+
+    Ok(())
+}
+
+// A session domain shares the cookies with its subdomains, which `__Host-` forbids; `__Secure-` still keeps them off
+// plain HTTP.
+#[laravel::test(app = over_https_on_a_domain)]
+async fn with_a_session_domain_the_cookies_are_secure_only(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    let signed_in = sign_in(&app, "ada@example.com", true).await;
+
+    assert!(signed_in.cookie("__Secure-authentication_remember").is_some());
+    assert!(signed_in.cookie("__Secure-authentication_device").is_some());
+    assert_eq!(signed_in.cookie("__Host-authentication_remember"), None);
+
+    Ok(())
+}

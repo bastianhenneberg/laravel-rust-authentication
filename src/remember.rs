@@ -24,10 +24,10 @@ use crate::device::{hex_of, key_of};
 use crate::events::RememberedDeviceStolen;
 use crate::mail::{SecurityContact, StolenRememberCookie};
 use crate::security_log::{self, Kind, Origin};
-use crate::{AuthenticationUser, revoke};
+use crate::{AuthenticationUser, cookies, revoke};
 
 /// Encrypted and signed like every cookie of the `web` group.
-pub(crate) const COOKIE: &str = "authentication_remember";
+const COOKIE: &str = "authentication_remember";
 
 const TABLE: &str = "authentication_remembered_devices";
 
@@ -60,8 +60,13 @@ pub(crate) async fn remember<U: AuthenticationUser>(user: &U, origin: &Origin) -
     Ok(cookie(&selector, &verifier, expires_at))
 }
 
+/// The removal of the cookie, with the path it was set with.
+pub(crate) fn removed() -> Cookie {
+    cookies::new(COOKIE, String::new())
+}
+
 fn cookie(selector: &str, verifier: &str, expires_at: Timestamp) -> Cookie {
-    Cookie::new(COOKIE, format!("{selector}:{verifier}")).expires(expires_at)
+    cookies::new(COOKIE, format!("{selector}:{verifier}")).expires(expires_at)
 }
 
 /// What the browser's remember cookie came to.
@@ -93,7 +98,7 @@ struct Row {
 
 /// Signs the browser of `request` in with its remember cookie, if it has a good one.
 pub(crate) async fn restore<U: AuthenticationUser>(request: &Request) -> laravel::Result<Restored<U>> {
-    let Some((selector, verifier)) = request.cookie(COOKIE).and_then(|value| split(&value)) else {
+    let Some((selector, verifier)) = request.cookie(&cookies::named(COOKIE)).and_then(|value| split(&value)) else {
         return Ok(Restored::Nobody);
     };
     let Some(row) = find(&selector).await? else {
@@ -262,7 +267,7 @@ pub(crate) async fn forget_all(user_id: i64) -> laravel::Result<()> {
 
 /// Ends the remembered browser of `request`, if it has one: for signing out here.
 pub(crate) async fn forget_this(request: &Request) -> laravel::Result<()> {
-    if let Some((selector, _)) = request.cookie(COOKIE).and_then(|value| split(&value)) {
+    if let Some((selector, _)) = request.cookie(&cookies::named(COOKIE)).and_then(|value| split(&value)) {
         db::table(TABLE).filter(col("selector").eq(selector)).delete().await?;
     }
 

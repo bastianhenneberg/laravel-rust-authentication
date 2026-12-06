@@ -132,14 +132,14 @@ pub async fn edit(links: Inject<crate::ui::Links>) -> laravel::Result<Response> 
 ///
 /// # Errors
 ///
-/// `404` while registration is closed; six sign-ups a minute per client.
+/// `404` while registration is closed; six sign-ups a minute per address and client, 30 per client in all.
 pub async fn store<U: AuthenticationUser>(
     contact: Inject<SecurityContact>,
     registration: ValidRequest<Register>,
 ) -> laravel::Result<Response> {
     open().await?;
     let request = registration.request();
-    if let Some(throttled) = throttle::client(request, "register").await? {
+    if let Some(throttled) = throttle::client(request, "register", registration.email.as_str()).await? {
         return throttle::refuse(request, "email", throttled);
     }
 
@@ -195,7 +195,8 @@ pub async fn store<U: AuthenticationUser>(
 pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmation>) -> laravel::Result<Response> {
     open().await?;
     let request = confirmation.request();
-    if let Some(throttled) = throttle::client(request, "register-confirmation").await? {
+    // The link names no address, and its 256 bits can't be guessed: six tries a minute per client are for typing...
+    if let Some(throttled) = throttle::client(request, "register-confirmation", "").await? {
         return throttle::refuse(request, "password", throttled);
     }
 

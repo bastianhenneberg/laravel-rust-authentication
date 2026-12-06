@@ -11,9 +11,10 @@ use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
 use serde::{Deserialize, Serialize};
 
+use crate::passwords::{self, PasswordCheck};
 use crate::security_log::Origin;
 use crate::two_factor::{self, CODE_REQUIRED, Checked, WRONG_CODE};
-use crate::{AuthenticationUser, login, password_rules, throttle};
+use crate::{AuthenticationUser, throttle};
 
 /// The message for a wrong password when confirming.
 pub const WRONG_PASSWORD: &str = "The password is incorrect.";
@@ -75,7 +76,8 @@ pub struct Confirm {
 ///
 /// # Errors
 ///
-/// [`WRONG_PASSWORD`] on `password`, counted toward the lock on new devices; six tries a minute per client. For an
+/// [`WRONG_PASSWORD`] on `password`, counted as [`passwords::check`] says, also for the right password of a new device
+/// while new devices are locked out; too many tries [`THROTTLED`](crate::sessions::THROTTLED). For an
 /// account with a second factor, [`CODE_REQUIRED`] or [`WRONG_CODE`] on `code`, counted as on the sign-in.
 pub async fn store<U: AuthenticationUser>(
     user: Authenticated<U>,
@@ -83,18 +85,14 @@ pub async fn store<U: AuthenticationUser>(
     confirm: ValidRequest<Confirm>,
 ) -> laravel::Result<Response> {
     let request = confirm.request();
-    if let Some(throttled) = throttle::client(request, "confirm-password").await? {
-        return throttle::refuse(request, "password", throttled);
+    match passwords::check(&*user, &confirm.password, request).await? {
+        PasswordCheck::Right => {}
+        PasswordCheck::Wrong => invalid!(password => WRONG_PASSWORD),
+        PasswordCheck::Throttled { seconds } => {
+            return throttle::refuse(request, "password", throttle::Throttled { seconds });
+        }
     }
-    let matches = match user.auth_password() {
-        Some(stored) => password_rules::matches(&confirm.password, stored).await,
-        None => false,
-    };
     let origin = Origin::of(request);
-    if !matches {
-        login::failed(&*user, true, &origin).await?;
-        invalid!(password => WRONG_PASSWORD);
-    }
     let mut new_recovery_code = None;
     if two_factor::is_on(user.auth_id()).await? {
         let Some(code) = confirm.code.as_deref().filter(|code| !code.trim().is_empty()) else {
@@ -143,7 +141,8 @@ pub async fn store<U: AuthenticationUser>(
 /// For a browser, always: [`REQUIRED`] on `password`.
 pub fn required(request: &Request) -> laravel::Result<Response> {
     if request.wants_json() {
-        return Ok((StatusCode::LOCKED, Json(serde_json::json!({ "message": REQUIRED }))).into_response());
+        let message = crate::translated("authentication_confirm_first", REQUIRED);
+        return Ok((StatusCode::LOCKED, Json(serde_json::json!({ "message": message }))).into_response());
     }
 
     invalid!(password => REQUIRED)

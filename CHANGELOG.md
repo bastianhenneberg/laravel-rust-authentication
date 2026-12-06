@@ -8,6 +8,18 @@ All notable changes to this crate are documented here. The format follows
 
 ### Added
 
+- Confirming the password, for sudo and with `passwords::check`, is counted as signing in: 5 tries a minute per
+  client, 20 an hour for the account over every IP, or per known device. While new devices are locked out, a new
+  device's right password is refused there too.
+- Asking for a reset link, resetting and signing up count six a minute per address and client, and 30 a minute per
+  client in all; an IPv6 client counts by its /64.
+- Over HTTPS the remember and device cookies are named `__Host-…`, or `__Secure-…` with a `SESSION_DOMAIN`. Browsers
+  remembered or known under the old names sign in again once.
+- Switching resetting by mail back on counts as loosening (`Loosening::PasswordResetOn`).
+- Resetting the second factor of an account hidden from the manager answers `404`, as for one that doesn't exist.
+- The JSON answers without sudo (`423`), without a second factor (`403`) and to a loosening with a token (`403`) come
+  in the request's language, as the validation messages do.
+
 - The `ui` feature: the pages for signing in (login, code step, new recovery code, forgotten password and reset,
   registration and its confirmation), the account's security page and log, everyone's log and the sign-in settings,
   rendered with Inertia, their props typed in Rust for `wayfinder:generate`; `laravel authentication:ui` writes them

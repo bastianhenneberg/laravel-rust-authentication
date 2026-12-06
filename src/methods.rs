@@ -153,6 +153,9 @@ pub enum Loosening {
     MagicLinkLongerThanRecommended,
     /// Anyone may now create an account.
     RegistrationOpened,
+    /// A forgotten password can be reset by mail again: the mailbox alone then opens an account without a second
+    /// factor.
+    PasswordResetOn,
     /// The owner no longer gets a mail when their account signs in on a new device, the warning before an attack.
     NewDeviceMailOff,
 }
@@ -389,7 +392,10 @@ impl Methods {
     /// feature store can't be read or written.
     pub async fn save_without_sudo(self) -> laravel::Result<()> {
         if !self.loosens(&Self::current().await?).is_empty() {
-            return Err(laravel::abort_with(403, LOOSENING_NEEDS_SUDO));
+            return Err(laravel::abort_with(
+                403,
+                crate::translated("authentication_loosening_needs_sudo", LOOSENING_NEEDS_SUDO),
+            ));
         }
 
         self.store().await
@@ -412,8 +418,9 @@ impl Methods {
         )]
         let Self {
             registration,
+            // Switching it off closes registration, the only thing it guards, so it opens nothing...
             email_verification: _,
-            password_reset: _,
+            password_reset,
             two_factor,
             managers_need_second_factor,
             magic_link,
@@ -440,6 +447,9 @@ impl Methods {
         }
         if !before.registration && registration {
             opened.push(Loosening::RegistrationOpened);
+        }
+        if !before.password_reset && password_reset {
+            opened.push(Loosening::PasswordResetOn);
         }
         if before.new_device_mail && !new_device_mail {
             opened.push(Loosening::NewDeviceMailOff);

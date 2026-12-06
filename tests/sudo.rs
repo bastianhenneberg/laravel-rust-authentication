@@ -26,6 +26,16 @@ async fn signed_in(app: &Application, email: &str, address: u8) -> TestResponse 
     response
 }
 
+/// The session of `session` alone, as a thief who took it has it: without the browser's device cookie, from `address`.
+async fn confirm_as_thief(app: &Application, session: &TestResponse, address: u8, password: &str) -> TestResponse {
+    let cookie = laravel::config().session.cookie.clone();
+    app.post("/profile/confirm-password")
+        .with_ip([203, 0, 113, address])
+        .cookie(&cookie, session.cookie(&cookie).unwrap_or_default())
+        .json(json!({ "password": password }))
+        .await
+}
+
 async fn confirm(app: &Application, session: &TestResponse, password: &str) -> TestResponse {
     app.post("/profile/confirm-password")
         .with_cookies_from(session)
@@ -116,7 +126,7 @@ async fn wrong_passwords_at_sudo_count_toward_the_lock(app: Application) -> lara
     let ada = User::named("Ada").await?;
     let session = signed_in(&app, "ada@example.com", 1).await;
 
-    confirm(&app, &session, "a wrong password")
+    confirm_as_thief(&app, &session, 1, "a wrong password")
         .await
         .assert_invalid_messages(&[("password", WRONG_PASSWORD)]);
 
@@ -135,14 +145,58 @@ async fn wrong_passwords_at_sudo_count_toward_the_lock(app: Application) -> lara
 }
 
 #[laravel::test(app = common::create)]
-async fn six_confirmations_a_minute_from_one_client(app: Application) -> laravel::Result<()> {
+async fn five_confirmations_a_minute_from_one_client(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
     let session = signed_in(&app, "ada@example.com", 1).await;
 
-    for _ in 0..6 {
+    for _ in 0..5 {
         confirm(&app, &session, "a wrong password").await.assert_status(422);
     }
     confirm(&app, &session, PASSWORD).await.assert_status(429);
+
+    Ok(())
+}
+
+// NIST SP 800-63B §3.2.2, OWASP ASVS 6.3.1: a thief of the session who changes addresses guesses no faster than a
+// stranger at the sign-in.
+#[laravel::test(app = common::create)]
+async fn a_thief_of_the_session_gets_twenty_tries_an_hour_over_every_address(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com", 1).await;
+
+    for address in 1..=20 {
+        confirm_as_thief(&app, &session, address, "a wrong password")
+            .await
+            .assert_status(422);
+    }
+    confirm_as_thief(&app, &session, 21, PASSWORD).await.assert_status(429);
+    // The owner's own browser, a known device, still confirms...
+    confirm(&app, &session, PASSWORD).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn while_new_devices_are_locked_out_sudo_takes_the_right_password_only_from_a_known_one(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com", 1).await;
+    let now = laravel::time::Timestamp::from(laravel::now());
+    laravel::db::table("authentication_accounts")
+        .filter(laravel::db::col("user_id").eq(ada.id))
+        .update(laravel::db::values! { password_failures: 100, password_locked_at: now })
+        .await?;
+
+    confirm_as_thief(&app, &session, 1, PASSWORD)
+        .await
+        .assert_invalid_messages(&[("password", WRONG_PASSWORD)]);
+    let refused = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::SignInRefused))
+        .count()
+        .await?;
+    assert_eq!(refused, 1, "someone knows the password");
+    confirm(&app, &session, PASSWORD).await.assert_no_content();
 
     Ok(())
 }
@@ -276,11 +330,12 @@ async fn a_password_check_counts_toward_the_lock_and_shares_the_tries_of_sudo(ap
         .await
         .assert_ok()
         .assert_see("Wrong");
-    let failures =
-        laravel::db::query!("SELECT password_failures::bigint FROM authentication_accounts WHERE user_id = {ada.id}")
-            .scalar::<i64>()
-            .await?;
-    assert_eq!(failures, Some(1));
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .filter(SecurityEvent::kind.eq(Kind::SignInFailed))
+        .count()
+        .await?;
+    assert_eq!(logged, 1);
 
     for _ in 0..4 {
         confirm(&app, &session, "a wrong password").await.assert_status(422);

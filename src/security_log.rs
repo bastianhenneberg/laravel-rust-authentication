@@ -1,7 +1,6 @@
 //! The security log: what happened to each account's sign-in, kept for 90 days (OWASP ASVS 16.3.1). The owner sees
 //! their own entries, whoever the application lets look after accounts sees everyone's.
 
-use laravel::db::col;
 use laravel::model::{create, model};
 use laravel::pagination::Paginator;
 use laravel::prelude::*;
@@ -272,8 +271,7 @@ pub async fn index<U: AuthenticationUser>(
     let mut entries = SecurityEvent::query();
     if let Some(hidden) = &hidden {
         if let Some(account) = &account {
-            let is_hidden = hidden.clone().filter(col("id").eq(account.auth_id())).exists().await?;
-            laravel::abort_if(is_hidden, 404)?;
+            laravel::abort_if(crate::account::hides(&*user, account.auth_id()).await?, 404)?;
         }
         entries = entries.filter(SecurityEvent::user_id.is_not_in(hidden.clone()));
     }

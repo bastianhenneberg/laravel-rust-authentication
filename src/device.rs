@@ -15,7 +15,7 @@ use laravel::time::Timestamp;
 use sha2::{Digest, Sha256};
 
 use crate::password_rules::hex;
-use crate::{AuthenticationUser, lockout};
+use crate::{AuthenticationUser, cookies, lockout};
 
 /// Encrypted and signed like every cookie of the `web` group, so nobody makes one up for an account of their choice.
 const COOKIE: &str = "authentication_device";
@@ -42,7 +42,7 @@ pub(crate) async fn known<U: AuthenticationUser>(
     request: &Request,
     user: Option<&U>,
 ) -> laravel::Result<Option<KnownDevice>> {
-    let (Some(user), Some(cookie)) = (user, request.cookie(COOKIE)) else {
+    let (Some(user), Some(cookie)) = (user, request.cookie(&cookies::named(COOKIE))) else {
         return Ok(None);
     };
     let mut parts = cookie.splitn(3, ':');
@@ -101,7 +101,7 @@ pub(crate) async fn remember<U: AuthenticationUser>(user: &U) -> laravel::Result
     let device = laravel::str::random(40);
     let key = key_of(user).await?;
 
-    Ok(Cookie::new(COOKIE, format!("{device}:{}:{key}", user.auth_id())).forever())
+    Ok(cookies::new(COOKIE, format!("{device}:{}:{key}", user.auth_id())).forever())
 }
 
 /// Keeps the devices of the account known after its password, unchanged, was hashed anew from `before`.

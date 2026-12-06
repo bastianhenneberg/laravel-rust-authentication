@@ -174,3 +174,11 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
     /// Fails when the account can't be stored.
     fn register(sign_up: SignUp) -> impl Future<Output = laravel::Result<Self>> + Send;
 }
+
+/// Whether `reader` may not see the account `id`, by its [`hidden_accounts`](AuthenticationUser::hidden_accounts).
+pub(crate) async fn hides<U: AuthenticationUser>(reader: &U, id: i64) -> laravel::Result<bool> {
+    match reader.hidden_accounts() {
+        Some(hidden) => hidden.filter(laravel::db::col("id").eq(id)).exists().await,
+        None => Ok(false),
+    }
+}

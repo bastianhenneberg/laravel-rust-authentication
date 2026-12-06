@@ -189,7 +189,7 @@ pub async fn edit(links: Inject<crate::ui::Links>) -> laravel::Result<Response> 
 ///
 /// Answers the same for every address (a JSON client gets `202`), and as fast: the account is looked up and the mail
 /// queued after the answer went out, so its time tells nobody who has an account. One link a minute per account, six
-/// requests a minute per client.
+/// requests a minute per address and client, 30 per client in all.
 ///
 /// # Errors
 ///
@@ -201,7 +201,7 @@ pub async fn store<U: AuthenticationUser>(
 ) -> laravel::Result<Response> {
     switched_on().await?;
     let request = forgotten.request();
-    if let Some(throttled) = throttle::client(request, "forgot-password").await? {
+    if let Some(throttled) = throttle::client(request, "forgot-password", forgotten.email.as_str()).await? {
         return throttle::refuse(request, "email", throttled);
     }
 
@@ -239,7 +239,7 @@ pub async fn update<U: AuthenticationUser>(
 ) -> laravel::Result<Response> {
     let resetting = Methods::current().await?.password_reset();
     let request = chosen.request();
-    if let Some(throttled) = throttle::client(request, "reset-password").await? {
+    if let Some(throttled) = throttle::client(request, "reset-password", chosen.email.as_str()).await? {
         return throttle::refuse(request, "email", throttled);
     }
     let email = chosen.email.as_str();
@@ -423,8 +423,10 @@ pub enum PasswordCheck {
 
 /// Checks that `password` is `user`'s, before a single change that a stranger at an open screen must not make.
 ///
-/// A wrong password counts toward the lock on new devices, and the six tries a minute per client are the ones
-/// confirming with [`Sudo`] has.
+/// Counted as signing in is, before the password is hashed: five tries a minute per client, 20 an hour for the account
+/// over every IP, or per known device. A wrong password counts toward the lock on new devices; while they are locked
+/// out, a new device's right password is refused as at the sign-in, so a thief of the session gains nothing from
+/// guessing it. Confirming with [`Sudo`] counts the same.
 ///
 /// This asks for the password alone, for a package whose interface wants just that, such as a confirmation of the
 /// permissions package. Wherever the application can, it asks for a [`Sudo`] instead: one confirmation for a while,
@@ -439,7 +441,9 @@ pub async fn check<U: AuthenticationUser>(
     password: &Password,
     request: &Request,
 ) -> laravel::Result<PasswordCheck> {
-    if let Some(throttled) = throttle::client(request, "confirm-password").await? {
+    let device = device::known(request, Some(user)).await?;
+    let attempt = throttle::Attempt::confirm(request, user.auth_id(), device.as_ref());
+    if let Some(throttled) = attempt.count().await? {
         return Ok(PasswordCheck::Throttled {
             seconds: throttled.seconds,
         });
@@ -448,10 +452,16 @@ pub async fn check<U: AuthenticationUser>(
         Some(stored) => crate::password_rules::matches(password, stored).await,
         None => laravel::hash::make(password).await.map(|_| false)?,
     };
+    let origin = Origin::of(request);
     if !matches {
-        crate::login::failed(user, true, &Origin::of(request)).await?;
+        crate::login::wrong_password(user, device.as_ref(), &origin).await?;
         return Ok(PasswordCheck::Wrong);
     }
+    if device.is_none() && crate::lockout::is_locked(user.auth_id()).await? {
+        crate::login::refused(user, &origin).await?;
+        return Ok(PasswordCheck::Wrong);
+    }
+    attempt.succeeded().await?;
 
     Ok(PasswordCheck::Right)
 }

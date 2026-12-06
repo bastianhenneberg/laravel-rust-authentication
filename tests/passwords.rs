@@ -289,6 +289,49 @@ async fn six_requests_a_minute_from_one_client(app: Application) -> laravel::Res
     Ok(())
 }
 
+// One person's typing errors or a guesser behind the same IP, an office or a shared network, hold up nobody else: the
+// budget of six is per address and client, the one of the client alone is 30.
+#[laravel::test(app = common::create)]
+async fn a_client_runs_out_per_address_before_it_runs_out_for_everyone(app: Application) -> laravel::Result<()> {
+    for _ in 0..6 {
+        forgot(&app, "nobody@example.com").await;
+    }
+    forgot(&app, "nobody@example.com").await.assert_status(429);
+    for number in 0..24 {
+        forgot(&app, &format!("person{number}@example.com"))
+            .await
+            .assert_status(202);
+    }
+    forgot(&app, "person24@example.com").await.assert_status(429);
+
+    Ok(())
+}
+
+// A connection over IPv6 gets a whole /64: changing the rest of the address is no new client.
+#[laravel::test(app = common::create)]
+async fn the_addresses_of_one_ipv6_network_are_one_client(app: Application) -> laravel::Result<()> {
+    let from = |host: u16| std::net::Ipv6Addr::new(0x2001, 0xdb8, 0x1, 0x2, 0, 0, 0, host);
+    for host in 1..=6 {
+        app.post("/forgot-password")
+            .with_ip(from(host))
+            .json(json!({ "email": "nobody@example.com" }))
+            .await
+            .assert_status(202);
+    }
+    app.post("/forgot-password")
+        .with_ip(from(7))
+        .json(json!({ "email": "nobody@example.com" }))
+        .await
+        .assert_status(429);
+    app.post("/forgot-password")
+        .with_ip(std::net::Ipv6Addr::new(0x2001, 0xdb8, 0x1, 0x3, 0, 0, 0, 1))
+        .json(json!({ "email": "nobody@example.com" }))
+        .await
+        .assert_status(202);
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn switched_off_resets_are_not_there(app: Application) -> laravel::Result<()> {
     app.scope(laravel_rust_authentication::Methods::current).await?;

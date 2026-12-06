@@ -39,6 +39,10 @@ magic links besides. [Deutsch](README.de.md)
   end it. A session the remembered browser signed in ends with it, also when it is ended in the list of devices.
   Signing out ends only this browser. The framework's remember cookie, one token for all browsers of an account, is
   never used.
+- **Cookies bound to this host.** Over HTTPS the remember and device cookies are named `__Host-…` (RFC 6265bis): a
+  browser takes them only over HTTPS, for this host and every path, so a page on a sibling subdomain or plain HTTP
+  can't plant or overwrite one. With a `SESSION_DOMAIN` they are named `__Secure-…`, as a domain rules out `__Host-`.
+  Over plain HTTP, in development, they keep their plain names.
 - **The account's devices.** Among `account_routes`, `GET /devices` lists the browsers signed in now (browser, IP,
   last activity, under a key that isn't the session ID) and the remembered ones. `DELETE /devices/{key}`, `DELETE
   /remembered-devices/{id}` and `DELETE /devices` (every other one) end them, only after sudo, so whoever took over a
@@ -51,7 +55,7 @@ magic links besides. [Deutsch](README.de.md)
   default), magic links (off, only for accounts with a second factor, everyone) and how long they work (5–15 minutes,
   10 by default), passkeys, and a mail on sign-in from a new device. A setting that can't be read is taken in its safe
   direction. `Methods::loosens` names each change that opens something: a second factor no longer required of
-  everyone or of the managers, the second factor switched off, magic links for everyone or longer than 10 minutes, registration opened, and the mail
+  everyone or of the managers, the second factor switched off, magic links for everyone or longer than 10 minutes, registration opened, resetting by mail switched back on, and the mail
   on a new device switched off, the owner's warning before an attack. `Methods::save` stores them after the
   saver's sudo and logs each change that opens something (`SettingLoosened`); `Methods::save_without_sudo`, for an API
   token, stores only what opens nothing and refuses the rest with `403` (OWASP ASVS 6.1.3). The second factor can't
@@ -66,6 +70,9 @@ magic links besides. [Deutsch](README.de.md)
   makes every other device new, lifts the lock on new devices and mails the owner; it signs nobody in, so it never skips
   a second factor. The event `PasswordChanged` lets the application end what the old password let in, such as API
   tokens; its `by_link` says the password came by a link from the account's mail, which proves the address.
+- **Guest forms that one client can't jam.** Asking for a reset link, resetting and signing up take six requests a
+  minute per address and client, and 30 a minute per client in all, so one person behind an office's IP holds up
+  nobody else. An IPv6 client counts by its /64, the network a connection gets whole (RFC 6177).
 - **A first password.** For an account an administrator created, `passwords::send_first_password_link` mails a link in
   the application's own mail. It takes a `ManageProof`: the administrator may look after this account, as for resetting
   a second factor, and confirmed who they are, with `ManageProof::confirmed` from their `Sudo`, or, with the
@@ -104,7 +111,9 @@ magic links besides. [Deutsch](README.de.md)
   password drops that link too; a password only hashed anew at sign-in changes nothing.
 - **Sudo and a new password.** Among `account_routes`, `POST /confirm-password` asks for the password again before a
   change to what protects the account, and for an account with a second factor a code too; it lasts 15 minutes, gives
-  the session a new ID, and counts a wrong password toward the lock. `Sudo` is bound to the account it was confirmed
+  the session a new ID, and counts the password as signing in does: 5 tries a minute per client and 20 an hour for the
+  account over every IP, or per known device, so whoever took the session guesses no faster by changing addresses.
+  While new devices are locked out, a new device's right password is refused as at the sign-in. `Sudo` is bound to the account it was confirmed
   for. `PUT /password` sets a new password after it, signs out every other session and keeps this browser signed in and
   known (`423` without sudo, as in Laravel). The 15 minutes are the price of not asking for the current password in
   every form: whoever takes over the session within them can change the password without knowing it. They count from the
@@ -112,8 +121,8 @@ magic links besides. [Deutsch](README.de.md)
   ask for the same `Sudo`: `Sudo::current` before the change, `sudo::required` as the answer without it, and with the
   `ui` feature the prop `security::Confirmation` for the `ConfirmAccess` component on its page.
 - **The password for a single change.** `passwords::check` asks the password alone, for one change of the application
-  that a stranger at an open screen must not make, such as creating an API token. It counts a wrong password toward the
-  lock and shares the six tries a minute per client with confirming. A change to what protects the account asks for a
+  that a stranger at an open screen must not make, such as creating an API token. It counts and refuses as confirming
+  does, and shares its budgets. A change to what protects the account asks for a
   `Sudo` instead.
 - **Two-factor sign-in with an authenticator app.** Among `account_routes`, `POST /two-factor` starts a setup after
   sudo: a secret of 160 random bits, kept encrypted with `APP_KEY`, shown by `GET /two-factor` to a session with sudo

@@ -56,13 +56,13 @@ impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
         if request.wants_json() {
             return Ok((
                 StatusCode::FORBIDDEN,
-                Json(serde_json::json!({ "message": SET_UP_FIRST, "two_factor_setup": true })),
+                Json(serde_json::json!({ "message": set_up_first(), "two_factor_setup": true })),
             )
                 .into_response());
         }
         match setup {
             Some(page) => Ok(Redirect::to(page).into_response()),
-            None => Err(laravel::abort_with(403, SET_UP_FIRST)),
+            None => Err(laravel::abort_with(403, set_up_first())),
         }
     }
 }
@@ -90,4 +90,8 @@ fn is_page(request: &Request, url: &str) -> bool {
     let path = path.split(['?', '#']).next().unwrap_or(path);
 
     request.method() == Method::GET && request.uri().path() == path
+}
+
+fn set_up_first() -> String {
+    crate::translated("authentication_set_up_two_factor", SET_UP_FIRST)
 }

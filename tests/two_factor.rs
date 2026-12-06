@@ -1009,6 +1009,28 @@ async fn a_reset_needs_rank_sudo_and_another_account(app: Application) -> larave
 }
 
 #[laravel::test(app = common::create)]
+async fn an_account_hidden_from_the_manager_answers_as_one_that_doesnt_exist(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let root = User::named("Root").await?;
+    enabled(&app, "root@example.com").await?;
+    let (_, session) = manager_with_sudo(&app, "Ada").await?;
+
+    let hidden = reset(&app, &session, &root).await;
+    let missing = app
+        .delete("/admin/users/999999/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await;
+
+    hidden.assert_not_found();
+    missing.assert_not_found();
+    assert_eq!(hidden.json(), missing.json());
+    assert!(column(&root, "id").await?.is_some());
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn an_account_that_manages_nobody_resets_nothing(app: Application) -> laravel::Result<()> {
     app.freeze_second();
     let bob = User::named("Bob").await?;

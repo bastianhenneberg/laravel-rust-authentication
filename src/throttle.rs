@@ -5,6 +5,7 @@
 //! over every IP, so a guesser who changes addresses still runs out; and per known device, so a stranger who spends
 //! the address's budget, even from the owner's own IP, holds up new devices only.
 
+use std::net::IpAddr;
 use std::time::Duration;
 
 use laravel::prelude::*;
@@ -55,6 +56,12 @@ impl Attempt {
         Self::of("code", "account", &user_id.to_string(), request, device)
     }
 
+    /// The password of the signed-in account `user_id`, confirmed again: as strictly counted as signing in, so a thief
+    /// of the session guesses no faster by changing addresses.
+    pub(crate) fn confirm(request: &Request, user_id: i64, device: Option<&KnownDevice>) -> Self {
+        Self::of("confirm", "account", &user_id.to_string(), request, device)
+    }
+
     fn of(what: &str, whose: &str, subject: &str, request: &Request, device: Option<&KnownDevice>) -> Self {
         match device {
             // Counted by the device alone, so a stranger behind the same IP (an office, a shared Wi-Fi) can't hold it
@@ -64,7 +71,7 @@ impl Attempt {
                 budget: Budget::Device(format!("authentication:{what}-device:{}", device.name())),
             },
             None => Self {
-                client: format!("authentication:{what}:{subject}|{}", request.ip()),
+                client: format!("authentication:{what}:{subject}|{}", client_of(request)),
                 budget: Budget::Address(format!("authentication:{what}-{whose}:{subject}")),
             },
         }
@@ -94,12 +101,34 @@ impl Attempt {
     }
 }
 
-/// How often one client may ask for a mail or try a link: enough for typing errors, too few for guessing.
+/// How often one client may ask for a mail or try a link for one address: enough for typing errors, too few for
+/// guessing.
 const CLIENT_PER_MINUTE: Limit = Limit::per_minute(6);
 
-/// Counts a request of `what`, such as a reset link, from the client of `request`.
-pub(crate) async fn client(request: &Request, what: &str) -> laravel::Result<Option<Throttled>> {
-    take(&format!("authentication:{what}:{}", request.ip()), CLIENT_PER_MINUTE).await
+/// How often one client may ask for any address: an office or a shared network sends many people's requests from one.
+const CLIENT_ALL_PER_MINUTE: Limit = Limit::per_minute(30);
+
+/// Counts a request of `what` for `subject`, such as a reset link for an address, from the client of `request`: six a
+/// minute for one subject, so someone behind the same IP holds up nobody else, and 30 a minute for all of them.
+pub(crate) async fn client(request: &Request, what: &str, subject: &str) -> laravel::Result<Option<Throttled>> {
+    let client = client_of(request);
+    if let Some(throttled) = take(&format!("authentication:{what}:{subject}|{client}"), CLIENT_PER_MINUTE).await? {
+        return Ok(Some(throttled));
+    }
+
+    take(&format!("authentication:{what}:{client}"), CLIENT_ALL_PER_MINUTE).await
+}
+
+/// The client of `request` as the budgets count it: an IPv6 address by its /64, which a single connection gets whole
+/// (RFC 6177), so changing the rest of the address changes nothing.
+fn client_of(request: &Request) -> String {
+    match request.ip() {
+        IpAddr::V6(ip) if ip.to_ipv4_mapped().is_none() => {
+            let [a, b, c, d, ..] = ip.segments();
+            format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
+        }
+        ip => ip.to_canonical().to_string(),
+    }
 }
 
 /// The answer to a request that has to wait: a JSON client gets `429` with `Retry-After`, a browser [`THROTTLED`] on
