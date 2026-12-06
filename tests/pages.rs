@@ -630,8 +630,12 @@ async fn everyones_log_names_each_account_by_its_address_in_one_query(app: Appli
         .await?;
     let queries = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&queries);
+    // The cache sweeps expired entries now and then, by lottery: that is no query of the page...
     db::listen(move |query| {
-        recorded.lock().unwrap().push(query.sql.clone());
+        let swept = query.sql.contains("cache_locks") || query.sql.contains("\"expiration\" <=");
+        if !swept {
+            recorded.lock().unwrap().push(query.sql.clone());
+        }
     });
     let visit = async || {
         queries.lock().unwrap().clear();
