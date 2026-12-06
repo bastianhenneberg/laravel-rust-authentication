@@ -60,10 +60,9 @@ sha1 = "0.11"
 # TOTP (RFC 6238; MIT, the most used crate for it): the codes of an authenticator app, compared in constant time, and the
 # `otpauth://` link. Without its `qr` feature, which draws a PNG with an image library; the QR code is SVG here.
 totp-rs = { version = "6", default-features = false, features = ["std", "otpauth", "zeroize"] }
-# With `mcp-access`: an MCP token that may write proves who acts, as sudo does in the browser. Both are packages of the
-# same family (MIT); only an application that offers MCP pulls them in.
+# With `mcp-access`: an MCP token that may write proves who acts, as sudo does in the browser. A package of the same
+# family (MIT); only an application that offers MCP pulls it in.
 laravel-rust-mcp-access = { version = "0.2.1", default-features = false, optional = true }
-laravel-rust-api-tokens = { version = "0.2.1", optional = true }
 # The QR code of the setup as an SVG path, without an image library (MIT, Project Nayuki's reference implementation).
 qrcodegen = "1.8"
 # Random bytes from the operating system (MIT/Apache-2.0, in the framework's tree already) for a TOTP secret and
@@ -84,7 +83,7 @@ ts-rs = { version = "12", optional = true }
 # `laravel authentication:ui`. Without it the same routes answer JSON.
 ui = ["laravel-rust/inertia", "dep:laravel-rust-wayfinder", "dep:ts-rs"]
 # `ManageProof::by_token`: a manager acting through laravel-rust-mcp-access, with a token that may write.
-mcp-access = ["dep:laravel-rust-mcp-access", "dep:laravel-rust-api-tokens"]
+mcp-access = ["dep:laravel-rust-mcp-access"]
 # For the application's tests: `AuthenticationServiceProvider::fake_breach_service` and `testing::breached`, so no
 # test asks Have I Been Pwned over the network.
 testing = []
