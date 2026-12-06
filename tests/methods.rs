@@ -46,8 +46,9 @@ fn every_setting_is_one_the_package_acts_on() {
     let settings = serde_json::to_value(Methods::default()).unwrap_or_default();
     let mut names: Vec<&str> = settings
         .as_object()
-        .map(|settings| settings.keys().map(String::as_str).collect())
-        .unwrap_or_default();
+        .into_iter()
+        .flat_map(|settings| settings.keys().map(String::as_str))
+        .collect();
     names.sort_unstable();
 
     assert_eq!(
