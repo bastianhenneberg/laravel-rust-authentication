@@ -1,7 +1,5 @@
 //! The passkeys as stored: one row each, and one random user handle per account that has any.
 
-use std::collections::HashMap;
-
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use laravel::db::{self, col, values};
@@ -99,22 +97,11 @@ pub(crate) async fn count(user_id: i64) -> laravel::Result<u64> {
     db::table(TABLE).filter(col("user_id").eq(user_id)).count().await
 }
 
-/// When the first passkey of each of the accounts `user_ids` was added, for those that have one.
-pub(crate) async fn first_added(user_ids: &[i64]) -> laravel::Result<HashMap<i64, Timestamp>> {
-    let rows = db::table(TABLE)
+/// The passkeys of the accounts `user_ids` as `(user_id, added)`, to read together with the other second factor.
+pub(crate) fn added(user_ids: &[i64]) -> db::Builder {
+    db::table(TABLE)
         .filter(col("user_id").is_in(user_ids.to_vec()))
         .select(["user_id", "created_at"])
-        .get::<(i64, Timestamp)>()
-        .await?;
-    let mut first = HashMap::new();
-    for (user_id, added) in rows {
-        first
-            .entry(user_id)
-            .and_modify(|earliest: &mut Timestamp| *earliest = (*earliest).min(added))
-            .or_insert(added);
-    }
-
-    Ok(first)
 }
 
 /// What a browser said about a new passkey, beyond the passkey itself.

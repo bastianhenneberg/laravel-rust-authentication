@@ -46,8 +46,8 @@ impl Confirmation {
     ///
     /// Fails when the route to confirm has no URL or the second factor can't be looked up.
     pub async fn of<U: AuthenticationUser>(user: &U, session: &Session) -> laravel::Result<Self> {
-        let has_passkeys = passkeys::count(user.auth_id()).await? > 0 && passkeys::party().is_some();
-        let passkey = if has_passkeys {
+        let (app, passkeys_added) = two_factor::factors(user.auth_id()).await?;
+        let passkey = if passkeys_added > 0 && passkeys::party().is_some() {
             Some(PasskeyLinks::new(
                 laravel::url::route(passkeys::confirm_options::<U>, ())?,
                 laravel::url::route(passkeys::confirm::<U>, ())?,
@@ -59,7 +59,7 @@ impl Confirmation {
         Ok(Self {
             action: laravel::url::route(sudo::store::<U>, ())?,
             confirmed: sudo::Sudo::current(session, user).is_some(),
-            needs_code: two_factor::has_second_factor(user.auth_id()).await?,
+            needs_code: app || passkeys_added > 0,
             passkey,
         })
     }
@@ -148,12 +148,18 @@ pub async fn show<U: AuthenticationUser>(
     request: Request,
 ) -> laravel::Result<laravel::inertia::Page> {
     let status = two_factor::status(&*user, &session).await?;
+    let required = two_factor::required_for(&*user).await?;
+    let app = App {
+        on: status.state() == two_factor::State::On,
+        recovery_codes_left: status.recovery_codes_left(),
+        required,
+    };
     let has_one = status.state() != two_factor::State::Off;
     let offered = Methods::current().await?.two_factor() != TwoFactor::Off;
     let two_factor = if offered || has_one {
         Some(TwoFactorSection {
             status,
-            required: two_factor::required_for(&*user).await?,
+            required,
             action: laravel::url::route(two_factor::store::<U>, ())?,
             recovery_codes: laravel::url::route(two_factor::regenerate::<U>, ())?,
             new_recovery_codes: two_factor::new_recovery_codes(&session),
@@ -162,7 +168,7 @@ pub async fn show<U: AuthenticationUser>(
         None
     };
 
-    let passkeys = passkey_section(&*user, two_factor.is_none(), &session).await?;
+    let passkeys = passkey_section(&*user, &app, two_factor.is_none(), &session).await?;
     let page = SecurityPage {
         password: laravel::url::route(passwords::change::<U>, ())?,
         confirmation: Confirmation::of(&*user, &session).await?,
@@ -177,10 +183,18 @@ pub async fn show<U: AuthenticationUser>(
     Ok(crate::ui::of_the_account(page.render()))
 }
 
+/// What the page knows of the account's authenticator app, read once for both sections.
+struct App {
+    on: bool,
+    recovery_codes_left: u64,
+    required: bool,
+}
+
 /// The section on passkeys of `user`, while the installation offers them or the account has any; it shows the
 /// recovery codes when `without_app_section`, as the section on the app is missing then.
 async fn passkey_section<U: AuthenticationUser>(
     user: &U,
+    app: &App,
     without_app_section: bool,
     session: &Session,
 ) -> laravel::Result<Option<PasskeySection>> {
@@ -199,13 +213,12 @@ async fn passkey_section<U: AuthenticationUser>(
         }),
         _ => None,
     };
-    let status = two_factor::status_of(user).await?;
 
     Ok(Some(PasskeySection {
         can_add: offered && u64::try_from(list.len()).unwrap_or(u64::MAX) < passkeys::MOST,
-        required: two_factor::required_for(user).await?,
-        app: status.state() == two_factor::State::On,
-        recovery_codes_left: without_app_section.then(|| status.recovery_codes_left()),
+        required: app.required,
+        app: app.on,
+        recovery_codes_left: without_app_section.then_some(app.recovery_codes_left),
         recovery_codes: laravel::url::route(two_factor::regenerate::<U>, ())?,
         new_recovery_codes: if without_app_section {
             two_factor::new_recovery_codes(session)

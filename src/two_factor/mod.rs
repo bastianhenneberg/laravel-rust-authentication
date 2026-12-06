@@ -136,30 +136,57 @@ pub(crate) async fn is_on(user_id: i64) -> laravel::Result<bool> {
 ///
 /// Fails when the account's second factor can't be read.
 pub async fn has_second_factor(user_id: i64) -> laravel::Result<bool> {
-    Ok(is_on(user_id).await? || passkeys::count(user_id).await? > 0)
+    second_factors(&[user_id]).exists().await
+}
+
+/// The account's second factors in one query: whether its authenticator app is on, and how many passkeys it has.
+pub(crate) async fn factors(user_id: i64) -> laravel::Result<(bool, u64)> {
+    let row = db::query!(
+        "SELECT
+            (SELECT count(*) FROM authentication_two_factor WHERE user_id = {user_id} AND confirmed_at IS NOT NULL) AS app,
+            (SELECT count(*) FROM authentication_passkeys WHERE user_id = {user_id}) AS passkeys"
+    )
+    .select_one()
+    .await?
+    .or_abort(500)?;
+    let app: i64 = row.try_get("app")?;
+    let passkeys: i64 = row.try_get("passkeys")?;
+
+    Ok((app > 0, u64::try_from(passkeys).unwrap_or_default()))
 }
 
 /// When each of the accounts `user_ids` got its first second factor, the authenticator app or a passkey, for those
 /// that have one.
 ///
-/// For a list of accounts: two queries for all of them.
+/// For a list of accounts: one query for all of them.
 ///
 /// # Errors
 ///
 /// Fails when the tables can't be read.
 pub async fn second_factor_since(user_ids: &[i64]) -> laravel::Result<HashMap<i64, Timestamp>> {
-    let mut since = enabled_since(user_ids).await?;
     if user_ids.is_empty() {
-        return Ok(since);
+        return Ok(HashMap::new());
     }
-    for (user_id, added) in passkeys::first_added(user_ids).await? {
+    let mut since = HashMap::new();
+    for (user_id, added) in second_factors(user_ids).get::<(i64, Timestamp)>().await? {
         since
             .entry(user_id)
-            .and_modify(|earliest| *earliest = (*earliest).min(added))
+            .and_modify(|earliest: &mut Timestamp| *earliest = (*earliest).min(added))
             .or_insert(added);
     }
 
     Ok(since)
+}
+
+/// The confirmed authenticator apps and the passkeys of the accounts `user_ids`, as `(user_id, since)`, in one query.
+fn second_factors(user_ids: &[i64]) -> db::Builder {
+    db::union_all([
+        db::table(TABLE)
+            .filter(col("user_id").is_in(user_ids.to_vec()))
+            .filter(col("confirmed_at").is_not_null())
+            .select(["user_id", "confirmed_at"]),
+        passkeys::added(user_ids),
+    ])
 }
 
 /// What the account's first passkey brings, as the app does when it is set up: eight recovery codes if it has none,

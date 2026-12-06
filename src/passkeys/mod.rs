@@ -33,7 +33,7 @@ use crate::sudo::{self, Sudo};
 use crate::two_factor::{self, RecoveryCodes};
 use crate::{AuthenticationUser, Methods, remember, revoke, toast};
 use ceremony::Ceremony;
-pub(crate) use records::{count, first_added};
+pub(crate) use records::{added, count};
 #[cfg(feature = "ui")]
 pub(crate) use records::{encoded, handle_of};
 pub(crate) use relying::party;
