@@ -41,6 +41,20 @@ impl Locale {
     pub(crate) fn from_code(code: &str) -> Self {
         if code == "de" { Self::German } else { Self::English }
     }
+
+    /// The installation's language (`APP_LOCALE`), for what the package says where no browser asks: at the console.
+    pub(crate) fn of_installation() -> Self {
+        Self::from_code(laravel_rust_localization::locale().language())
+    }
+}
+
+/// The German text where the installation speaks German, the English one otherwise; for the console commands, which
+/// write both side by side like the mails do.
+pub(crate) fn said(german: impl Into<String>, english: impl Into<String>) -> String {
+    match Locale::of_installation() {
+        Locale::German => german.into(),
+        Locale::English => english.into(),
+    }
 }
 
 /// A confirmed sign-up, for the application to make an account of.

@@ -15,6 +15,7 @@ use laravel::config::Section;
 use laravel::config::app::App;
 use laravel::console::{Console, command};
 
+use crate::account::said;
 use crate::{AuthenticationUser, magic_link, passwords, registration, sessions, two_factor};
 
 /// A page of the account: kept encrypted in the browser's history, so the back button after signing out shows none of
@@ -163,11 +164,17 @@ pub async fn write(app: Section<App>, console: &mut Console) -> laravel::Result<
         .filter(|name| !root.join(SHADCN_FOLDER).join(format!("{name}.tsx")).exists())
         .collect();
     if !missing.is_empty() {
-        console.error(format!(
-            "The pages of laravel-rust-authentication need these shadcn/ui components in resources/js/{SHADCN_FOLDER}: {}. \
-             Add them with `npx shadcn@latest add {}`, then run `{COMMAND}` again.",
-            missing.join(", "),
-            missing.join(" "),
+        let (names, command) = (missing.join(", "), missing.join(" "));
+        console.error(said(
+            format!(
+                "Die Seiten von laravel-rust-authentication brauchen diese shadcn/ui-Komponenten in \
+                 resources/js/{SHADCN_FOLDER}: {names}. Füge sie mit `npx shadcn@latest add {command}` hinzu und führe \
+                 `{COMMAND}` dann noch einmal aus."
+            ),
+            format!(
+                "The pages of laravel-rust-authentication need these shadcn/ui components in resources/js/{SHADCN_FOLDER}: \
+                 {names}. Add them with `npx shadcn@latest add {command}`, then run `{COMMAND}` again."
+            ),
         ));
         return Ok(1);
     }
@@ -176,12 +183,18 @@ pub async fn write(app: Section<App>, console: &mut Console) -> laravel::Result<
     if !in_the_way.is_empty() {
         let paths: Vec<String> = in_the_way
             .iter()
-            .map(|(path, reason)| format!("{} ({reason})", path.display()))
+            .map(|(path, reason)| format!("{} ({})", path.display(), reason.reason()))
             .collect();
-        console.error(format!(
-            "laravel-rust-authentication doesn't replace what isn't its own: {}. Move or delete it, then run `{COMMAND}` \
-             again.",
-            paths.join(", "),
+        let paths = paths.join(", ");
+        console.error(said(
+            format!(
+                "laravel-rust-authentication ersetzt nichts, was nicht von ihm stammt: {paths}. Verschiebe oder lösche \
+                 es und führe `{COMMAND}` dann noch einmal aus."
+            ),
+            format!(
+                "laravel-rust-authentication doesn't replace what isn't its own: {paths}. Move or delete it, then run \
+                 `{COMMAND}` again."
+            ),
         ));
         return Ok(1);
     }
@@ -198,20 +211,61 @@ pub async fn write(app: Section<App>, console: &mut Console) -> laravel::Result<
         }
     }
 
-    console.success(format!(
-        "The pages of laravel-rust-authentication {} are in resources/js/{}.",
-        env!("CARGO_PKG_VERSION"),
-        FOLDERS.join(" and resources/js/"),
+    let version = env!("CARGO_PKG_VERSION");
+    console.success(said(
+        format!(
+            "Die Seiten von laravel-rust-authentication {version} liegen in resources/js/{}.",
+            FOLDERS.join(" und resources/js/"),
+        ),
+        format!(
+            "The pages of laravel-rust-authentication {version} are in resources/js/{}.",
+            FOLDERS.join(" and resources/js/"),
+        ),
     ));
 
     Ok(0)
 }
 
-const SYMBOLIC_LINK: &str = "a symbolic link, which the command doesn't write through";
+/// Why a path keeps the command from writing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum InTheWay {
+    SymbolicLink,
+    FolderWhereAFileGoes,
+    NotWrittenByTheCommand,
+    FileWhereAFolderGoes,
+    TemporaryFile,
+}
+
+impl InTheWay {
+    fn reason(self) -> String {
+        match self {
+            Self::SymbolicLink => said(
+                "ein symbolischer Link, durch den der Befehl nicht schreibt",
+                "a symbolic link, which the command doesn't write through",
+            ),
+            Self::FolderWhereAFileGoes => said(
+                "ein Ordner, wo der Befehl eine Datei schreibt",
+                "a folder where the command writes a file",
+            ),
+            Self::NotWrittenByTheCommand => said(
+                "beginnt nicht mit der Zeile, die sagt, dass der Befehl sie geschrieben hat",
+                "doesn't start with the line that says the command wrote it",
+            ),
+            Self::FileWhereAFolderGoes => said(
+                "eine Datei, wo der Befehl einen Ordner braucht",
+                "a file where the command needs a folder",
+            ),
+            Self::TemporaryFile => said(
+                "wo der Befehl beim Schreiben eine Datei ablegt: von einem abgebrochenen Lauf übrig, oder deine",
+                "where the command puts a file while writing it: left from an interrupted run, or yours",
+            ),
+        }
+    }
+}
 
 /// The paths below `root` that keep the command from writing, and why: a file of the application's own where a page
 /// or its temporary file goes, or a symbolic link on the way to one, which could lead the writing elsewhere.
-fn in_the_way(root: &Path) -> laravel::Result<Vec<(PathBuf, &'static str)>> {
+fn in_the_way(root: &Path) -> laravel::Result<Vec<(PathBuf, InTheWay)>> {
     let mut found = Vec::new();
     for (path, _) in FILES {
         let target = root.join(path);
@@ -220,14 +274,13 @@ fn in_the_way(root: &Path) -> laravel::Result<Vec<(PathBuf, &'static str)>> {
             on_the_way.push(component);
             let Some(metadata) = metadata(&on_the_way)? else { break };
             let reason = if metadata.is_symlink() {
-                Some(SYMBOLIC_LINK)
+                Some(InTheWay::SymbolicLink)
             } else if on_the_way == target && metadata.is_dir() {
-                Some("a folder where the command writes a file")
+                Some(InTheWay::FolderWhereAFileGoes)
             } else if on_the_way == target {
-                (!written_by_the_command(&target))
-                    .then_some("doesn't start with the line that says the command wrote it")
+                (!written_by_the_command(&target)).then_some(InTheWay::NotWrittenByTheCommand)
             } else {
-                (!metadata.is_dir()).then_some("a file where the command needs a folder")
+                (!metadata.is_dir()).then_some(InTheWay::FileWhereAFolderGoes)
             };
             if let Some(reason) = reason {
                 found.push((on_the_way.clone(), reason));
@@ -237,9 +290,9 @@ fn in_the_way(root: &Path) -> laravel::Result<Vec<(PathBuf, &'static str)>> {
         let temporary = temporary(&target);
         if let Some(metadata) = metadata(&temporary)? {
             let reason = if metadata.is_symlink() {
-                SYMBOLIC_LINK
+                InTheWay::SymbolicLink
             } else {
-                "where the command puts a file while writing it: left from an interrupted run, or yours"
+                InTheWay::TemporaryFile
             };
             found.push((temporary, reason));
         }

@@ -192,6 +192,8 @@ a link by mail besides. Passkeys are not in this release. [Deutsch](README.de.md
   contact the application gives with `security_contact`.
 - **`authentication:end-sessions {email}` and `--all`**, to sign an account or everyone out everywhere.
 - **`authentication:first-password-link {email}`**, to show a link to an account's first password (see above).
+- **Commands in the installation's language.** The package's commands answer in German where `APP_LOCALE` is `de`
+  and in English otherwise, through the framework's localization.
 - **One address per account.** `EmailAddress` trims and lowercases what it is given and writes an international domain
   in ASCII, so one mailbox has one way of writing it. It takes only addresses the framework sends mail to, and
   refuses lists, quoted local parts and invisible characters such as zero-width spaces or direction marks.

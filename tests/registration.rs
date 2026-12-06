@@ -254,7 +254,7 @@ async fn sign_ups_nobody_confirmed_go_after_seven_days(app: Application) -> lara
     app.command("authentication:prune")
         .await
         .assert_successful()
-        .assert_error_output_contains("1 unconfirmed sign-ups");
+        .assert_error_output_contains("unconfirmed sign-ups: 1,");
 
     let left = laravel::db::table("authentication_sign_ups").count().await?;
     assert_eq!(left, 1);

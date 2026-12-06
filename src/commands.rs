@@ -1,4 +1,5 @@
-//! Console commands, to look after sign-ins without any page.
+//! Console commands, to look after sign-ins without any page. They answer in the installation's language
+//! (`APP_LOCALE`), German or English.
 
 use laravel::config::session::Driver;
 use laravel::console::{Console, command};
@@ -7,6 +8,7 @@ use laravel::db::{self, col};
 use laravel::schedule::{self, Schedule};
 
 use crate::EmailAddress;
+use crate::account::said;
 use crate::first_password::{CONSOLE_LINK_MINUTES, ConsoleMaker, Made};
 use crate::security_log::{self, Kind, Origin};
 use crate::two_factor::reset::{self, ConsoleReset};
@@ -18,9 +20,15 @@ pub async fn prune(console: &mut Console) -> laravel::Result<()> {
     let sign_ups = crate::registration::prune().await?;
     let links = crate::magic_link::prune().await?;
     let first_password_links = crate::first_password::prune().await?;
-    console.success(format!(
-        "Deleted {deleted} entries of the security log, {sign_ups} unconfirmed sign-ups, {links} links to sign in and \
-         {first_password_links} links to a first password that no longer work."
+    console.success(said(
+        format!(
+            "Gelöscht, was nicht mehr gilt. Einträge im Sicherheitsprotokoll: {deleted}, unbestätigte Registrierungen: \
+             {sign_ups}, Anmelde-Links: {links}, Links zum ersten Passwort: {first_password_links}."
+        ),
+        format!(
+            "Deleted what no longer holds. Security log entries: {deleted}, unconfirmed sign-ups: {sign_ups}, links to \
+             sign in: {links}, links to a first password: {first_password_links}."
+        ),
     ));
 
     Ok(())
@@ -44,19 +52,25 @@ pub async fn end_sessions(
 ) -> laravel::Result<u8> {
     let config = laravel::config();
     if !matches!(config.session.driver, Driver::Database) {
-        console.error("Ending sessions needs SESSION_DRIVER=database: other stores can't find a user's sessions.");
+        console.error(said(
+            "Sitzungen zu beenden braucht SESSION_DRIVER=database: Andere Speicher finden die Sitzungen eines Kontos nicht.",
+            "Ending sessions needs SESSION_DRIVER=database: other stores can't find a user's sessions.",
+        ));
         return Ok(1);
     }
     let sessions = db::table(config.session.table.as_str());
 
     if all {
         let ended = sessions.filter(col("user_id").is_not_null()).delete().await?;
-        console.success(format!("Ended {ended} sessions."));
+        console.success(said(
+            format!("Beendete Sitzungen: {ended}."),
+            format!("Sessions ended: {ended}."),
+        ));
         return Ok(0);
     }
 
     let Ok(email) = EmailAddress::parse(email.as_deref().unwrap_or_default()) else {
-        console.error("That is no email address.");
+        console.error(not_an_address());
         return Ok(1);
     };
     let Some(user_id) = db::table("users")
@@ -64,13 +78,16 @@ pub async fn end_sessions(
         .value::<i64>("id")
         .await?
     else {
-        console.error(format!("No account has the address {email}."));
+        console.error(no_account(&email));
         return Ok(1);
     };
 
     let ended = crate::revoke::end_sessions(user_id).await?;
     security_log::record(user_id, Kind::SessionsEnded, &Origin::default()).await?;
-    console.success(format!("Ended {ended} sessions of {email}."));
+    console.success(said(
+        format!("Beendete Sitzungen von {email}: {ended}."),
+        format!("Sessions of {email} ended: {ended}."),
+    ));
 
     Ok(0)
 }
@@ -85,23 +102,27 @@ pub async fn reset_two_factor(
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let Ok(email) = EmailAddress::parse(&email) else {
-        console.error("That is no email address.");
+        console.error(not_an_address());
         return Ok(1);
     };
 
     match reset.run(email.clone()).await? {
         reset::Console::Reset => {
-            console.success(format!(
-                "Switched off the second factor of {email}; they set it up again after signing in."
+            console.success(said(
+                format!("Der zweite Faktor von {email} ist aus; nach der Anmeldung richtet die Person ihn neu ein."),
+                format!("Switched off the second factor of {email}; they set it up again after signing in."),
             ));
             Ok(0)
         }
         reset::Console::NoAccount => {
-            console.error(format!("No account has the address {email}."));
+            console.error(no_account(&email));
             Ok(1)
         }
         reset::Console::NoSecondFactor => {
-            console.error(format!("{email} has no second factor."));
+            console.error(said(
+                format!("{email} hat keinen zweiten Faktor."),
+                format!("{email} has no second factor."),
+            ));
             Ok(1)
         }
     }
@@ -118,25 +139,45 @@ pub async fn first_password_link(
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let Ok(email) = EmailAddress::parse(&email) else {
-        console.error("That is no email address.");
+        console.error(not_an_address());
         return Ok(1);
     };
 
     match maker.run(email.clone()).await? {
         Made::Link(link) => {
             console.line(link.expose());
-            console.success(format!(
-                "The link above chooses the first password of {email}, once, for {CONSOLE_LINK_MINUTES} minutes."
+            console.success(said(
+                format!(
+                    "Mit dem Link oben wird das erste Passwort von {email} gewählt, einmal, innerhalb von \
+                     {CONSOLE_LINK_MINUTES} Minuten."
+                ),
+                format!(
+                    "The link above chooses the first password of {email}, once, for {CONSOLE_LINK_MINUTES} minutes."
+                ),
             ));
             Ok(0)
         }
         Made::NoAccount => {
-            console.error(format!("No account has the address {email}."));
+            console.error(no_account(&email));
             Ok(1)
         }
         Made::NotAwaited => {
-            console.error(format!("{email} awaits no first password, or may not sign in."));
+            console.error(said(
+                format!("{email} wartet auf kein erstes Passwort oder darf sich nicht anmelden."),
+                format!("{email} awaits no first password, or may not sign in."),
+            ));
             Ok(1)
         }
     }
+}
+
+fn not_an_address() -> String {
+    said("Das ist keine E-Mail-Adresse.", "That is no email address.")
+}
+
+fn no_account(email: &EmailAddress) -> String {
+    said(
+        format!("Kein Konto hat die Adresse {email}."),
+        format!("No account has the address {email}."),
+    )
 }

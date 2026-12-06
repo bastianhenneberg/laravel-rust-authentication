@@ -16,6 +16,7 @@ use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::two_factor::challenge::EXPIRED;
 use laravel_rust_authentication::two_factor::{CODE_REQUIRED, NOT_PENDING, REQUIRED_HERE, SET_UP_FIRST, WRONG_CODE};
 use laravel_rust_authentication::{ForgottenDevice, TwoFactorNotice};
+use laravel_rust_localization::LocalizationExt;
 use serde_json::{Value, json};
 use totp_rs::Totp;
 
@@ -1072,6 +1073,35 @@ async fn the_console_resets_a_second_factor(app: Application) -> laravel::Result
         .assert_exit_code(1)
         .assert_error_output_contains("No account has the address nobody@example.com.")
         .assert_error_output_missing("panic");
+
+    Ok(())
+}
+
+/// The test application of an installation that speaks German, whose console commands then do too.
+fn in_german() -> Application {
+    common::configure()
+        .with_localization()
+        .with_envs([("FEATURE_STORE", "database"), ("APP_LOCALE", "de")])
+        .create()
+}
+
+#[laravel::test(app = in_german)]
+async fn the_console_resets_a_second_factor_in_german_where_the_installation_speaks_it(
+    app: Application,
+) -> laravel::Result<()> {
+    User::named("Bob").await?;
+    enabled(&app, "bob@example.com").await?;
+
+    app.command("authentication:reset-two-factor bob@example.com")
+        .await
+        .assert_successful()
+        .assert_error_output_contains(
+            "Der zweite Faktor von bob@example.com ist aus; nach der Anmeldung richtet die Person ihn neu ein.",
+        );
+    app.command("authentication:reset-two-factor bob@example.com")
+        .await
+        .assert_exit_code(1)
+        .assert_error_output_contains("bob@example.com hat keinen zweiten Faktor.");
 
     Ok(())
 }

@@ -6,9 +6,9 @@ All notable changes to this crate are documented here. The format follows
 
 ## [Unreleased]
 
-Run `laravel migrate` after updating: the links to a first password made at the console have a table of their own,
-and until it exists, resetting or changing a password, `revoke_everything` and `authentication:prune` fail. Nothing
-else of 0.2.0 changes.
+Run `laravel migrate` after updating: the links to a first password made at the console have a table of their own, and
+until it exists, resetting or changing a password, `revoke_everything` and `authentication:prune` fail. The commands'
+messages read differently, so a script that reads them needs a look; their exit codes are what to rely on.
 
 ### Added
 
@@ -18,6 +18,13 @@ else of 0.2.0 changes.
   a reset link, also while resetting is switched off; the database keeps its token only as SHA-256. A new password,
   `revoke_everything` and `authentication:prune` drop it.
 - `Kind::FirstPasswordLinkMade` in the security log, with its text in both languages.
+
+### Changed
+
+- The commands `authentication:prune`, `authentication:end-sessions`, `authentication:reset-two-factor`,
+  `authentication:first-password-link` and `authentication:ui` answer in German where the installation's `APP_LOCALE`
+  is `de`, in English otherwise. `authentication:prune` and `authentication:end-sessions` name each count after a
+  colon, so no count reads "1 sessions".
 
 ### Fixed
 

@@ -12,6 +12,7 @@ use laravel_rust_authentication::events::PasswordChanged;
 use laravel_rust_authentication::passwords::INVALID_LINK;
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::{PasswordChangedNotice, ResetPasswordLink};
+use laravel_rust_localization::LocalizationExt;
 use serde_json::json;
 
 const NEW_PASSWORD: &str = "a new and long enough password";
@@ -826,6 +827,43 @@ async fn a_first_password_link_from_the_console_also_works_just_after_a_mailed_o
     reset(&app, &mailed, &email, "yet another long enough password")
         .await
         .assert_invalid_messages(&[("email", INVALID_LINK)]);
+
+    Ok(())
+}
+
+/// The test application of an installation that speaks German, whose console commands then do too.
+fn in_german() -> Application {
+    common::configure()
+        .with_localization()
+        .with_envs([("FEATURE_STORE", "database"), ("APP_LOCALE", "de")])
+        .create()
+}
+
+#[laravel::test(app = in_german)]
+async fn the_first_password_link_command_speaks_german_where_the_installation_does(
+    app: Application,
+) -> laravel::Result<()> {
+    User::named("Newcomer").await?;
+    User::named("Ada").await?;
+
+    app.command("authentication:first-password-link newcomer@example.com")
+        .await
+        .assert_successful()
+        .assert_error_output_contains(
+            "Mit dem Link oben wird das erste Passwort von newcomer@example.com gewählt, einmal, innerhalb von 60 Minuten.",
+        );
+    app.command("authentication:first-password-link ada@example.com")
+        .await
+        .assert_exit_code(1)
+        .assert_error_output_contains("ada@example.com wartet auf kein erstes Passwort oder darf sich nicht anmelden.");
+    app.command("authentication:first-password-link nobody@example.com")
+        .await
+        .assert_exit_code(1)
+        .assert_error_output_contains("Kein Konto hat die Adresse nobody@example.com.");
+    app.command("authentication:first-password-link not-an-address")
+        .await
+        .assert_exit_code(1)
+        .assert_error_output_contains("Das ist keine E-Mail-Adresse.");
 
     Ok(())
 }

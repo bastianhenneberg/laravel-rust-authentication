@@ -16,6 +16,7 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::{Methods, NewDeviceSignIn, assert_ui_current};
+use laravel_rust_localization::LocalizationExt;
 use serde_json::{Value, json};
 use totp_rs::Totp;
 
@@ -837,6 +838,53 @@ async fn the_command_names_the_missing_shadcn_components_and_writes_nothing(app:
         .assert_error_output_contains("`npx shadcn@latest add input-otp radio-group switch`");
 
     assert!(!js.join("pages/vendor/authentication").exists());
+
+    Ok(())
+}
+
+fn in_german_folder() -> Application {
+    let name = "authentication-ui-german";
+    let _ = fs::remove_dir_all(base_path(name));
+    common::configure()
+        .with_localization()
+        .with_envs([
+            ("APP_BASE_PATH", base_path(name).to_string_lossy().into_owned()),
+            ("APP_LOCALE", "de".to_owned()),
+        ])
+        .create()
+}
+
+#[laravel::test(app = in_german_folder)]
+async fn the_command_speaks_german_where_the_installation_does(app: Application) -> laravel::Result<()> {
+    let js = base_path("authentication-ui-german").join("resources/js");
+
+    app.command("authentication:ui")
+        .await
+        .assert_exit_code(1)
+        .assert_error_output_contains(
+            "Die Seiten von laravel-rust-authentication brauchen diese shadcn/ui-Komponenten",
+        );
+
+    shadcn_components(&js, &SHADCN)?;
+    let own_page = js.join("pages/vendor/authentication/Login.tsx");
+    fs::create_dir_all(own_page.parent().expect("a folder"))?;
+    fs::write(&own_page, "// my own login page")?;
+    app.command("authentication:ui")
+        .await
+        .assert_exit_code(1)
+        .assert_error_output_contains(
+            "Login.tsx (beginnt nicht mit der Zeile, die sagt, dass der Befehl sie geschrieben hat)",
+        )
+        .assert_error_output_contains(
+            "Verschiebe oder lösche es und führe `laravel authentication:ui` dann noch einmal aus.",
+        );
+
+    fs::remove_file(&own_page)?;
+    app.command("authentication:ui")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Die Seiten von laravel-rust-authentication ")
+        .assert_error_output_contains(" liegen in resources/js/");
 
     Ok(())
 }

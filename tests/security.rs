@@ -13,6 +13,7 @@ use laravel_rust_authentication::events::{LockedOut, SignInFailed, SignedIn, Sig
 use laravel_rust_authentication::passwords::INVALID_LINK;
 use laravel_rust_authentication::security_log::{Kind, Reader, SecurityEntry, SecurityEvent, Whose, visible};
 use laravel_rust_authentication::{NewDeviceSignIn, NewDevicesLockedOut, ResetPasswordLink, revoke_everything};
+use laravel_rust_localization::LocalizationExt;
 use serde_json::json;
 
 const FIREFOX: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
@@ -162,7 +163,7 @@ async fn prune_drops_entries_after_90_days(app: Application) -> laravel::Result<
     app.command("authentication:prune")
         .await
         .assert_successful()
-        .assert_error_output_contains("Deleted 1 entries");
+        .assert_error_output_contains("Security log entries: 1,");
 
     assert_eq!(kinds(&ada).await?, [Kind::SignedIn]);
 
@@ -339,7 +340,7 @@ async fn end_sessions_of_one_account_or_all(app: Application) -> laravel::Result
     app.command("authentication:end-sessions Ada@Example.com")
         .await
         .assert_successful()
-        .assert_error_output_contains("Ended 1 sessions of ada@example.com.");
+        .assert_error_output_contains("Sessions of ada@example.com ended: 1.");
     app.get("/home")
         .with_cookies_from(&adas)
         .await
@@ -600,6 +601,45 @@ async fn the_entries_an_application_lists_follow_the_same_rule(app: Application)
         .scope(async || visible::<User>(&service, Whose::Own, Some(1)).await.map(|_| ()))
         .await;
     assert_eq!(own.err().map(|error| error.status().as_u16()), Some(403));
+
+    Ok(())
+}
+
+/// The test application of an installation that speaks German, whose console commands then do too.
+fn in_german() -> Application {
+    common::configure()
+        .with_localization()
+        .with_envs([
+            ("FEATURE_STORE", "database"),
+            ("SESSION_DRIVER", "database"),
+            ("APP_LOCALE", "de"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = in_german)]
+async fn the_commands_that_end_sessions_and_prune_speak_german_where_the_installation_does(
+    app: Application,
+) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    log_in(&app, "ada@example.com", PASSWORD).await;
+
+    app.command("authentication:end-sessions ada@example.com")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Beendete Sitzungen von ada@example.com: 1.");
+    app.command("authentication:end-sessions --all")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Beendete Sitzungen: 0.");
+    app.command("authentication:end-sessions nobody@example.com")
+        .await
+        .assert_exit_code(1)
+        .assert_error_output_contains("Kein Konto hat die Adresse nobody@example.com.");
+    app.command("authentication:prune")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Gelöscht, was nicht mehr gilt. Einträge im Sicherheitsprotokoll: 0,");
 
     Ok(())
 }
