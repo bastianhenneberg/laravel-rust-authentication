@@ -31,6 +31,7 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
         expect(
             await screen.findByText(text(locale, 'authentication.reset.for', { email: 'ada@example.com' })),
         ).toBeTruthy();
+        expect(screen.getByText(text(locale, 'authentication.reset.title'))).toBeTruthy();
         expect(replace).toHaveBeenCalledWith(expect.objectContaining({ url: '/reset-password' }));
 
         await userEvent.type(
@@ -54,6 +55,29 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
             expect.anything(),
         );
         expect(put.mock.calls[0][0]).not.toContain('abc123');
+    });
+
+    it('names a first password as such where the link says it is one', async () => {
+        opened('#token=abc123&email=ada%40example.com&first=1');
+        render(<ResetPassword action="/reset-password" forgot_password="/forgot-password" />, { wrapper: Ui });
+
+        expect(await screen.findByText(text(locale, 'authentication.reset.first_title'))).toBeTruthy();
+        expect(screen.queryByText(text(locale, 'authentication.reset.title'))).toBeNull();
+        await userEvent.type(
+            screen.getByLabelText(text(locale, 'authentication.reset.first_password')),
+            'a new long password',
+        );
+        await userEvent.type(
+            screen.getByLabelText(text(locale, 'authentication.reset.first_confirmation')),
+            'a new long password',
+        );
+        await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.reset.submit') }));
+
+        expect(put).toHaveBeenCalledWith(
+            '/reset-password',
+            expect.objectContaining({ token: 'abc123', email: 'ada@example.com' }),
+            expect.anything(),
+        );
     });
 
     it('asks for a new link when the reset link lacks its token', async () => {

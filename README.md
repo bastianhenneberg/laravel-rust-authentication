@@ -191,7 +191,8 @@ a link by mail besides. Passkeys are not in this release. [Deutsch](README.de.md
   wasn't them; at most one in ten minutes, switched off with the setting `new_device_mail`. Security mails name the
   contact the application gives with `security_contact`.
 - **`authentication:end-sessions {email}` and `--all`**, to sign an account or everyone out everywhere.
-- **`authentication:first-password-link {email}`**, to show a link to an account's first password (see above).
+- **`authentication:first-password-link {email}`**, to show a link to an account's first password (see above). Its
+  page says "Set your password" rather than "Choose a new password", also for a link mailed to a first password.
 - **Commands in the installation's language.** The package's commands answer in German where `APP_LOCALE` is `de`
   and in English otherwise, through the framework's localization.
 - **One address per account.** `EmailAddress` trims and lowercases what it is given and writes an international domain

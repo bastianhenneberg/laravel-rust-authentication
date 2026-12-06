@@ -11,12 +11,13 @@ import { GuestFrame } from '../../../vendor/authentication/frame';
 import { useTranslation } from '../../../vendor/authentication/i18n';
 
 // The page the link in the mail opens. The token and the address stay in the link's fragment, which no server sees,
-// and the form sends them in the body.
+// and the form sends them in the body. A link to a first password says so with `first=1`, for the title and labels.
 export default function ResetPassword({ action, forgot_password }: PageProps<'vendor/authentication/ResetPassword'>) {
     const { t } = useTranslation();
     const fragment = useFragment();
     const token = fragment?.get('token') ?? '';
     const email = fragment?.get('email') ?? '';
+    const first = fragment?.get('first') === '1';
     const form = useForm({ token: '', email: '', password: '', password_confirmation: '' });
     const { setData } = form;
 
@@ -31,7 +32,10 @@ export default function ResetPassword({ action, forgot_password }: PageProps<'ve
 
     if (fragment && (!token || !email)) {
         return (
-            <GuestFrame title={t('authentication.reset.title')} description={t('authentication.reset.missing')}>
+            <GuestFrame
+                title={t(first ? 'authentication.reset.first_title' : 'authentication.reset.title')}
+                description={t('authentication.reset.missing')}
+            >
                 {forgot_password && (
                     <Button asChild className="w-full">
                         <Link href={forgot_password}>{t('authentication.reset.again')}</Link>
@@ -43,12 +47,14 @@ export default function ResetPassword({ action, forgot_password }: PageProps<'ve
 
     return (
         <GuestFrame
-            title={t('authentication.reset.title')}
+            title={t(first ? 'authentication.reset.first_title' : 'authentication.reset.title')}
             description={email ? t('authentication.reset.for', { email }) : undefined}
         >
             <form onSubmit={submit} className="grid gap-6">
                 <Field data-invalid={form.errors.password ? true : undefined}>
-                    <FieldLabel htmlFor="password">{t('authentication.reset.password')}</FieldLabel>
+                    <FieldLabel htmlFor="password">
+                        {t(first ? 'authentication.reset.first_password' : 'authentication.reset.password')}
+                    </FieldLabel>
                     <Input
                         id="password"
                         type="password"
@@ -65,7 +71,9 @@ export default function ResetPassword({ action, forgot_password }: PageProps<'ve
                 </Field>
 
                 <Field>
-                    <FieldLabel htmlFor="password_confirmation">{t('authentication.reset.confirmation')}</FieldLabel>
+                    <FieldLabel htmlFor="password_confirmation">
+                        {t(first ? 'authentication.reset.first_confirmation' : 'authentication.reset.confirmation')}
+                    </FieldLabel>
                     <Input
                         id="password_confirmation"
                         type="password"

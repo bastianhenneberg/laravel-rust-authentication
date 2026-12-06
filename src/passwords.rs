@@ -316,14 +316,24 @@ pub async fn update<U: AuthenticationUser>(
         .into_response())
 }
 
-/// The link in the mail: the page's path on `APP_URL`, with the token and the address in the fragment.
-pub(crate) fn link(page: &str, token: &str, email: &str) -> String {
-    let fragment = form_urlencoded::Serializer::new(String::new())
-        .append_pair("token", token)
-        .append_pair("email", email)
-        .finish();
+/// The link in the mail: the page's path on `APP_URL`, with the token, the address and, for a first password, `first=1`
+/// in the fragment.
+pub(crate) fn link(page: &str, token: &str, email: &str, purpose: LinkPurpose) -> String {
+    let mut fragment = form_urlencoded::Serializer::new(String::new());
+    fragment.append_pair("token", token).append_pair("email", email);
+    if purpose == LinkPurpose::FirstPassword {
+        fragment.append_pair("first", "1");
+    }
 
-    format!("{}#{fragment}", on_app_url(page))
+    format!("{}#{}", on_app_url(page), fragment.finish())
+}
+
+/// What a link to the reset page sets: the page names a first password as such. Only its title and labels go by it;
+/// the token alone decides what the link may do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LinkPurpose {
+    NewPassword,
+    FirstPassword,
 }
 
 /// `url` with the scheme and host of `APP_URL` in place of the request's: a forged `Host` header never makes a link
@@ -404,7 +414,7 @@ where
     let page = laravel::url::route(update::<U>, ())?;
     passwords
         .send_reset_link_with(email, async |user, token| {
-            let url = link(&page, &token, email);
+            let url = link(&page, &token, email, LinkPurpose::FirstPassword);
 
             mail::to(user.email()).queue(mail(&user, url)).await
         })
@@ -555,7 +565,7 @@ where
             if !user.may_sign_in() {
                 return Ok(());
             }
-            let url = link(&page, &token, email);
+            let url = link(&page, &token, email, LinkPurpose::NewPassword);
 
             mail::to(user.email()).queue(mail(&user, url)).await
         })

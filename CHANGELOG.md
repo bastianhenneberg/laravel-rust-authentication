@@ -7,8 +7,9 @@ All notable changes to this crate are documented here. The format follows
 ## [Unreleased]
 
 Run `laravel migrate` after updating: the links to a first password made at the console have a table of their own, and
-until it exists, resetting or changing a password, `revoke_everything` and `authentication:prune` fail. The commands'
-messages read differently, so a script that reads them needs a look; their exit codes are what to rely on.
+until it exists, resetting or changing a password, `revoke_everything` and `authentication:prune` fail. Run
+`laravel authentication:ui` too, for the page of a first password. The commands' messages read differently, so a
+script that reads them needs a look; their exit codes are what to rely on.
 
 ### Added
 
@@ -18,6 +19,8 @@ messages read differently, so a script that reads them needs a look; their exit 
   a reset link, also while resetting is switched off; the database keeps its token only as SHA-256. A new password,
   `revoke_everything` and `authentication:prune` drop it.
 - `Kind::FirstPasswordLinkMade` in the security log, with its text in both languages.
+- The page of a link to a first password, mailed or made at the console, says "Set your password" with its own labels:
+  the link carries `first=1` in its fragment, which changes only the page's words.
 
 ### Changed
 

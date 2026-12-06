@@ -68,7 +68,12 @@ pub(crate) async fn make<U: AuthenticationUser>(user: &U, page: &str) -> laravel
     })
     .await?;
 
-    Ok(Some(ConsoleLink(crate::passwords::link(page, &token, user.email()))))
+    Ok(Some(ConsoleLink(crate::passwords::link(
+        page,
+        &token,
+        user.email(),
+        crate::passwords::LinkPurpose::FirstPassword,
+    ))))
 }
 
 /// What the console command found for an address.

@@ -60,6 +60,7 @@ async fn reset_link_carries_token_and_email_only_in_the_fragment(app: Applicatio
             && queued.text().is_some_and(|text| {
                 text.contains("http://localhost/reset-password#token=")
                     && text.contains("&email=ada%40example.com")
+                    && !text.contains("first=")
                     && !text.contains('?')
                     && text.contains("security@example.com")
             })
@@ -502,9 +503,10 @@ async fn a_first_password_link_works_while_resetting_is_switched_off(app: Applic
         .assert_see("Sent");
     mail.assert_queued_where::<common::Welcome>(|queued| {
         queued.has_to("newcomer@example.com")
-            && queued
-                .text()
-                .is_some_and(|text| text.contains("http://localhost/reset-password#token="))
+            && queued.text().is_some_and(|text| {
+                text.contains("http://localhost/reset-password#token=")
+                    && text.contains("&email=newcomer%40example.com&first=1")
+            })
     });
     let (token, email) = welcome_fragment(&mail);
     let logged = SecurityEvent::query()
@@ -643,6 +645,7 @@ async fn a_first_password_link_from_the_console_works_once_while_resetting_is_sw
         .await;
     ran.assert_successful()
         .assert_output_contains("http://localhost/reset-password#token=")
+        .assert_output_contains("&email=newcomer%40example.com&first=1")
         .assert_error_output_contains("once, for 60 minutes");
     let (token, email) = printed_fragment(ran.output());
     assert_eq!(email, "newcomer@example.com");

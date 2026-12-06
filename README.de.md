@@ -213,6 +213,8 @@ einem Link per Mail. Passkeys sind in dieser Version nicht enthalten. [English](
   Sicherheits-Mails nennen den Kontakt, den die Anwendung mit `security_contact` angibt.
 - **`authentication:end-sessions {email}` und `--all`**, um ein Konto oder alle überall abzumelden.
 - **`authentication:first-password-link {email}`**, um einen Link zum ersten Passwort eines Kontos auszugeben (siehe oben).
+  Seine Seite sagt „Passwort festlegen“ statt „Neues Passwort wählen“, auch für einen gemailten Link zum ersten
+  Passwort.
 - **Befehle in der Sprache der Installation.** Die Befehle des Pakets antworten auf Deutsch, wo `APP_LOCALE` `de`
   ist, sonst auf Englisch, über die Lokalisierung des Frameworks.
 - **Eine Adresse je Konto.** `EmailAddress` entfernt Leerzeichen am Rand, schreibt klein und eine internationale
