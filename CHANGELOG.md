@@ -4,6 +4,21 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.5.3] - 2026-12-07
+
+Updating from 0.5.2 needs no change in the application but running `authentication:ui` again.
+
+### Fixed
+
+- Asking for a magic link from a browser goes back to the magic link page itself. The page sends no `Referer`, so
+  going back led to wherever the session last was, which could be a request that isn't a page.
+- Leaving the page a reset link, a sign-up's confirmation link or a magic link opens, by one of its links, loads a
+  new page. Before, an Inertia visit kept that page's `Referrer-Policy: no-referrer` for every later page, so a
+  redirect back or a form with an error went to the page the session last loaded in full, also in the application.
+- A magic link opened in the tab that already shows the magic link page is read at once, without reloading.
+- Recovery codes keep each code on one line on narrow screens.
+- The documentation of `POST /forgot-password` names the limit it has: one link in 15 minutes per account.
+
 ## [0.5.2] - 2026-12-07
 
 Updating from 0.5.1 needs no change in the application.
