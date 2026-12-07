@@ -163,11 +163,12 @@ async fn remove<U: AuthenticationUser>(sudo: &Sudo<'_, U>, id: i64, origin: &Ori
     two_factor::notify(user, TwoFactorNews::PasskeyRemoved).await
 }
 
-/// Removes every passkey of `user` for the manager `by`, or from the console without anyone: what resetting the
-/// second factor does with them.
-pub(crate) async fn reset<U: AuthenticationUser>(user: &U, by: Option<i64>) -> laravel::Result<()> {
+/// Removes every passkey of `user` for the manager `by`, or from the console without anyone, and gives their names:
+/// what resetting the second factor does with them.
+pub(crate) async fn reset<U: AuthenticationUser>(user: &U, by: Option<i64>) -> laravel::Result<Vec<String>> {
     let user_id = user.auth_id();
-    for passkey_id in records::forget_all(user_id).await? {
+    let mut names = Vec::new();
+    for (passkey_id, name) in records::forget_all(user_id).await? {
         PasskeyRemoved {
             user_id,
             passkey_id,
@@ -175,9 +176,10 @@ pub(crate) async fn reset<U: AuthenticationUser>(user: &U, by: Option<i64>) -> l
         }
         .dispatch()
         .await?;
+        names.push(name);
     }
 
-    Ok(())
+    Ok(names)
 }
 
 async fn renamed<U: AuthenticationUser>(user: &U, id: i64, name: &PasskeyName, origin: &Origin) -> laravel::Result<()> {

@@ -9,6 +9,7 @@ use laravel::schedule::{self, Schedule};
 
 use crate::EmailAddress;
 use crate::account::said;
+use crate::events::{Sessions, SessionsEnded};
 use crate::first_password::{CONSOLE_LINK_MINUTES, ConsoleMaker, Made};
 use crate::security_log::{self, Kind, Origin};
 use crate::two_factor::reset::{self, ConsoleReset};
@@ -61,7 +62,17 @@ pub async fn end_sessions(
     let sessions = db::table(config.session.table.as_str());
 
     if all {
-        let ended = sessions.filter(col("user_id").is_not_null()).delete().await?;
+        let ended = db::transaction(async |_| {
+            let ended = sessions.filter(col("user_id").is_not_null()).delete().await?;
+            SessionsEnded {
+                of: Sessions::Everyone,
+                ended,
+            }
+            .dispatch()
+            .await?;
+            Ok(ended)
+        })
+        .await?;
         console.success(said(
             format!("Beendete Sitzungen: {ended}."),
             format!("Sessions ended: {ended}."),
@@ -82,8 +93,18 @@ pub async fn end_sessions(
         return Ok(1);
     };
 
-    let ended = crate::revoke::end_sessions(user_id).await?;
-    security_log::record(user_id, Kind::SessionsEnded, &Origin::default()).await?;
+    let ended = db::transaction(async |_| {
+        let ended = crate::revoke::end_sessions(user_id).await?;
+        security_log::record(user_id, Kind::SessionsEnded, &Origin::default()).await?;
+        SessionsEnded {
+            of: Sessions::Account(user_id),
+            ended,
+        }
+        .dispatch()
+        .await?;
+        Ok(ended)
+    })
+    .await?;
     console.success(said(
         format!("Beendete Sitzungen von {email}: {ended}."),
         format!("Sessions of {email} ended: {ended}."),

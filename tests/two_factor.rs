@@ -4,13 +4,14 @@ mod common;
 
 use common::{PASSWORD, User};
 use laravel::db::{self, col, values};
+use laravel::event::{self, Event};
+use laravel::mail;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel::{event, mail};
 use laravel_rust_authentication::events::{
     RecoveryCodeUsed, RecoveryCodesRegenerated, SecondFactorFailed, SecondFactorSpent, SignedIn, TwoFactorDisabled,
-    TwoFactorEnabled,
+    TwoFactorEnabled, TwoFactorReset,
 };
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::two_factor::challenge::EXPIRED;
@@ -1357,6 +1358,116 @@ async fn a_tool_without_a_browser_sees_the_status_and_devices_but_no_secret(app:
     let sessions = devices["sessions"].as_array().map_or_default(Clone::clone);
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0]["this_browser"], false);
+
+    Ok(())
+}
+
+async fn sessions_of(user: &User) -> laravel::Result<u64> {
+    db::table("sessions").filter(col("user_id").eq(user.id)).count().await
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn a_reset_is_dispatched_with_what_went(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let bob = User::named("Bob").await?;
+    let bobs = enabled(&app, "bob@example.com").await?;
+    let (_, session) = manager_with_sudo(&app, "Ada").await?;
+    let sessions = sessions_of(&bob).await?;
+    let events = event::fake();
+
+    reset(&app, &session, &bob).await.assert_no_content();
+    reset(&app, &session, &bob).await.assert_unprocessable();
+
+    // It names what went, never the secret or a code...
+    let secret = bobs
+        .otpauth_url
+        .split("secret=")
+        .nth(1)
+        .and_then(|rest| rest.split('&').next())
+        .unwrap_or_default();
+    assert!(secret.len() >= 16, "{}", bobs.otpauth_url);
+    let told = format!("{:?}", events.dispatched::<TwoFactorReset>());
+    assert!(!told.contains(secret), "{told}");
+    assert!(
+        bobs.recovery_codes.iter().all(|code| !told.contains(code.as_str())),
+        "{told}"
+    );
+
+    assert_eq!(sessions, 1);
+    events.assert_dispatched_times::<TwoFactorReset>(1);
+    events.assert_dispatched_where::<TwoFactorReset>(|reset| {
+        reset.user_id == bob.id
+            && reset.authenticator_app
+            && reset.passkeys.is_empty()
+            && reset.sessions_ended == sessions
+    });
+    events.assert_dispatched_where::<TwoFactorDisabled>(|disabled| disabled.user_id == bob.id);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_reset_from_the_console_is_dispatched_and_switching_it_off_oneself_is_no_reset(
+    app: Application,
+) -> laravel::Result<()> {
+    app.freeze_second();
+    let bob = User::named("Bob").await?;
+    enabled(&app, "bob@example.com").await?;
+    let ada = User::named("Ada").await?;
+    let own = enabled(&app, "ada@example.com").await?;
+    let events = event::fake();
+
+    app.command("authentication:reset-two-factor bob@example.com")
+        .await
+        .assert_successful();
+    app.delete("/profile/two-factor")
+        .with_cookies_from(&own.session)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    events.assert_dispatched_times::<TwoFactorReset>(1);
+    events.assert_dispatched_where::<TwoFactorReset>(|reset| reset.user_id == bob.id && reset.authenticator_app);
+    events.assert_dispatched_where::<TwoFactorDisabled>(|disabled| disabled.user_id == ada.id);
+
+    Ok(())
+}
+
+/// The test application whose listener of [`TwoFactorReset`] fails.
+fn refusing_resets() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database"), ("SESSION_DRIVER", "database")])
+        .with_events(|events, _| {
+            events.listen_at_dispatch(async |_: Event<TwoFactorReset>| -> laravel::Result<()> {
+                Err(laravel::abort_with(500, "the listener refuses"))
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = refusing_resets)]
+async fn a_failing_listener_leaves_the_second_factor_and_the_sessions(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let bob = User::named("Bob").await?;
+    let enabled = enabled(&app, "bob@example.com").await?;
+    let (_, session) = manager_with_sudo(&app, "Ada").await?;
+    let sessions = sessions_of(&bob).await?;
+    let mail = mail::fake();
+
+    reset(&app, &session, &bob).await.assert_server_error();
+    app.command("authentication:reset-two-factor bob@example.com")
+        .await
+        .assert_failed();
+
+    assert!(column(&bob, "id").await?.is_some());
+    assert_eq!(recovery_codes_left(&bob).await?, 8);
+    assert_eq!(sessions_of(&bob).await?, sessions);
+    assert_eq!(logged(Kind::TwoFactorReset).await?, 0);
+    mail.assert_queued_times::<TwoFactorNotice>(0);
+    app.get("/profile/two-factor")
+        .with_cookies_from(&enabled.session)
+        .await
+        .assert_ok();
 
     Ok(())
 }

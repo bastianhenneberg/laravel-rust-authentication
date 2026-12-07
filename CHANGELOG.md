@@ -4,6 +4,36 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [Unreleased]
+
+Updating from 0.5.0 needs no change in the application.
+
+### Added
+
+- Events for an application's audit log, each dispatched in the transaction of its change and only when something
+  changed; none of them carries a secret, code or link:
+  - `SettingsChanged`, with the sign-in settings `before` and `after`, from the settings page and from
+    `Methods::save_without_sudo`.
+  - `TwoFactorReset`, when a manager or `authentication:reset-two-factor` resets an account's second factor, with
+    whether its app was on, the names of the passkeys that went and how many sessions ended. `TwoFactorDisabled` and
+    `PasskeyRemoved` still fire as before.
+  - `SessionsEnded` from `authentication:end-sessions`, with `Sessions::Account` or `Sessions::Everyone`.
+  - `FirstPasswordLinkSent` from `passwords::send_first_password_link`, `FirstPasswordLinkShown` from
+    `passwords::first_password_link_at_console` and `authentication:first-password-link`.
+
+### Changed
+
+- `Methods::save` and `Methods::save_without_sudo` store, log and dispatch in one database transaction, so a failing
+  listener of `SettingLoosened` or `SettingsChanged` leaves the settings as they were.
+- Resetting a second factor is one transaction: the app's secret, the recovery codes, the passkeys, the sessions and
+  the remembered browsers go together or not at all. The owner's mail goes out after it.
+- `authentication:end-sessions` and `send_first_password_link` write in one transaction with their events.
+
+### Fixed
+
+- README: resetting a second factor ends the owner's sessions, as it has since 0.4.0; it said they stay.
+- Documentation links to items of an optional feature no longer dangle when the feature is off.
+
 ## [0.5.0] - 2026-12-07
 
 Updating from 0.4.0: with the feature `mcp-access`, raise laravel-rust-mcp-access to `0.3` and laravel-rust-api-tokens

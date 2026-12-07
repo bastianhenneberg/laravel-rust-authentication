@@ -215,10 +215,10 @@ einem Link per Mail und Passkeys. [English](README.md)
 - **Den zweiten Faktor eines anderen zurücksetzen**, für einen Besitzer, der Telefon und Ersatzcodes verloren hat.
   Unter `admin_routes` braucht `DELETE /users/{user}/two-factor` das eigene Sudo des Verwalters und einen
   `ManageProof`: nie das eigene Konto, nur solange `manages_accounts` es sagt und `may_manage` der Anwendung diesem
-  Verwalter erlaubt, dieses Konto zu schwächen, nach Recht und Rang. Das Protokoll nennt, wer es tat, der Besitzer
-  bekommt eine Mail. Seine Sitzungen bleiben: Er hat ein Telefon verloren, nicht seine Sitzungen; bei einem
-  Zurücksetzen aus Verdacht zusätzlich `revoke_everything` aufrufen. `authentication:reset-two-factor {email}` tut
-  dasselbe in der Konsole, auch für den letzten Verwalter.
+  Verwalter erlaubt, dieses Konto zu schwächen, nach Recht und Rang. Das Geheimnis der App, die Ersatzcodes und jeder
+  Passkey gehen, mit ihnen jede Sitzung und jeder gemerkte Browser des Besitzers, der sich mit dem Verlorenen angemeldet
+  haben kann: alles in einer Transaktion. Das Protokoll nennt, wer es tat, der Besitzer bekommt eine Mail.
+  `authentication:reset-two-factor {email}` tut dasselbe in der Konsole, auch für den letzten Verwalter.
 - **Ein Sicherheitsprotokoll** mit Anmeldungen, Fehlversuchen, Sperren und Abmeldungen samt IP und Browser, 90 Tage
   aufbewahrt und täglich bereinigt (`authentication:prune`). `account_routes` zeigt dem Besitzer seine Einträge,
   `admin_routes` alle, nur einem Konto, dessen `manages_accounts` es sagt (`403` für jedes andere). Nur das Paket
@@ -227,6 +227,13 @@ einem Link per Mail und Passkeys. [English](README.md)
   darf; `Reader::new`, wie die Anwendung es einschränkt, etwa über ein Token oder als Dienstkonto. Die Ereignisse
   `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`, `DeviceForgotten` und `SignedOut` sind für Listener der
   Anwendung da.
+- **Ereignisse für ein Änderungsprotokoll** dessen, was andere Konten oder die ganze Installation ändert, jedes in der
+  Transaktion der Änderung und nur, wenn sich etwas geändert hat: `SettingsChanged` mit den Anmelde-Einstellungen
+  vorher und nachher, von der Seite und aus `Methods::save_without_sudo`; `TwoFactorReset` mit dem, was ging (die App,
+  die Namen der Passkeys, wie viele Sitzungen endeten); `SessionsEnded` aus `authentication:end-sessions`;
+  `FirstPasswordLinkSent` und `FirstPasswordLinkShown`. Sie nennen das Konto, nie ein Geheimnis, einen Code oder Link;
+  wer gehandelt hat, weiß die Anwendung aus ihrem eigenen Kontext. Ein Listener mit `#[listener(at_dispatch)]`
+  schreibt seinen Eintrag in derselben Transaktion, ein scheiternder macht die Änderung also rückgängig.
 - **Eine Mail bei Anmeldung von einem neuen Gerät**, in der Sprache des Kontos, mit Zeit, Browser, IP und was zu tun
   ist, wenn man es nicht war; höchstens eine in zehn Minuten, abschaltbar mit der Einstellung `new_device_mail`.
   Sicherheits-Mails nennen den Kontakt, den die Anwendung mit `security_contact` angibt.

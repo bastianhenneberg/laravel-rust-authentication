@@ -239,17 +239,18 @@ pub(super) async fn delete(user_id: i64, id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Deletes every passkey of the account, and its user handle, and gives the keys they had.
-pub(crate) async fn forget_all(user_id: i64) -> laravel::Result<Vec<i64>> {
-    let ids = db::table(TABLE)
+/// Deletes every passkey of the account, and its user handle, and gives the keys and names they had, oldest first.
+pub(crate) async fn forget_all(user_id: i64) -> laravel::Result<Vec<(i64, String)>> {
+    let passkeys = db::table(TABLE)
         .filter(col("user_id").eq(user_id))
-        .select(["id"])
-        .get::<(i64,)>()
+        .select(["id", "name"])
+        .order_by(col("id").asc())
+        .get::<(i64, String)>()
         .await?;
     db::table(TABLE).filter(col("user_id").eq(user_id)).delete().await?;
     db::table(HANDLES).filter(col("user_id").eq(user_id)).delete().await?;
 
-    Ok(ids.into_iter().map(|(id,)| id).collect())
+    Ok(passkeys)
 }
 
 /// The user handle in base64url, as the browser's password manager names the account.

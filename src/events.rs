@@ -1,4 +1,7 @@
-//! Events the package dispatches, for the application's listeners. The package writes its own log; listen with
+//! Events the package dispatches, for the application's listeners.
+//!
+//! The package writes its own log of each account's sign-ins; what changes other accounts or the whole installation,
+//! such as [`SettingsChanged`] or [`TwoFactorReset`], is for an application's audit log. Listen with
 //! `#[listener(at_dispatch)]` to act in the same transaction.
 
 use laravel::event::Event;
@@ -184,4 +187,70 @@ pub struct PasskeyCloneSuspected {
     pub user_id: i64,
     /// The passkey.
     pub passkey_id: i64,
+}
+
+/// The installation's sign-in settings were saved with a change.
+///
+/// Whoever the application lets change them saved them: in the browser after confirming who they are, or with a token
+/// for a change that opens nothing.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct SettingsChanged {
+    /// The settings before.
+    pub before: crate::Methods,
+    /// The settings now.
+    pub after: crate::Methods,
+}
+
+/// Whoever looks after accounts, or the console, reset the second factor of an account whose owner lost it.
+///
+/// Its app's secret, its recovery codes and every passkey went, and every session and remembered browser with them.
+/// [`TwoFactorDisabled`] fires as well, as when its owner switches it off.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct TwoFactorReset {
+    /// The account.
+    pub user_id: i64,
+    /// Whether its authenticator app was on, with recovery codes.
+    pub authenticator_app: bool,
+    /// The names of the passkeys that went.
+    pub passkeys: Vec<String>,
+    /// How many of its sessions ended; only the database driver keeps them findable.
+    pub sessions_ended: u64,
+}
+
+/// Sessions were ended from the console: those of one account, or of every account.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct SessionsEnded {
+    /// Whose.
+    pub of: Sessions,
+    /// How many ended.
+    pub ended: u64,
+}
+
+/// Whose sessions were ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Sessions {
+    /// Those of the account with this key.
+    Account(i64),
+    /// Those of every account.
+    Everyone,
+}
+
+/// Whoever looks after accounts mailed an account a link to choose its first password, in the browser or with a token.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct FirstPasswordLinkSent {
+    /// The account.
+    pub user_id: i64,
+}
+
+/// The console showed a link to an account's first password, to whoever runs it.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct FirstPasswordLinkShown {
+    /// The account.
+    pub user_id: i64,
 }

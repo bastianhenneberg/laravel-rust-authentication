@@ -4,11 +4,12 @@ mod common;
 mod mailed;
 
 use common::{PASSWORD, User};
+use laravel::event::{self, Event};
+use laravel::mail;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel::{event, mail};
-use laravel_rust_authentication::events::PasswordChanged;
+use laravel_rust_authentication::events::{FirstPasswordLinkSent, FirstPasswordLinkShown, PasswordChanged};
 use laravel_rust_authentication::passwords::{INVALID_FIRST_PASSWORD_LINK, INVALID_LINK};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::{PasswordChangedNotice, ResetPasswordLink};
@@ -521,6 +522,7 @@ async fn a_first_password_link_works_while_resetting_is_switched_off(app: Applic
         .first()
         .await?;
     assert_eq!(logged.and_then(|entry| entry.by_user_id), Some(root.id));
+    events.assert_dispatched_where::<FirstPasswordLinkSent>(|sent| sent.user_id == newcomer.id);
 
     reset(&app, &token, &email, NEW_PASSWORD).await.assert_no_content();
     events.assert_dispatched_where::<PasswordChanged>(|event| event.user_id == newcomer.id && event.by_link);
@@ -661,6 +663,7 @@ async fn a_first_password_link_from_the_console_works_once_while_resetting_is_sw
         .first()
         .await?;
     assert_eq!(logged.map(|entry| entry.by_user_id), Some(None));
+    events.assert_dispatched_where::<FirstPasswordLinkShown>(|shown| shown.user_id == newcomer.id);
     let stored: Vec<String> = laravel::db::table("authentication_first_password_links")
         .pluck("token_hash")
         .await?;
@@ -905,6 +908,68 @@ async fn a_spent_first_password_link_asks_for_a_new_link_also_while_resetting_is
         .await
         .assert_invalid_messages(&[("email", INVALID_FIRST_PASSWORD_LINK)]);
     reset(&app, &token, &email, NEW_PASSWORD).await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn only_a_link_that_goes_out_is_dispatched(app: Application) -> laravel::Result<()> {
+    administrator(&app, "Root").await?;
+    let newcomer = User::named("Newcomer").await?;
+    let ada = User::named("Ada").await?;
+    let events = event::fake();
+
+    first_password_link(&app, &newcomer).await.assert_see("Sent");
+    first_password_link(&app, &newcomer).await.assert_see("Wait");
+    first_password_link(&app, &ada).await.assert_see("NotAwaited");
+    app.command("app:first-password-link newcomer@example.com")
+        .await
+        .assert_successful();
+    app.command("authentication:first-password-link ada@example.com")
+        .await
+        .assert_failed();
+
+    events.assert_dispatched_times::<FirstPasswordLinkSent>(1);
+    events.assert_dispatched_times::<FirstPasswordLinkShown>(1);
+    events.assert_dispatched_where::<FirstPasswordLinkShown>(|shown| shown.user_id == newcomer.id);
+
+    Ok(())
+}
+
+/// The test application whose listeners of the links to a first password fail.
+fn refusing_links() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database")])
+        .with_events(|events, _| {
+            events.listen_at_dispatch(async |_: Event<FirstPasswordLinkSent>| -> laravel::Result<()> {
+                Err(laravel::abort_with(500, "the listener refuses"))
+            });
+            events.listen_at_dispatch(async |_: Event<FirstPasswordLinkShown>| -> laravel::Result<()> {
+                Err(laravel::abort_with(500, "the listener refuses"))
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = refusing_links)]
+async fn a_failing_listener_leaves_no_trace_of_the_link(app: Application) -> laravel::Result<()> {
+    administrator(&app, "Root").await?;
+    let newcomer = User::named("Newcomer").await?;
+
+    first_password_link(&app, &newcomer).await.assert_server_error();
+    app.command("authentication:first-password-link newcomer@example.com")
+        .await
+        .assert_failed();
+
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::user_id.eq(newcomer.id))
+        .count()
+        .await?;
+    assert_eq!(logged, 0);
+    let made = laravel::db::table("authentication_first_password_links")
+        .count()
+        .await?;
+    assert_eq!(made, 0);
 
     Ok(())
 }

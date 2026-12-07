@@ -7,11 +7,12 @@
 use std::pin::Pin;
 use std::sync::Arc;
 
+use laravel::db;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use super::{NOT_ON, forget, has_second_factor};
-use crate::events::TwoFactorDisabled;
+use super::{NOT_ON, forget, has_second_factor, is_on};
+use crate::events::{TwoFactorDisabled, TwoFactorReset};
 use crate::mail::TwoFactorNews;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
@@ -72,24 +73,37 @@ async fn reset<U: AuthenticationUser>(proof: &ManageProof<'_, U>, origin: &Origi
     Ok(true)
 }
 
-/// Switches off the second factor of `user` for `by`, or from the console without anyone.
+/// Switches off the second factor of `user` for `by`, or from the console without anyone: all of it or nothing, and
+/// the owner is mailed once it is done.
 pub(crate) async fn reset_unchecked<U: AuthenticationUser>(
     user: &U,
     by: Option<i64>,
     origin: &Origin,
 ) -> laravel::Result<()> {
     let user_id = user.auth_id();
-    forget(user_id).await?;
-    // A lost phone usually takes its passkeys along, and one left behind would sign the stranger in...
-    #[cfg(feature = "passkeys")]
-    crate::passkeys::reset(user, by).await?;
-    #[cfg(not(feature = "passkeys"))]
-    left_behind::forget(user_id).await?;
-    // ...and whoever signed in with what was lost, or stays signed in since, goes with it.
-    crate::revoke::end_sessions(user_id).await?;
-    crate::remember::forget_all(user_id).await?;
-    security_log::record_by(user_id, by, Kind::TwoFactorReset, origin).await?;
-    TwoFactorDisabled { user_id }.dispatch().await?;
+    db::transaction(async |_| {
+        let authenticator_app = is_on(user_id).await?;
+        forget(user_id).await?;
+        // A lost phone usually takes its passkeys along, and one left behind would sign the stranger in...
+        #[cfg(feature = "passkeys")]
+        let passkeys = crate::passkeys::reset(user, by).await?;
+        #[cfg(not(feature = "passkeys"))]
+        let passkeys = left_behind::forget(user_id).await?;
+        // ...and whoever signed in with what was lost, or stays signed in since, goes with it.
+        let sessions_ended = crate::revoke::end_sessions(user_id).await?;
+        crate::remember::forget_all(user_id).await?;
+        security_log::record_by(user_id, by, Kind::TwoFactorReset, origin).await?;
+        TwoFactorDisabled { user_id }.dispatch().await?;
+        TwoFactorReset {
+            user_id,
+            authenticator_app,
+            passkeys,
+            sessions_ended,
+        }
+        .dispatch()
+        .await
+    })
+    .await?;
 
     super::notify(user, TwoFactorNews::Reset).await
 }
@@ -116,12 +130,18 @@ mod left_behind {
         Ok(db::table(PASSKEYS).filter(col("user_id").eq(user_id)).count().await? > 0)
     }
 
-    pub(super) async fn forget(user_id: i64) -> laravel::Result<()> {
+    /// Deletes them, and gives their names.
+    pub(super) async fn forget(user_id: i64) -> laravel::Result<Vec<String>> {
+        let names = db::table(PASSKEYS)
+            .filter(col("user_id").eq(user_id))
+            .order_by(col("id").asc())
+            .pluck::<String>("name")
+            .await?;
         for table in [PASSKEYS, HANDLES] {
             db::table(table).filter(col("user_id").eq(user_id)).delete().await?;
         }
 
-        Ok(())
+        Ok(names)
     }
 }
 

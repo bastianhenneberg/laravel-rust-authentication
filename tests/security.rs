@@ -4,12 +4,13 @@ mod common;
 mod mailed;
 
 use common::{PASSWORD, User};
+use laravel::event::{self, Event};
+use laravel::mail;
 use laravel::model::update;
 use laravel::pagination::Paginator;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel::{event, mail};
-use laravel_rust_authentication::events::{LockedOut, SignInFailed, SignedIn, SignedOut};
+use laravel_rust_authentication::events::{LockedOut, Sessions, SessionsEnded, SignInFailed, SignedIn, SignedOut};
 use laravel_rust_authentication::passwords::INVALID_LINK;
 use laravel_rust_authentication::security_log::{Kind, Reader, SecurityEntry, SecurityEvent, Whose, visible};
 use laravel_rust_authentication::{NewDeviceSignIn, NewDevicesLockedOut, ResetPasswordLink, revoke_everything};
@@ -336,6 +337,7 @@ async fn end_sessions_of_one_account_or_all(app: Application) -> laravel::Result
     User::named("Bob").await?;
     let adas = log_in(&app, "ada@example.com", PASSWORD).await;
     let bobs = log_in(&app, "bob@example.com", PASSWORD).await;
+    let events = event::fake();
 
     app.command("authentication:end-sessions Ada@Example.com")
         .await
@@ -361,6 +363,37 @@ async fn end_sessions_of_one_account_or_all(app: Application) -> laravel::Result
         .assert_exit_code(1)
         .assert_error_output_contains("No account has the address nobody@example.com.")
         .assert_error_output_missing("panic");
+    events.assert_dispatched_times::<SessionsEnded>(2);
+    events.assert_dispatched_where::<SessionsEnded>(|ended| ended.of == Sessions::Account(ada.id) && ended.ended == 1);
+    events.assert_dispatched_where::<SessionsEnded>(|ended| ended.of == Sessions::Everyone && ended.ended == 1);
+
+    Ok(())
+}
+
+/// The test application whose listener of [`SessionsEnded`] fails.
+fn refusing_ended_sessions() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database"), ("SESSION_DRIVER", "database")])
+        .with_events(|events, _| {
+            events.listen_at_dispatch(async |_: Event<SessionsEnded>| -> laravel::Result<()> {
+                Err(laravel::abort_with(500, "the listener refuses"))
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = refusing_ended_sessions)]
+async fn a_failing_listener_leaves_the_sessions(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let adas = log_in(&app, "ada@example.com", PASSWORD).await;
+
+    app.command("authentication:end-sessions ada@example.com")
+        .await
+        .assert_failed();
+    app.command("authentication:end-sessions --all").await.assert_failed();
+
+    app.get("/home").with_cookies_from(&adas).await.assert_ok();
+    assert_ne!(kinds(&ada).await?.last(), Some(&Kind::SessionsEnded));
 
     Ok(())
 }

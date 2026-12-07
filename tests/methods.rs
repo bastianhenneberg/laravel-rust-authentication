@@ -3,9 +3,9 @@
 
 mod common;
 
-use laravel::event;
+use laravel::event::{self, Event};
 use laravel::testing::prelude::*;
-use laravel_rust_authentication::events::SettingLoosened;
+use laravel_rust_authentication::events::{SettingLoosened, SettingsChanged};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::{
     LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Methods, OFF_WHILE_MANAGERS_NEED_IT, TwoFactor,
@@ -626,6 +626,132 @@ async fn a_token_cannot_switch_the_second_factor_off(app: Application) -> larave
 
     assert!(refused.is_err());
     assert_eq!(read(&app).await?.two_factor(), TwoFactor::Optional);
+
+    Ok(())
+}
+
+/// The settings as the page sends them, with registration and the magic links as given.
+fn page_settings(registration: bool, magic_link: &str) -> Value {
+    json!({
+        "registration": registration,
+        "email_verification": true,
+        "password_reset": true,
+        "two_factor": "optional",
+        "managers_need_second_factor": true,
+        "magic_link": magic_link,
+        "magic_link_minutes": 10,
+        "new_device_mail": true,
+        "passkeys": false,
+    })
+}
+
+#[laravel::test(app = common::create)]
+async fn a_saved_change_is_dispatched_with_the_settings_before_and_after(app: Application) -> laravel::Result<()> {
+    common::User::named("Ada").await?;
+    let sudo = signed_in_with_sudo(&app).await;
+    let events = event::fake();
+
+    app.put("/super-admin/authentication")
+        .with_cookies_from(&sudo)
+        .json(page_settings(true, "with_second_factor"))
+        .await
+        .assert_no_content();
+    app.put("/super-admin/authentication")
+        .with_cookies_from(&sudo)
+        .json(page_settings(true, "with_second_factor"))
+        .await
+        .assert_no_content();
+
+    events.assert_dispatched_times::<SettingsChanged>(1);
+    events.assert_dispatched_where::<SettingsChanged>(|changed| {
+        changed.before == Methods::default()
+            && changed.after
+                == Methods::default()
+                    .with_registration(true)
+                    .with_magic_link(MagicLink::WithSecondFactor)
+    });
+    // The settings an audit log writes down are switches and choices only, never a secret...
+    for changed in events.dispatched::<SettingsChanged>() {
+        for settings in [changed.before, changed.after] {
+            let serde_json::Value::Object(fields) = serde_json::to_value(settings)? else {
+                panic!("the settings are an object");
+            };
+            for (field, value) in fields {
+                assert!(
+                    value.is_boolean()
+                        || value.is_u64()
+                        || ["off", "optional", "required", "with_second_factor", "everyone"]
+                            .contains(&value.as_str().unwrap_or_default()),
+                    "{field}: {value}"
+                );
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_change_saved_without_sudo_is_dispatched_and_a_refused_one_is_not(app: Application) -> laravel::Result<()> {
+    let events = event::fake();
+    let stricter = Methods::default().with_two_factor(TwoFactor::Required);
+    let opening = Methods::default().with_registration(true);
+
+    app.scope(async move || stricter.save_without_sudo().await).await?;
+    let refused = app.scope(async move || opening.save_without_sudo().await).await;
+
+    assert!(refused.is_err());
+    events.assert_dispatched_times::<SettingsChanged>(1);
+    events.assert_dispatched_where::<SettingsChanged>(|changed| {
+        changed.before.two_factor() == TwoFactor::Optional && changed.after.two_factor() == TwoFactor::Required
+    });
+
+    Ok(())
+}
+
+/// An installation whose listener of [`SettingsChanged`] fails, with its settings in the database, which a transaction
+/// rolls back.
+fn refusing_settings() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database")])
+        .with_events(|events, _| {
+            events.listen_at_dispatch(async |_: Event<SettingsChanged>| -> laravel::Result<()> {
+                Err(laravel::abort_with(500, "the listener refuses"))
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = refusing_settings)]
+async fn a_failing_listener_leaves_the_settings_as_they_were(app: Application) -> laravel::Result<()> {
+    common::User::named("Ada").await?;
+    let sudo = signed_in_with_sudo(&app).await;
+    let stricter = Methods::default().with_two_factor(TwoFactor::Required);
+
+    let by_token = app.scope(async move || stricter.save_without_sudo().await).await;
+    let by_page = app
+        .put("/super-admin/authentication")
+        .with_cookies_from(&sudo)
+        .json(json!({
+            "registration": true,
+            "email_verification": true,
+            "password_reset": true,
+            "two_factor": "off",
+            "managers_need_second_factor": false,
+            "new_device_mail": true,
+        }))
+        .await;
+
+    assert!(by_token.is_err_and(|error| error.to_string().contains("the listener refuses")));
+    by_page.assert_server_error();
+    assert_eq!(read(&app).await?, Methods::default());
+    assert_eq!(
+        SecurityEvent::query()
+            .filter(SecurityEvent::kind.eq(Kind::SettingLoosened))
+            .count()
+            .await?,
+        0
+    );
 
     Ok(())
 }

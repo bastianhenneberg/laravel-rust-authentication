@@ -6,8 +6,10 @@ mod common;
 
 use common::{PASSWORD, User};
 use laravel::db::{self, values};
+use laravel::event;
 use laravel::model::update;
 use laravel::testing::prelude::*;
+use laravel_rust_authentication::events::TwoFactorReset;
 use laravel_rust_authentication::two_factor;
 use laravel_rust_authentication::{Methods, PASSKEYS_UNAVAILABLE};
 use serde_json::json;
@@ -113,12 +115,16 @@ async fn a_reset_takes_an_account_with_only_passkeys_left_behind(app: Applicatio
     let carl = User::named("Carl").await?;
     left_behind(&bob).await?;
     left_behind(&carl).await?;
+    let events = event::fake();
 
     app.command("authentication:reset-two-factor bob@example.com")
         .await
         .assert_successful()
         .assert_error_output_contains("Switched off the second factor of bob@example.com");
     assert_eq!(passkeys_of(&bob).await?, 0);
+    events.assert_dispatched_where::<TwoFactorReset>(|reset| {
+        reset.user_id == bob.id && !reset.authenticator_app && reset.passkeys == ["Lost phone"]
+    });
 
     // A manager without a second factor, as the settings allow once the rule for managers is off.
     let mut ada = User::named("Ada").await?;

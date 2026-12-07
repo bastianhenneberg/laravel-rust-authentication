@@ -18,6 +18,7 @@ use laravel::time::Timestamp;
 use laravel::validation::InvalidInput;
 
 use crate::device::hex_of;
+use crate::events::FirstPasswordLinkShown;
 use crate::passwords::INVALID_LINK;
 use crate::security_log::{self, Kind, Origin};
 use crate::{AuthenticationUser, EmailAddress};
@@ -64,7 +65,12 @@ pub(crate) async fn make<U: AuthenticationUser>(user: &U, page: &str) -> laravel
                 created_at: Timestamp::from(now),
             })
             .await?;
-        security_log::record(user.auth_id(), Kind::FirstPasswordLinkMade, &Origin::default()).await
+        security_log::record(user.auth_id(), Kind::FirstPasswordLinkMade, &Origin::default()).await?;
+        FirstPasswordLinkShown {
+            user_id: user.auth_id(),
+        }
+        .dispatch()
+        .await
     })
     .await?;
 

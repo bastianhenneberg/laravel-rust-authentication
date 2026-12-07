@@ -15,7 +15,7 @@ use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::validation::{InvalidInput, ValidRequest, invalid};
 
-use crate::events::PasswordChanged;
+use crate::events::{FirstPasswordLinkSent, PasswordChanged};
 use crate::first_password::OpenLink;
 pub use crate::first_password::{CONSOLE_LINK_MINUTES, ConsoleLink};
 use crate::mail::{PasswordChangedNotice, ResetPasswordLink};
@@ -395,7 +395,8 @@ pub enum FirstPasswordLink {
 /// The mail is the one `mail` makes from the account and the link. The [`ManageProof`] says that the administrator
 /// may look after the account and confirmed who they are. The link opens the page of a reset link, also while
 /// resetting is switched off, and works like one: its token in the fragment, once, for 60 minutes. One link of either
-/// kind goes out per account in 15 minutes. The account's log notes who sent it, and the MCP token they sent it with.
+/// kind goes out per account in 15 minutes. The account's log notes who sent it, and the MCP token they sent it with;
+/// [`FirstPasswordLinkSent`] is dispatched in the same transaction.
 ///
 /// Only a confirmation the session holds makes a [`Sudo`]; no code can make one up:
 ///
@@ -430,20 +431,28 @@ where
     }
 
     let page = laravel::url::route(update::<U>, ())?;
-    passwords
-        .send_reset_link_with(email, async |user, token| {
-            let url = link(&page, &token, email, LinkPurpose::FirstPassword);
+    db::transaction(async |_| {
+        passwords
+            .send_reset_link_with(email, async |user, token| {
+                let url = link(&page, &token, email, LinkPurpose::FirstPassword);
 
-            mail::to(user.email()).queue(mail(&user, url)).await
-        })
+                mail::to(user.email()).queue(mail(&user, url)).await
+            })
+            .await?;
+        security_log::record_by_token(
+            user.auth_id(),
+            proof.actor().auth_id(),
+            proof.token(),
+            Kind::FirstPasswordLinkSent,
+            &Origin::of(request),
+        )
         .await?;
-    security_log::record_by_token(
-        user.auth_id(),
-        proof.actor().auth_id(),
-        proof.token(),
-        Kind::FirstPasswordLinkSent,
-        &Origin::of(request),
-    )
+        FirstPasswordLinkSent {
+            user_id: user.auth_id(),
+        }
+        .dispatch()
+        .await
+    })
     .await?;
 
     Ok(FirstPasswordLink::Sent)
@@ -458,7 +467,8 @@ where
 /// [`CONSOLE_LINK_MINUTES`], only while the account still has the address, may sign in and awaits its first password.
 /// A new one replaces the account's last; a password set by any link or by its owner and
 /// [`revoke_everything`](crate::revoke_everything) drop it. The database keeps its token only as SHA-256, and the
-/// account's log notes that it was made. It is `None` for an account that awaits no first password or may not sign in.
+/// account's log notes that it was made, with [`FirstPasswordLinkShown`](crate::events::FirstPasswordLinkShown) in the
+/// same transaction. It is `None` for an account that awaits no first password or may not sign in.
 ///
 /// ```ignore
 /// #[command("users:first-password-link")]

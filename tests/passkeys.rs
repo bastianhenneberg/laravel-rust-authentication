@@ -17,7 +17,9 @@ use laravel::testing::prelude::*;
 use laravel::testing::{TestRequest, TestResponse};
 use laravel::{event, mail};
 use laravel_rust_authentication::PASSKEYS_UNAVAILABLE;
-use laravel_rust_authentication::events::{PasskeyAdded, PasskeyCloneSuspected, PasskeyRemoved, PasskeyRenamed};
+use laravel_rust_authentication::events::{
+    PasskeyAdded, PasskeyCloneSuspected, PasskeyRemoved, PasskeyRenamed, TwoFactorReset,
+};
 use laravel_rust_authentication::passkeys::{EXPIRED, FAILED, INVALID_NAME, LAST_ONE, TOO_MANY};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::two_factor::{self, CODE_REQUIRED};
@@ -1314,6 +1316,9 @@ async fn resetting_the_second_factor_removes_every_passkey(app: Application) -> 
             .iter()
             .all(|event| event.user_id == ada.id && event.by == Some(root.id))
     );
+    events.assert_dispatched_where::<TwoFactorReset>(|reset| {
+        reset.user_id == ada.id && !reset.authenticator_app && reset.passkeys == ["MacBook", "Spare"]
+    });
     mail.assert_queued_where::<TwoFactorNotice>(|queued| {
         queued.has_to("ada@example.com") && queued.text().is_some_and(|text| text.contains("removed its passkeys"))
     });

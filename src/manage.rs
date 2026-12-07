@@ -9,13 +9,18 @@ use crate::{AuthenticationUser, Sudo};
 ///
 /// It holds for another account than its own, while the actor [manages accounts](AuthenticationUser::manages_accounts)
 /// and the application lets it [manage this one](AuthenticationUser::may_manage). Only [`confirmed`](Self::confirmed)
-/// and [`by_token`](Self::by_token) make one, so a function that takes it can't be reached around either check:
+/// and [`by_token`] make one, so a function that takes it can't be reached around either check:
 ///
 /// ```compile_fail,E0451
 /// fn forge<'a, U>(actor: &'a U, target: &'a U) -> laravel_rust_authentication::ManageProof<'a, U> {
 ///     laravel_rust_authentication::ManageProof { actor, target, token: None }
 /// }
 /// ```
+#[cfg_attr(feature = "mcp-access", doc = "[`by_token`]: Self::by_token")]
+#[cfg_attr(
+    not(feature = "mcp-access"),
+    doc = "[`by_token`]: https://docs.rs/laravel-rust-authentication/latest/laravel_rust_authentication/struct.ManageProof.html#method.by_token"
+)]
 #[derive(Debug)]
 pub struct ManageProof<'a, U> {
     actor: &'a U,

@@ -1,3 +1,4 @@
+use laravel::db;
 use laravel::feature::{self, flag};
 use laravel::prelude::*;
 use laravel::validation::invalid;
@@ -5,7 +6,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::events::SettingLoosened;
+use crate::events::{SettingLoosened, SettingsChanged};
 use crate::security_log::{self, Kind, Origin};
 use crate::{AuthenticationUser, Sudo};
 
@@ -378,31 +379,36 @@ impl Methods {
         }
     }
 
-    /// Stores these settings, saved by the person who confirmed who they are with `sudo`. Each change that opens
-    /// something goes into their security log and fires [`SettingLoosened`].
+    /// Stores these settings, saved by the person who confirmed who they are with `sudo`, in one transaction with what
+    /// it dispatches: [`SettingsChanged`] when they differ, and for each change that opens something an entry in their
+    /// security log and [`SettingLoosened`].
     ///
     /// # Errors
     ///
     /// [`PASSKEYS_UNAVAILABLE`] on `passkeys` for switching passkeys on while `APP_URL` can't
     /// have them; when the feature store can't be read or written.
     pub async fn save<U: AuthenticationUser>(self, sudo: &Sudo<'_, U>, request: &Request) -> laravel::Result<()> {
-        let before = Self::current().await?;
-        let opened = self.loosens(&before);
-        self.store(&before).await?;
-
         let by = sudo.user().auth_id();
         let origin = Origin::of(request);
-        for what in opened {
-            tracing::warn!(by, ?what, "A sign-in setting was opened.");
-            security_log::record(by, Kind::SettingLoosened, &origin).await?;
-            SettingLoosened { what, by }.dispatch().await?;
-        }
+        db::transaction(async |_| {
+            let before = Self::current().await?;
+            let opened = self.loosens(&before);
+            self.store(&before).await?;
 
-        Ok(())
+            for what in opened {
+                tracing::warn!(by, ?what, "A sign-in setting was opened.");
+                security_log::record(by, Kind::SettingLoosened, &origin).await?;
+                SettingLoosened { what, by }.dispatch().await?;
+            }
+
+            Ok(())
+        })
+        .await
     }
 
     /// Stores these settings when nobody confirmed who they are, such as for a request with an API token: only when
-    /// they open nothing (OWASP ASVS 6.1.3). A stolen token can make sign-in stricter, never weaker.
+    /// they open nothing (OWASP ASVS 6.1.3). A stolen token can make sign-in stricter, never weaker. When they differ,
+    /// [`SettingsChanged`] is dispatched in the same transaction.
     ///
     /// # Errors
     ///
@@ -410,17 +416,22 @@ impl Methods {
     /// [`PASSKEYS_UNAVAILABLE`] on `passkeys` for switching passkeys on while `APP_URL` can't have
     /// them; or when the feature store can't be read or written.
     pub async fn save_without_sudo(self) -> laravel::Result<()> {
-        let before = Self::current().await?;
-        if !self.loosens(&before).is_empty() {
-            return Err(laravel::abort_with(
-                403,
-                crate::translated("authentication_loosening_needs_sudo", LOOSENING_NEEDS_SUDO),
-            ));
-        }
+        db::transaction(async |_| {
+            let before = Self::current().await?;
+            if !self.loosens(&before).is_empty() {
+                return Err(laravel::abort_with(
+                    403,
+                    crate::translated("authentication_loosening_needs_sudo", LOOSENING_NEEDS_SUDO),
+                ));
+            }
 
-        self.store(&before).await
+            self.store(&before).await
+        })
+        .await
     }
 
+    /// Stores these settings in place of `before` and dispatches [`SettingsChanged`] if they differ; inside the
+    /// caller's transaction.
     async fn store(self, before: &Self) -> laravel::Result<()> {
         if self.holds_back_managers() {
             invalid!(two_factor => OFF_WHILE_MANAGERS_NEED_IT);
@@ -429,7 +440,17 @@ impl Methods {
             invalid!(passkeys => PASSKEYS_UNAVAILABLE);
         }
 
-        feature::activate_with(methods, serde_json::to_value(self)?).await
+        feature::activate_with(methods, serde_json::to_value(self)?).await?;
+        if self != *before {
+            SettingsChanged {
+                before: *before,
+                after: self,
+            }
+            .dispatch()
+            .await?;
+        }
+
+        Ok(())
     }
 
     /// The changes from `before` to these settings that open something, in the order of [`Loosening`].
