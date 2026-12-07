@@ -135,6 +135,43 @@ describe.each(['de', 'en'])('passkeys (%s)', (locale) => {
         expect(get).toHaveBeenCalledWith(expect.objectContaining({ mediation: 'conditional' }));
     });
 
+    it('keeps the suggestions waiting while the person types', async () => {
+        FakeCredential.isConditionalMediationAvailable.mockResolvedValue(true);
+        server([200, OPTIONS]);
+        get.mockImplementationOnce(() => new Promise(() => undefined));
+        render(<Login {...login} />, { wrapper: Ui });
+        await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+
+        await userEvent.type(screen.getByLabelText(text(locale, 'authentication.login.email')), 'ada@example.com');
+
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(get).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers the suggestions again after the server refused the passkey picked there', async () => {
+        FakeCredential.isConditionalMediationAvailable.mockResolvedValue(true);
+        server([200, OPTIONS], [422, { errors: { passkey: ['Nope.'] } }], [200, OPTIONS]);
+        get.mockImplementationOnce(async () => new FakeCredential() as unknown as Credential).mockImplementationOnce(
+            () => new Promise(() => undefined),
+        );
+        render(<Login {...login} />, { wrapper: Ui });
+
+        expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Nope.');
+        await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+        expect(request).toHaveBeenCalledTimes(3);
+    });
+
+    it('asks no more when the suggestions can’t even get their options', async () => {
+        FakeCredential.isConditionalMediationAvailable.mockResolvedValue(true);
+        server([500, {}]);
+        render(<Login {...login} />, { wrapper: Ui });
+
+        await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
     it('shows no passkey without the setting or a browser that can', () => {
         render(<Login {...login} passkey={null} />, { wrapper: Ui });
         expect(screen.queryByRole('button', { name: text(locale, 'authentication.login.passkey') })).toBeNull();
@@ -164,6 +201,21 @@ describe.each(['de', 'en'])('passkeys (%s)', (locale) => {
 
         await waitFor(() => expect(visit).toHaveBeenCalledWith('/home'));
         expect(sent(1)).toMatchObject({ url: '/two-factor-challenge/passkey', data: { credential: ANSWER } });
+    });
+
+    it('asks for a recovery code alone where the browser can’t use the passkey', () => {
+        vi.unstubAllGlobals();
+        render(
+            <TwoFactorChallenge
+                action="/two-factor-challenge"
+                app={false}
+                passkey={{ options: '/two-factor-challenge/passkey/options', verify: '/two-factor-challenge/passkey' }}
+            />,
+            { wrapper: Ui },
+        );
+
+        expect(screen.queryByRole('button', { name: text(locale, 'authentication.challenge.passkey') })).toBeNull();
+        expect(screen.getByText(text(locale, 'authentication.challenge.recovery_description'))).toBeTruthy();
     });
 
     it('confirms with a passkey in place of the password and the code', async () => {

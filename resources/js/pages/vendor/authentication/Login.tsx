@@ -30,7 +30,8 @@ export default function Login({
     const [round, setRound] = useState(0);
     const autofill = useRef<AbortController | null>(null);
 
-    // The address field offers the passkeys of this site among its suggestions, until the button asks for one itself.
+    // The address field offers the passkeys of this site among its suggestions, until the button asks for one itself; a
+    // passkey the server refused makes room for the next pick.
     useEffect(() => {
         if (!passkey) {
             return;
@@ -50,8 +51,9 @@ export default function Login({
                 )
                     .then((answer) => answer && router.visit(answer.redirect))
                     .catch((error: unknown) => {
-                        if (!controller.signal.aborted && error instanceof PasskeyError && error.reason !== null) {
-                            setPasskeyError(error.reason || t('authentication.passkeys.failed'));
+                        if (!controller.signal.aborted && error instanceof PasskeyError && error.answered) {
+                            setPasskeyError(whyNot(error, t));
+                            setRound((round) => round + 1);
                         }
                     });
             }

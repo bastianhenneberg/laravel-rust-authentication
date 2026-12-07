@@ -178,21 +178,23 @@ function Passkey({
                         />
                         <FieldError>{form.errors.name}</FieldError>
                     </Field>
-                    <Button type="submit" size="sm" disabled={form.processing}>
-                        {t('authentication.passkeys.save')}
-                    </Button>
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                            form.reset();
-                            form.clearErrors();
-                            setRenaming(false);
-                        }}
-                    >
-                        {t('authentication.passkeys.cancel')}
-                    </Button>
+                    <div className="flex gap-2">
+                        <Button type="submit" size="sm" disabled={form.processing}>
+                            {t('authentication.passkeys.save')}
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                                form.reset();
+                                form.clearErrors();
+                                setRenaming(false);
+                            }}
+                        >
+                            {t('authentication.passkeys.cancel')}
+                        </Button>
+                    </div>
                 </form>
             ) : (
                 <>

@@ -54,19 +54,20 @@ export default function TwoFactorChallenge({
     }
 
     const ready = recovery ? form.data.code.trim() !== '' : form.data.code.length === 6;
+    const passkeyButton = passkey !== null && passkeysWork();
 
     return (
         <GuestFrame
             title={t('authentication.challenge.title')}
             description={t(
-                !app
+                !app && passkeyButton
                     ? 'authentication.challenge.passkey_description'
                     : recovery
                       ? 'authentication.challenge.recovery_description'
                       : 'authentication.challenge.description',
             )}
         >
-            {passkey && passkeysWork() && (
+            {passkeyButton && (
                 <div className="grid gap-3">
                     <Button
                         type="button"

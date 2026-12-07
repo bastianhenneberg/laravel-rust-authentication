@@ -51,6 +51,12 @@ A client of `PUT` on the sign-in settings written for 0.3.0 sends no `passkeys`;
 - An administrator's reset of the second factor removes the account's passkeys too, and its mail says so.
 - The code step's page has `app` and `passkey`, the login page and the confirmation `passkey`, the security page
   `passkeys`, the settings page `passkeys_available`.
+- The security page's description names how one signs in in general, not the methods one by one.
+
+### Fixed
+
+- `useTranslation` in `i18n.ts` gives the same functions from render to render, so an effect that depends on them no
+  longer starts over with every keystroke.
 
 ## [0.3.0] - 2026-12-06
 

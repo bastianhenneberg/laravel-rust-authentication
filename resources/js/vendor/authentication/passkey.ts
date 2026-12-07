@@ -8,12 +8,13 @@ type CreationOptions = { publicKey: PublicKeyCredentialCreationOptionsJSON };
 
 /**
  * Why a passkey didn't go through: the server's message, empty when it gave none, or `null` when the person cancelled
- * it.
+ * it. `answered` when the server refused a passkey the person had picked.
  */
 export class PasskeyError extends Error {
     constructor(
         readonly reason: string | null,
         readonly unknownCredential = false,
+        readonly answered = false,
     ) {
         super(reason ?? 'cancelled');
     }
@@ -69,13 +70,16 @@ export async function withPasskey<T>(
     try {
         return await send<T>(verify, { ...extra(), credential: credential.toJSON() });
     } catch (error) {
-        if (error instanceof PasskeyError && error.unknownCredential) {
+        if (!(error instanceof PasskeyError)) {
+            throw error;
+        }
+        if (error.unknownCredential) {
             await PublicKeyCredential.signalUnknownCredential?.({
                 rpId: asked.publicKey.rpId ?? location.hostname,
                 credentialId: credential.id,
             });
         }
-        throw error;
+        throw new PasskeyError(error.reason, error.unknownCredential, true);
     }
 }
 

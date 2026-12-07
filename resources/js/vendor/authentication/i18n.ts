@@ -1,4 +1,5 @@
 import { usePage } from '@inertiajs/react';
+import { useMemo } from 'react';
 
 import { toasts } from './toasts';
 
@@ -84,7 +85,7 @@ const en = {
     'authentication.codes.copy': 'Copy',
     'authentication.codes.copied': 'Copied',
     'authentication.security.title': 'Security',
-    'authentication.security.description': 'Your password, two-factor sign-in and the browsers you are signed in on.',
+    'authentication.security.description': 'How you sign in, and the browsers you are signed in on.',
     'authentication.security.new_recovery_code': 'Your recovery code was used up. This new one takes its place:',
     'authentication.confirm.title': 'Confirm it’s you',
     'authentication.confirm.description': 'Changes on this page ask for your password first. It counts for 15 minutes.',
@@ -188,7 +189,7 @@ const en = {
     'authentication.settings.password_reset': 'A forgotten password can be reset by mail',
     'authentication.settings.two_factor': 'Second factor',
     'authentication.settings.two_factor_hint':
-        'Who signs in with a code from an authenticator app besides the password.',
+        'Who signs in with a code from an authenticator app besides the password. Where passkeys are on, a passkey counts as the second factor too.',
     'authentication.settings.two_factor_off': 'Nobody can set one up; those set up keep counting',
     'authentication.settings.two_factor_optional': 'Everyone may set one up',
     'authentication.settings.two_factor_required': 'Everyone must set one up',
@@ -222,8 +223,9 @@ const en = {
     'authentication.passkeys.full': 'This account has 20 passkeys, the most it may have. Remove one to add another.',
     'authentication.passkeys.off': 'Adding passkeys is switched off. Those you have keep working.',
     'authentication.passkeys.unsupported': 'This browser can’t make passkeys.',
-    'authentication.passkeys.last_one': 'This account has to sign in with a second factor, so its last one stays.',
-    'authentication.passkeys.cancelled': 'Nothing happened: the passkey was cancelled.',
+    'authentication.passkeys.last_one': 'This account has to sign in with a second factor, so its last passkey stays.',
+    'authentication.passkeys.cancelled':
+        'No passkey was used: cancelled, timed out, or none for this site on the device.',
     'authentication.passkeys.failed': 'The passkey didn’t work. Try again.',
     'authentication.passkeys.codes_hint': 'Recovery codes sign in when no device with your passkeys is at hand.',
     'authentication.confirm.passkey': 'Confirm with a passkey',
@@ -325,8 +327,7 @@ const de: Record<MessageKey, string> = {
     'authentication.codes.copy': 'Kopieren',
     'authentication.codes.copied': 'Kopiert',
     'authentication.security.title': 'Sicherheit',
-    'authentication.security.description':
-        'Dein Passwort, die Zwei-Faktor-Anmeldung und die Browser, in denen du angemeldet bist.',
+    'authentication.security.description': 'Wie du dich anmeldest und in welchen Browsern du angemeldet bist.',
     'authentication.security.new_recovery_code': 'Dein Ersatzcode ist verbraucht. Dieser neue tritt an seine Stelle:',
     'authentication.confirm.title': 'Bestätige, dass du es bist',
     'authentication.confirm.description':
@@ -432,7 +433,7 @@ const de: Record<MessageKey, string> = {
     'authentication.settings.password_reset': 'Ein vergessenes Passwort lässt sich per Mail zurücksetzen',
     'authentication.settings.two_factor': 'Zweiter Faktor',
     'authentication.settings.two_factor_hint':
-        'Wer sich neben dem Passwort mit einem Code aus einer Authenticator-App anmeldet.',
+        'Wer sich neben dem Passwort mit einem Code aus einer Authenticator-App anmeldet. Wo Passkeys an sind, zählt auch ein Passkey als zweiter Faktor.',
     'authentication.settings.two_factor_off': 'Niemand kann ihn einrichten; eingerichtete gelten weiter',
     'authentication.settings.two_factor_optional': 'Jeder darf ihn einrichten',
     'authentication.settings.two_factor_required': 'Jeder muss ihn einrichten',
@@ -450,7 +451,7 @@ const de: Record<MessageKey, string> = {
         'Bestätige mit einem deiner Passkeys oder gib einen deiner Ersatzcodes ein.',
     'authentication.passkeys.title': 'Passkeys',
     'authentication.passkeys.description':
-        'Melde dich mit Fingerabdruck, Gesicht oder Geräte-PIN an statt mit einem Passwort. Ein Passkey gilt nur für diese Seite, eine gefälschte bekommt nichts davon.',
+        'Statt mit einem Passwort meldest du dich mit Fingerabdruck, Gesicht oder Geräte-PIN an. Ein Passkey gilt nur für diese Seite, eine gefälschte bekommt nichts davon.',
     'authentication.passkeys.none': 'Noch kein Passkey.',
     'authentication.passkeys.added': 'Hinzugefügt :when',
     'authentication.passkeys.used': 'Zuletzt verwendet :when',
@@ -468,8 +469,9 @@ const de: Record<MessageKey, string> = {
     'authentication.passkeys.off': 'Passkeys hinzuzufügen ist abgeschaltet. Deine vorhandenen gelten weiter.',
     'authentication.passkeys.unsupported': 'Dieser Browser kann keine Passkeys anlegen.',
     'authentication.passkeys.last_one':
-        'Dieses Konto muss sich mit einem zweiten Faktor anmelden, deshalb bleibt sein letzter.',
-    'authentication.passkeys.cancelled': 'Nichts passiert: Der Passkey wurde abgebrochen.',
+        'Dieses Konto muss sich mit einem zweiten Faktor anmelden, deshalb bleibt sein letzter Passkey.',
+    'authentication.passkeys.cancelled':
+        'Kein Passkey verwendet: abgebrochen, abgelaufen oder keiner für diese Seite auf dem Gerät.',
     'authentication.passkeys.failed': 'Der Passkey hat nicht funktioniert. Versuch es noch einmal.',
     'authentication.passkeys.codes_hint':
         'Ersatzcodes melden dich an, wenn kein Gerät mit deinen Passkeys zur Hand ist.',
@@ -500,19 +502,23 @@ function shared(translations: Translations | undefined, key: string): string | u
     return typeof found === 'string' ? found : undefined;
 }
 
+/** The page's language; the same functions from render to render, so an effect that uses them doesn't start over. */
 export function useTranslation() {
     const { locale, translations } = usePage<{ locale?: string; translations?: Translations }>().props;
     const language = locale?.split('-')[0] ?? 'en';
 
-    return {
-        locale: language,
-        t: (key: MessageKey, replace: Record<string, string | number> = {}) =>
-            Object.entries(replace).reduce(
-                (result, [name, value]) => result.replaceAll(`:${name}`, String(value)),
-                shared(translations, key) ?? (messages[language] ?? en)[key],
-            ),
-        /** A moment as the reader's language writes it. */
-        when: (moment: string) =>
-            new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(moment)),
-    };
+    return useMemo(
+        () => ({
+            locale: language,
+            t: (key: MessageKey, replace: Record<string, string | number> = {}) =>
+                Object.entries(replace).reduce(
+                    (result, [name, value]) => result.replaceAll(`:${name}`, String(value)),
+                    shared(translations, key) ?? (messages[language] ?? en)[key],
+                ),
+            /** A moment as the reader's language writes it. */
+            when: (moment: string) =>
+                new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(moment)),
+        }),
+        [language, translations],
+    );
 }
