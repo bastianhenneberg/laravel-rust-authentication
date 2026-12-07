@@ -30,7 +30,9 @@ A client of `PUT` on the sign-in settings written for 0.3.0 sends no `passkeys`;
   (`passkeys::sign_in::challenge_options`, `challenge`); and sudo with one (`passkeys::confirm_options`, `confirm`).
   A passkey counts as both factors and fulfils `managers_need_second_factor`. A counter that goes back, or that
   another sign-in passed meanwhile, refuses the sign-in and mails the owner. Every new passkey is asked to be one
-  the authenticator keeps (`residentKey: "required"`), so security keys sign in without an address too.
+  the authenticator keeps (`residentKey: "required"`), so security keys sign in without an address too. Removing
+  a passkey ends the account's other sessions and forgets its remembered browsers. Signing in with one is
+  throttled per passkey and place, and per place.
 - `Methods::passkeys` and `Methods::with_passkeys`, off by default; the settings page has its switch. `Methods::save`
   and `save_without_sudo` refuse to switch them on with `passkeys::UNAVAILABLE` while `APP_URL` can't have passkeys.
 - `Factor::Passkey`; the events `PasskeyAdded`, `PasskeyRenamed`, `PasskeyRemoved` and `PasskeyCloneSuspected`;
@@ -52,6 +54,8 @@ A client of `PUT` on the sign-in settings written for 0.3.0 sends no `passkeys`;
 - The code step's page has `app` and `passkey`, the login page and the confirmation `passkey`, the security page
   `passkeys`, the settings page `passkeys_available`.
 - The security page's description names how one signs in in general, not the methods one by one.
+- Switching the app off holds the account's passkeys while it decides, as removing a passkey does, so the two at the
+  same moment never leave an account that must have a second factor without one.
 
 ### Fixed
 

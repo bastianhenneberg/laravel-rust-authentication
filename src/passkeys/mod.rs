@@ -33,7 +33,9 @@ use crate::sudo::{self, Sudo};
 use crate::two_factor::{self, RecoveryCodes};
 use crate::{AuthenticationUser, Methods, remember, revoke, toast};
 use ceremony::Ceremony;
-pub(crate) use records::{added, count};
+#[cfg(feature = "ui")]
+pub(crate) use records::count;
+pub(crate) use records::{added, held};
 #[cfg(feature = "ui")]
 pub(crate) use records::{encoded, handle_of};
 pub(crate) use relying::party;
@@ -158,13 +160,13 @@ pub async fn rename<U: AuthenticationUser>(user: &U, id: i64, name: &PasskeyName
 async fn remove<U: AuthenticationUser>(sudo: &Sudo<'_, U>, id: i64, origin: &Origin) -> laravel::Result<()> {
     let user = sudo.user();
     let user_id = user.auth_id();
-    let app = two_factor::is_on(user_id).await?;
     laravel::db::transaction(async |_| {
+        // Held first, as switching the app off holds them too, so neither counts on the other factor staying...
         let held = records::held(user_id).await?;
         if !held.contains(&id) {
             return Err(laravel::abort(StatusCode::NOT_FOUND));
         }
-        let last_factor = !app && held.len() <= 1;
+        let last_factor = !two_factor::is_on(user_id).await? && held.len() <= 1;
         if last_factor && two_factor::required_for(user).await? {
             invalid!(passkey => LAST_ONE);
         }

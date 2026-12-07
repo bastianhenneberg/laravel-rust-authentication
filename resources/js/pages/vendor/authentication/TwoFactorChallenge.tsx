@@ -93,7 +93,7 @@ export default function TwoFactorChallenge({
                             <FieldLabel htmlFor="code">{t('authentication.challenge.recovery_code')}</FieldLabel>
                             <Input
                                 id="code"
-                                autoFocus={app}
+                                autoFocus={app || !passkeyButton}
                                 autoComplete="off"
                                 autoCapitalize="characters"
                                 spellCheck={false}

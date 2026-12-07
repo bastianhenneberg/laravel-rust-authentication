@@ -209,7 +209,7 @@ pub(super) async fn owns(user_id: i64, id: i64) -> laravel::Result<bool> {
 
 /// The keys of the account's passkeys, held until the transaction ends, so a second removal at the same time waits and
 /// then sees one fewer.
-pub(super) async fn held(user_id: i64) -> laravel::Result<Vec<i64>> {
+pub(crate) async fn held(user_id: i64) -> laravel::Result<Vec<i64>> {
     let rows = db::table(TABLE)
         .filter(col("user_id").eq(user_id))
         .select(["id"])

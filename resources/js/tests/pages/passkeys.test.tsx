@@ -216,6 +216,9 @@ describe.each(['de', 'en'])('passkeys (%s)', (locale) => {
 
         expect(screen.queryByRole('button', { name: text(locale, 'authentication.challenge.passkey') })).toBeNull();
         expect(screen.getByText(text(locale, 'authentication.challenge.recovery_description'))).toBeTruthy();
+        expect(document.activeElement).toBe(
+            screen.getByLabelText(text(locale, 'authentication.challenge.recovery_code')),
+        );
     });
 
     it('confirms with a passkey in place of the password and the code', async () => {

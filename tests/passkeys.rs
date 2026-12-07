@@ -1286,6 +1286,63 @@ async fn confirm_with_passkey(app: &Application, session: &TestResponse, seed: u
     confirmed
 }
 
+/// Sets the authenticator app up for the session's account, which has sudo.
+async fn app_on(app: &Application, session: &TestResponse) {
+    app.post("/profile/two-factor")
+        .with_cookies_from(session)
+        .json(json!({}))
+        .await
+        .assert_created();
+    let url = app.get("/profile/two-factor").with_cookies_from(session).await.json()["setup"]["otpauth_url"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let code = totp_rs::Totp::from_url(&url).map_or_default(|totp| {
+        totp.generate(u64::try_from(laravel::now().timestamp().as_second()).unwrap_or_default())
+            .to_string()
+    });
+    app.put("/profile/two-factor")
+        .with_cookies_from(session)
+        .json(json!({ "code": code }))
+        .await
+        .assert_ok();
+}
+
+#[laravel::test(app = common::create)]
+async fn the_app_and_the_last_passkey_never_both_go_at_once(app: Application) -> laravel::Result<()> {
+    store_methods(
+        &app,
+        Methods::default()
+            .with_passkeys(true)
+            .with_two_factor(TwoFactor::Required),
+    )
+    .await?;
+    let ada = User::named("Ada").await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    let added = add(&app, &session, &mut Authenticator::new(1), "MacBook").await;
+    let id = added.json()["id"].as_i64().unwrap_or_default();
+    let session = confirm_with_passkey(&app, &session, 1).await;
+    app_on(&app, &session).await;
+
+    let (app_off, passkey_off) = laravel::task::join!(
+        app.delete("/profile/two-factor")
+            .with_cookies_from(&session)
+            .json(json!({}))
+            .into_future(),
+        app.delete(format!("/profile/passkeys/{id}"))
+            .with_cookies_from(&session)
+            .json(json!({}))
+            .into_future(),
+    );
+
+    let mut statuses = [app_off.status().as_u16(), passkey_off.status().as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [204, 422]);
+    assert!(two_factor::has_second_factor(ada.id).await?, "one of the two stays");
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn switching_the_app_off_keeps_passkeys_and_recovery_codes(app: Application) -> laravel::Result<()> {
     store_methods(
@@ -1301,24 +1358,7 @@ async fn switching_the_app_off_keeps_passkeys_and_recovery_codes(app: Applicatio
         .await
         .assert_created();
     let session = confirm_with_passkey(&app, &session, 1).await;
-    app.post("/profile/two-factor")
-        .with_cookies_from(&session)
-        .json(json!({}))
-        .await
-        .assert_created();
-    let url = app.get("/profile/two-factor").with_cookies_from(&session).await.json()["setup"]["otpauth_url"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
-    let code = totp_rs::Totp::from_url(&url).map_or_default(|totp| {
-        totp.generate(u64::try_from(laravel::now().timestamp().as_second()).unwrap_or_default())
-            .to_string()
-    });
-    app.put("/profile/two-factor")
-        .with_cookies_from(&session)
-        .json(json!({ "code": code }))
-        .await
-        .assert_ok();
+    app_on(&app, &session).await;
     let codes_before = db::table("authentication_recovery_codes")
         .filter(col("user_id").eq(ada.id))
         .count()

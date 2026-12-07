@@ -583,19 +583,22 @@ pub async fn destroy<U: AuthenticationUser>(
         return sudo::required(&request);
     };
     let user_id = user.auth_id();
-    if !is_on(user_id).await? {
-        invalid!(code => NOT_ON);
-    }
-    let passkeys = passkeys::count(user_id).await? > 0;
-    if !passkeys && required_for(&*user).await? {
-        invalid!(code => REQUIRED_HERE);
-    }
-
-    if passkeys {
-        forget_app(user_id).await?;
-    } else {
-        forget(user_id).await?;
-    }
+    db::transaction(async |_| {
+        // The account's passkeys are held, as removing one holds them, so neither counts on the other factor staying...
+        let passkeys = !passkeys::held(user_id).await?.is_empty();
+        if !is_on(user_id).await? {
+            invalid!(code => NOT_ON);
+        }
+        if !passkeys && required_for(&*user).await? {
+            invalid!(code => REQUIRED_HERE);
+        }
+        if passkeys {
+            forget_app(user_id).await
+        } else {
+            forget(user_id).await
+        }
+    })
+    .await?;
     revoke::end_other_sessions(user_id, &session).await?;
     changed(
         &*user,
