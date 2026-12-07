@@ -551,7 +551,8 @@ async fn password_then_passkey(app: &Application, email: &str) -> TestResponse {
 async fn removing_a_passkey_needs_sudo_mails_and_ends_other_sessions(app: Application) -> laravel::Result<()> {
     passkeys_on(&app).await?;
     let ada = User::named("Ada").await?;
-    let (session, added) = with_passkey(&app, "ada@example.com", &mut Authenticator::new(1)).await;
+    let key = &mut Authenticator::counting(1);
+    let (session, added) = with_passkey(&app, "ada@example.com", key).await;
     add(&app, &session, &mut Authenticator::new(2), "Spare")
         .await
         .assert_created();
@@ -559,6 +560,19 @@ async fn removing_a_passkey_needs_sudo_mails_and_ends_other_sessions(app: Applic
     let bob = User::named("Bob").await?;
     let bob_session = with_sudo(&app, &signed_in(&app, "bob@example.com").await).await;
     let elsewhere = password_then_passkey(&app, "ada@example.com").await;
+    // A browser that stays signed in, as one with a copied passkey would...
+    let options = app.post("/login/passkey/options").json(json!({})).await;
+    app.post("/login/passkey")
+        .with_cookies_from(&options)
+        .json(json!({ "credential": key.sign(&options.json()), "remember": true }))
+        .await
+        .assert_ok();
+    let remembered = || {
+        db::table("authentication_remembered_devices")
+            .filter(col("user_id").eq(ada.id))
+            .count()
+    };
+    assert_eq!(remembered().await?, 1);
 
     app.delete(format!("/profile/passkeys/{id}"))
         .with_cookies_from(&bob_session)
@@ -589,6 +603,7 @@ async fn removing_a_passkey_needs_sudo_mails_and_ends_other_sessions(app: Applic
     });
     assert_eq!(logged(Kind::PasskeyRemoved).await?, 1);
     home(&app, &elsewhere).await.assert_unauthorized();
+    assert_eq!(remembered().await?, 0, "no browser stays signed in with it");
     home(&app, &session).await.assert_ok();
 
     Ok(())
@@ -886,9 +901,16 @@ async fn signing_in_with_a_passkey_is_throttled(app: Application) -> laravel::Re
     for _ in 0..6 {
         assert_refused(&app.post("/login/passkey").json(&answer).await, "passkey", EXPIRED);
     }
-    let throttled = app.post("/login/passkey").json(&answer).await;
+    app.post("/login/passkey").json(&answer).await.assert_status(429);
 
-    throttled.assert_status(429);
+    // Another passkey from the same place, as a colleague's in the same office, still gets its turn...
+    for colleague in 0..24 {
+        let other = json!({ "credential": { "id": format!("colleague-{colleague}") } });
+        assert_refused(&app.post("/login/passkey").json(&other).await, "passkey", EXPIRED);
+    }
+    // ...until the place has asked 30 times in the minute.
+    let last = json!({ "credential": { "id": "one-more" } });
+    app.post("/login/passkey").json(&last).await.assert_status(429);
 
     Ok(())
 }
@@ -1110,7 +1132,20 @@ async fn the_security_page_lets_the_app_go_once_a_passkey_is_the_second_factor(
         .equals("two_factor.required", false)
         .equals("passkeys.required", true)
         .equals("passkeys.app", false)
-        .equals("confirmation.needs_code", true);
+        .equals("confirmation.needs_code", true)
+        .equals("passkeys.recovery_codes_left", 8);
+
+    // The codes belong to the passkeys now, not to the app that is off...
+    let renewed = app
+        .post("/profile/two-factor/recovery-codes")
+        .with_cookies_from(&session)
+        .await;
+    app.get("/profile/security")
+        .with_cookies_from(&renewed)
+        .await
+        .assert_inertia()
+        .has_count("passkeys.new_recovery_codes", 8)
+        .equals("two_factor.new_recovery_codes", serde_json::Value::Null);
 
     Ok(())
 }

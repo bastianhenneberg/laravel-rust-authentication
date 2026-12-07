@@ -150,7 +150,7 @@ required: boolean,
  */
 app: boolean, 
 /**
- * How many recovery codes the account has left, where the section on the app doesn't show them.
+ * How many recovery codes the account has left, while its passkeys are its only second factor.
  */
 recovery_codes_left: number | null, 
 /**
@@ -158,7 +158,7 @@ recovery_codes_left: number | null,
  */
 recovery_codes: string, 
 /**
- * The recovery codes the last change handed out, where the section on the app doesn't show them.
+ * The recovery codes the last change handed out, shown this once, while its passkeys are its only second factor.
  */
 new_recovery_codes: Array<string> | null, 
 /**
@@ -216,7 +216,7 @@ action: string,
  */
 recovery_codes: string, 
 /**
- * The recovery codes the last change handed out, shown this once.
+ * The recovery codes the last change handed out, shown this once, while the app is on.
  */
 new_recovery_codes: Array<string> | null, };
 

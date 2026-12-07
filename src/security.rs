@@ -76,7 +76,7 @@ struct TwoFactorSection {
     action: String,
     /// Where `POST` replaces the recovery codes.
     recovery_codes: String,
-    /// The recovery codes the last change handed out, shown this once.
+    /// The recovery codes the last change handed out, shown this once, while the app is on.
     new_recovery_codes: Option<Vec<String>>,
 }
 
@@ -95,11 +95,11 @@ struct PasskeySection {
     required: bool,
     /// Whether the authenticator app is on too, so a passkey isn't the account's last second factor.
     app: bool,
-    /// How many recovery codes the account has left, where the section on the app doesn't show them.
+    /// How many recovery codes the account has left, while its passkeys are its only second factor.
     recovery_codes_left: Option<u64>,
     /// Where `POST` replaces the recovery codes.
     recovery_codes: String,
-    /// The recovery codes the last change handed out, where the section on the app doesn't show them.
+    /// The recovery codes the last change handed out, shown this once, while its passkeys are its only second factor.
     new_recovery_codes: Option<Vec<String>>,
     /// What the browser's password manager learns: which passkeys still count, and the account's name (WebAuthn Level 3
     /// §5.1.10–5.1.12).
@@ -163,13 +163,17 @@ pub async fn show<U: AuthenticationUser>(
             required: required && list.is_empty(),
             action: laravel::url::route(two_factor::store::<U>, ())?,
             recovery_codes: laravel::url::route(two_factor::regenerate::<U>, ())?,
-            new_recovery_codes: two_factor::new_recovery_codes(&session),
+            new_recovery_codes: if app.on {
+                two_factor::new_recovery_codes(&session)
+            } else {
+                None
+            },
         })
     } else {
         None
     };
 
-    let passkeys = passkey_section(&*user, list, &app, two_factor.is_none(), &session).await?;
+    let passkeys = passkey_section(&*user, list, &app, &session).await?;
     let page = SecurityPage {
         password: laravel::url::route(passwords::change::<U>, ())?,
         confirmation: Confirmation::of(&*user, &session).await?,
@@ -191,13 +195,14 @@ struct App {
     required: bool,
 }
 
-/// The section on the passkeys of `user`, those in `list`, while the installation offers them or the account has any;
-/// it shows the recovery codes when `without_app_section`, as the section on the app is missing then.
+/// The section on the passkeys of `user`, those in `list`, while the installation offers them or the account has any.
+///
+/// The recovery codes belong to the factor that is on: the section on the app shows them while the app is on, this one
+/// while the passkeys are the account's only second factor.
 async fn passkey_section<U: AuthenticationUser>(
     user: &U,
     list: Vec<passkeys::PasskeyEntry>,
     app: &App,
-    without_app_section: bool,
     session: &Session,
 ) -> laravel::Result<Option<PasskeySection>> {
     let user_id = user.auth_id();
@@ -215,13 +220,14 @@ async fn passkey_section<U: AuthenticationUser>(
         _ => None,
     };
 
+    let shows_codes = !app.on && !list.is_empty();
     Ok(Some(PasskeySection {
         can_add: offered && u64::try_from(list.len()).unwrap_or(u64::MAX) < passkeys::MOST,
         required: app.required,
         app: app.on,
-        recovery_codes_left: without_app_section.then_some(app.recovery_codes_left),
+        recovery_codes_left: shows_codes.then_some(app.recovery_codes_left),
         recovery_codes: laravel::url::route(two_factor::regenerate::<U>, ())?,
-        new_recovery_codes: if without_app_section {
+        new_recovery_codes: if shows_codes {
             two_factor::new_recovery_codes(session)
         } else {
             None

@@ -440,8 +440,9 @@ pub async fn update<U: AuthenticationUser>(
 
 /// `DELETE /passkeys/{passkey}`: removes one of the account's passkeys, after sudo.
 ///
-/// Every other session of the account ends, so none that signed in with it outlasts it; the owner gets a mail. The
-/// last second factor of an account takes its recovery codes with it. A JSON client gets `204`, a browser goes back.
+/// Every other session of the account ends, and no browser stays signed in, so none that signed in with it outlasts it;
+/// the owner gets a mail. The last second factor of an account takes its recovery codes with it. A JSON client gets
+/// `204`, a browser goes back.
 ///
 /// # Errors
 ///
@@ -461,6 +462,8 @@ pub async fn destroy<U: AuthenticationUser>(
     };
     remove(&sudo, id, &Origin::of(&request)).await?;
     revoke::end_other_sessions(user.auth_id(), &session).await?;
+    // A browser that stays signed in may have signed in with it, as one with a copy of it would...
+    remember::forget_all(user.auth_id()).await?;
 
     if request.wants_json() {
         return Ok(StatusCode::NO_CONTENT.into_response());

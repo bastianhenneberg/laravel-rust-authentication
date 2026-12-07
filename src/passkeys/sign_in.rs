@@ -42,6 +42,16 @@ impl Assertion {
 
         Ok(credential)
     }
+
+    /// The passkey the answer names, as its budget counts it: one person's tries don't use up an office's.
+    fn named(&self) -> String {
+        self.credential["id"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(64)
+            .collect()
+    }
 }
 
 /// The relying party while the settings let passkeys sign in; `404` otherwise.
@@ -89,7 +99,7 @@ pub async fn store<U: AuthenticationUser>(
 ) -> laravel::Result<Response> {
     let webauthn = signing_in().await?;
     let request = input.request();
-    if let Some(throttled) = throttle::client(request, "passkey-sign-in", "").await? {
+    if let Some(throttled) = throttle::client(request, "passkey-sign-in", &input.named()).await? {
         return throttle::refuse(request, "passkey", throttled);
     }
     let Some(Ceremony::SignIn(state)) = Ceremony::take(&session) else {
