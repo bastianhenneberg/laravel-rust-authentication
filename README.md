@@ -4,6 +4,8 @@ Sign-in for [Laravel for Rust](https://github.com/laravel/rust-framework) applic
 Laravel: login, registration, password reset, email verification and two-factor authentication, and signing in with
 a link by mail besides, and passkeys. [Deutsch](README.de.md)
 
+**Early release.** This package is young, and its API may still change before 1.0. Versions follow semver: a change that breaks your code comes with a new minor version (0.x) and a note in CHANGELOG.md.
+
 ## What is there
 
 - **Signing in with a password.** `POST /login` and `POST /logout` (`routes::<User>`). A browser goes back to the page
@@ -512,6 +514,10 @@ with the hash kept in memory, never in a queue, the cache or the database, since
 to anyone who tries the common ones. Only a right password is asked about. What the task keeps is a mark in the cache
 for 24 hours, holding a fingerprint of the stored password hash, so a new password sets it aside. Should the process go
 down while it waits for the answer, that sign-in goes unchecked, as during an outage; the next one asks again.
+
+## Starter kit
+
+[laravel-rust-react-starter-kit](https://github.com/bastianhenneberg/laravel-rust-react-starter-kit) is a Laravel for Rust application with React and Inertia that has this package built in: sign-in, email confirmation, password reset, second factor, devices and the security log. Start a new app from it (Use this template on GitHub) to see the package at work, or to begin with it already set up.
 
 ## License
 

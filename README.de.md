@@ -4,6 +4,8 @@ Anmeldung für Anwendungen mit [Laravel for Rust](https://github.com/laravel/rus
 Laravel bringt: Anmelden, Registrieren, Passwort zurücksetzen, E-Mail bestätigen und Zwei-Faktor, dazu Anmelden mit
 einem Link per Mail und Passkeys. [English](README.md)
 
+**Frühe Version.** Dieses Paket ist jung, seine API kann sich bis 1.0 noch ändern. Die Versionen folgen semver: Eine Änderung, die bestehenden Code bricht, kommt mit einer neuen Minor-Version (0.x) und einem Eintrag in CHANGELOG.md.
+
 ## Was es gibt
 
 - **Anmelden mit Passwort.** `POST /login` und `POST /logout` (`routes::<User>`). Ein Browser kehrt zu der Seite
@@ -548,6 +550,10 @@ Passworts verrät es jedem, der die häufigen durchprobiert. Gefragt wird nur na
 Aufgabe behält, ist eine Markierung im Cache für 24 Stunden mit einem Fingerabdruck des gespeicherten Passwort-Hashes,
 so legt ein neues Passwort sie beiseite. Geht der Prozess unter, während er auf die Antwort wartet, bleibt diese
 Anmeldung ungeprüft, wie bei einem Ausfall; die nächste fragt wieder.
+
+## Starter-Kit
+
+[laravel-rust-react-starter-kit](https://github.com/bastianhenneberg/laravel-rust-react-starter-kit) ist eine Laravel-for-Rust-Anwendung mit React und Inertia, in der dieses Paket schon eingebaut ist: Anmeldung, E-Mail-Bestätigung, Passwort zurücksetzen, zweiter Faktor, Geräte und das Sicherheitsprotokoll. Leg damit eine neue App an (Use this template auf GitHub), um das Paket in Aktion zu sehen oder gleich damit anzufangen.
 
 ## Lizenz
 
