@@ -4,6 +4,18 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.5.2] - 2026-12-07
+
+Updating from 0.5.1 needs no change in the application.
+
+### Fixed
+
+- After choosing a password with a link, signing in with a magic link or confirming a sign-up, the page's own Inertia
+  visit now loads the next page as a new document (`409` with `X-Inertia-Location`). Before, the browser stayed in
+  the document of the link's page, whose `Referrer-Policy: no-referrer` then held for every later page, so a
+  redirect back, such as after setting up a second factor, landed on the link's page again. A plain form and a JSON
+  client get the same answer as before.
+
 ## [0.5.1] - 2026-12-07
 
 Updating from 0.5.0 needs no change in the application.
