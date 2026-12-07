@@ -44,7 +44,7 @@ A client of `PUT` on the sign-in settings written for 0.3.0 sends no `passkeys`;
   need stay.
 - The feature `passkeys`, on by default, for all of this; without it the package has no passkey routes and no
   MPL-2.0 crate, the pages show none, and a passkey left from a build with them counts for nothing; an administrator's
-  reset removes it all the same.
+  reset removes it all the same, also of an account with nothing else.
 - `Methods::passkeys` and `Methods::with_passkeys`, off by default; the settings page has its switch. `Methods::save`
   and `save_without_sudo` refuse to switch them on with `PASSKEYS_UNAVAILABLE` without the feature, or while `APP_URL`
   can't have passkeys.

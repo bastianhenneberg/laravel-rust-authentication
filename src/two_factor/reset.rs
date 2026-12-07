@@ -62,7 +62,7 @@ pub async fn destroy<U: AuthenticationUser>(
 async fn reset<U: AuthenticationUser>(proof: &ManageProof<'_, U>, origin: &Origin) -> laravel::Result<bool> {
     let target = proof.target();
     let by = proof.actor().auth_id();
-    if !has_second_factor(target.auth_id()).await? {
+    if !has_something_to_reset(target.auth_id()).await? {
         return Ok(false);
     }
     tracing::warn!(user = target.auth_id(), by, "A manager switched off a second factor.");
@@ -83,14 +83,8 @@ pub(crate) async fn reset_unchecked<U: AuthenticationUser>(
     // A lost phone usually takes its passkeys along, and one left behind would sign the stranger in...
     #[cfg(feature = "passkeys")]
     crate::passkeys::reset(user, by).await?;
-    // Without the feature they sign no one in, but they would again once it is switched back on.
     #[cfg(not(feature = "passkeys"))]
-    for table in ["authentication_passkeys", "authentication_passkey_handles"] {
-        laravel::db::table(table)
-            .filter(laravel::db::col("user_id").eq(user_id))
-            .delete()
-            .await?;
-    }
+    left_behind::forget(user_id).await?;
     // ...and whoever signed in with what was lost, or stays signed in since, goes with it.
     crate::revoke::end_sessions(user_id).await?;
     crate::remember::forget_all(user_id).await?;
@@ -98,6 +92,37 @@ pub(crate) async fn reset_unchecked<U: AuthenticationUser>(
     TwoFactorDisabled { user_id }.dispatch().await?;
 
     super::notify(user, TwoFactorNews::Reset).await
+}
+
+/// Whether the account has a second factor to reset, or, without the feature, passkeys left behind.
+async fn has_something_to_reset(user_id: i64) -> laravel::Result<bool> {
+    let something = has_second_factor(user_id).await?;
+    #[cfg(not(feature = "passkeys"))]
+    let something = something || left_behind::any(user_id).await?;
+
+    Ok(something)
+}
+
+/// Passkeys a build with the feature left behind: without it they sign no one in, but they would again once it is
+/// switched back on, so a reset takes them along.
+#[cfg(not(feature = "passkeys"))]
+mod left_behind {
+    use laravel::db::{self, col};
+
+    const PASSKEYS: &str = "authentication_passkeys";
+    const HANDLES: &str = "authentication_passkey_handles";
+
+    pub(super) async fn any(user_id: i64) -> laravel::Result<bool> {
+        Ok(db::table(PASSKEYS).filter(col("user_id").eq(user_id)).count().await? > 0)
+    }
+
+    pub(super) async fn forget(user_id: i64) -> laravel::Result<()> {
+        for table in [PASSKEYS, HANDLES] {
+            db::table(table).filter(col("user_id").eq(user_id)).delete().await?;
+        }
+
+        Ok(())
+    }
 }
 
 /// What resetting from the console found.
@@ -122,7 +147,7 @@ impl ConsoleReset {
                 let Some(user) = U::find_by_email(&email).await? else {
                     return Ok(Console::NoAccount);
                 };
-                if !has_second_factor(user.auth_id()).await? {
+                if !has_something_to_reset(user.auth_id()).await? {
                     return Ok(Console::NoSecondFactor);
                 }
                 reset_unchecked(&user, None, &Origin::default()).await?;

@@ -6,6 +6,7 @@ mod common;
 
 use common::{PASSWORD, User};
 use laravel::db::{self, values};
+use laravel::model::update;
 use laravel::testing::prelude::*;
 use laravel_rust_authentication::two_factor;
 use laravel_rust_authentication::{Methods, PASSKEYS_UNAVAILABLE};
@@ -79,6 +80,71 @@ async fn a_reset_takes_the_passkeys_left_behind_along(app: Application) -> larav
         let left = db::table(table).filter(db::col("user_id").eq(bob.id)).count().await?;
         assert_eq!(left, 0, "{table}");
     }
+
+    Ok(())
+}
+
+/// A passkey of an account that has nothing else, as a build with the feature left it.
+async fn left_behind(user: &User) -> laravel::Result<()> {
+    db::table("authentication_passkeys")
+        .insert(values! {
+            user_id: user.id,
+            credential_hash: format!("{:064}", user.id),
+            passkey: "{}",
+            name: "Lost phone",
+            created_at: laravel::now(),
+        })
+        .await?;
+
+    Ok(())
+}
+
+async fn passkeys_of(user: &User) -> laravel::Result<u64> {
+    db::table("authentication_passkeys")
+        .filter(db::col("user_id").eq(user.id))
+        .count()
+        .await
+}
+
+// It counts for nothing now, but would sign in again with the feature back, so it is what a reset is for...
+#[laravel::test(app = common::create)]
+async fn a_reset_takes_an_account_with_only_passkeys_left_behind(app: Application) -> laravel::Result<()> {
+    let bob = User::named("Bob").await?;
+    let carl = User::named("Carl").await?;
+    left_behind(&bob).await?;
+    left_behind(&carl).await?;
+
+    app.command("authentication:reset-two-factor bob@example.com")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Switched off the second factor of bob@example.com");
+    assert_eq!(passkeys_of(&bob).await?, 0);
+
+    // A manager without a second factor, as the settings allow once the rule for managers is off.
+    let mut ada = User::named("Ada").await?;
+    let session = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await;
+    session.assert_no_content();
+    let sudo = app
+        .post("/profile/confirm-password")
+        .with_cookies_from(&session)
+        .json(json!({ "password": PASSWORD }))
+        .await;
+    sudo.assert_no_content();
+    app.post("/settings/managers-rule-off")
+        .with_cookies_from(&sudo)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+    update!(ada { is_admin: true }).await?;
+    app.delete(format!("/admin/users/{}/two-factor", carl.id))
+        .with_cookies_from(&sudo)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+    assert_eq!(passkeys_of(&carl).await?, 0);
 
     Ok(())
 }
