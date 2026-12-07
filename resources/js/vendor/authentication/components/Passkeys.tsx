@@ -109,8 +109,8 @@ export function Passkeys({ section, confirmed }: { section: AuthenticationPasske
 
             {section.recovery_codes_left !== null && (
                 <div className="grid gap-3">
+                    <FieldDescription>{t('authentication.passkeys.codes_hint')}</FieldDescription>
                     <FieldDescription>
-                        {t('authentication.passkeys.codes_hint')}{' '}
                         {section.recovery_codes_left === 1
                             ? t('authentication.two_factor.codes_left_one')
                             : t('authentication.two_factor.codes_left_other', {
@@ -119,7 +119,7 @@ export function Passkeys({ section, confirmed }: { section: AuthenticationPasske
                     </FieldDescription>
                     {section.new_recovery_codes && (
                         <div className="grid gap-2">
-                            <FieldDescription>{t('authentication.two_factor.new_codes_hint')}</FieldDescription>
+                            <FieldDescription>{t('authentication.passkeys.new_codes_hint')}</FieldDescription>
                             <RecoveryCodes
                                 codes={section.new_recovery_codes}
                                 label={t('authentication.two_factor.new_codes')}

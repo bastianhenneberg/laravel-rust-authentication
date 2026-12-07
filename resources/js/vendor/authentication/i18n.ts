@@ -228,6 +228,7 @@ const en = {
         'No passkey was used: cancelled, timed out, or none for this site on the device.',
     'authentication.passkeys.failed': 'The passkey didn’t work. Try again.',
     'authentication.passkeys.codes_hint': 'Recovery codes sign in when no device with your passkeys is at hand.',
+    'authentication.passkeys.new_codes_hint': 'Keep them safe: each works once, and they are shown only now.',
     'authentication.confirm.passkey': 'Confirm with a passkey',
     'authentication.confirm.description_with_passkey':
         'Changes on this page ask you to confirm first: with a passkey, or your password and a code. It counts for 15 minutes.',
@@ -475,6 +476,8 @@ const de: Record<MessageKey, string> = {
     'authentication.passkeys.failed': 'Der Passkey hat nicht funktioniert. Versuch es noch einmal.',
     'authentication.passkeys.codes_hint':
         'Ersatzcodes melden dich an, wenn kein Gerät mit deinen Passkeys zur Hand ist.',
+    'authentication.passkeys.new_codes_hint':
+        'Bewahre sie sicher auf: Jeder gilt einmal, und sie werden nur jetzt gezeigt.',
     'authentication.confirm.passkey': 'Mit Passkey bestätigen',
     'authentication.confirm.description_with_passkey':
         'Änderungen auf dieser Seite fragen zuerst nach einer Bestätigung: mit einem Passkey oder mit Passwort und Code. Sie gilt 15 Minuten.',
