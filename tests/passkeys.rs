@@ -83,11 +83,6 @@ async fn with_passkey(app: &Application, email: &str, key: &mut Authenticator) -
     (session, added)
 }
 
-/// The security page of the session's account.
-async fn security(app: &Application, session: &TestResponse) -> TestResponse {
-    app.get("/profile/security").with_cookies_from(session).await
-}
-
 /// Asks for the options of a sign-in without an address and answers them with `key`.
 async fn sign_in_with(app: &Application, key: &mut Authenticator) -> TestResponse {
     let options = app.post("/login/passkey/options").json(json!({})).await;
@@ -1077,26 +1072,45 @@ async fn a_passkey_fulfils_the_rule_for_managers(app: Application) -> laravel::R
     // Held back until it has a second factor, a manager still reaches the way to add a passkey...
     let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
     home(&app, &session).await.assert_forbidden();
-    security(&app, &session)
+    let key = &mut Authenticator::new(1);
+    add(&app, &session, key, "MacBook").await.assert_created();
+
+    home(&app, &session).await.assert_ok();
+    let signed = sign_in_with(&app, key).await;
+    home(&app, &signed).await.assert_ok();
+
+    Ok(())
+}
+
+// Once the passkey is the second factor, the security page lets the app go; the passkey, the last one, stays...
+#[cfg(feature = "ui")]
+#[laravel::test(app = common::create)]
+async fn the_security_page_lets_the_app_go_once_a_passkey_is_the_second_factor(
+    app: Application,
+) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    let mut ada = User::named("Ada").await?;
+    update!(ada { is_admin: true }).await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    let security = async || app.get("/profile/security").with_cookies_from(&session).await;
+
+    security()
         .await
         .assert_inertia()
         .equals("two_factor.required", true)
         .equals("passkeys.required", true)
         .equals("confirmation.needs_code", false);
-    let key = &mut Authenticator::new(1);
-    add(&app, &session, key, "MacBook").await.assert_created();
+    add(&app, &session, &mut Authenticator::new(1), "MacBook")
+        .await
+        .assert_created();
 
-    home(&app, &session).await.assert_ok();
-    // The passkey is the second factor now: the app may go, the passkey, the last one, may not...
-    security(&app, &session)
+    security()
         .await
         .assert_inertia()
         .equals("two_factor.required", false)
         .equals("passkeys.required", true)
         .equals("passkeys.app", false)
         .equals("confirmation.needs_code", true);
-    let signed = sign_in_with(&app, key).await;
-    home(&app, &signed).await.assert_ok();
 
     Ok(())
 }

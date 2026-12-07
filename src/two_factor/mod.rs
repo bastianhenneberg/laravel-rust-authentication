@@ -140,6 +140,7 @@ pub async fn has_second_factor(user_id: i64) -> laravel::Result<bool> {
 }
 
 /// The account's second factors in one query: whether its authenticator app is on, and how many passkeys it has.
+#[cfg(feature = "ui")]
 pub(crate) async fn factors(user_id: i64) -> laravel::Result<(bool, u64)> {
     let row = db::query!(
         "SELECT
