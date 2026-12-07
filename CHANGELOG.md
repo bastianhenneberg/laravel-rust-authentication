@@ -4,6 +4,17 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.5.0] - 2026-12-07
+
+Updating from 0.4.0: with the feature `mcp-access`, raise laravel-rust-mcp-access to `0.3` and laravel-rust-api-tokens
+to `0.3` along with it, and run `laravel migrate` for the column the API tokens gain. Without the feature nothing
+changes.
+
+### Changed
+
+- The feature `mcp-access` takes laravel-rust-mcp-access 0.3. `ManageProof::by_token` takes its `McpRequest` and
+  `McpHolder`, so this is a breaking release for applications with the feature, though the code doesn't change.
+
 ## [0.4.0] - 2026-12-07
 
 Updating from 0.3.0, in the application:
