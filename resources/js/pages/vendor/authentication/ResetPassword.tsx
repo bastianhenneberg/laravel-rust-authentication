@@ -1,4 +1,4 @@
-import { Link, useForm } from '@inertiajs/react';
+import { useForm } from '@inertiajs/react';
 import { type FormEvent, useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,8 @@ import { useTranslation } from '../../../vendor/authentication/i18n';
 // The page the link in the mail opens. The token and the address stay in the link's fragment, which no server sees,
 // and the form sends them in the body. A link to a first password says so with `first=1`, for the title, the labels
 // and the server's words for a link that no longer works.
+// Its links are plain ones: a new document leaves the page's `Referrer-Policy: no-referrer` behind, where an Inertia
+// visit would keep it for every later page.
 export default function ResetPassword({ action, forgot_password }: PageProps<'vendor/authentication/ResetPassword'>) {
     const { t } = useTranslation();
     const fragment = useFragment();
@@ -39,7 +41,7 @@ export default function ResetPassword({ action, forgot_password }: PageProps<'ve
             >
                 {forgot_password && (
                     <Button asChild className="w-full">
-                        <Link href={forgot_password}>{t('authentication.reset.again')}</Link>
+                        <a href={forgot_password}>{t('authentication.reset.again')}</a>
                     </Button>
                 )}
             </GuestFrame>
@@ -94,9 +96,9 @@ export default function ResetPassword({ action, forgot_password }: PageProps<'ve
 
             {forgot_password && (
                 <p className="text-center text-sm">
-                    <Link href={forgot_password} className="underline underline-offset-4">
+                    <a href={forgot_password} className="underline underline-offset-4">
                         {t('authentication.reset.again')}
-                    </Link>
+                    </a>
                 </p>
             )}
         </GuestFrame>

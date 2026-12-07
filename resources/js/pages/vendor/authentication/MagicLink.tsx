@@ -1,4 +1,4 @@
-import { Link, useForm } from '@inertiajs/react';
+import { useForm } from '@inertiajs/react';
 import { type FormEvent, useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,8 @@ import { useTranslation } from '../../../vendor/authentication/i18n';
 
 // Asks for a link to sign in with, and is the page the link opens. Opening it spends nothing, so a mail scanner that
 // fetches the link signs nobody in: only the button sends the token, which stays in the link's fragment.
+// Its links are plain ones: a new document leaves the page's `Referrer-Policy: no-referrer` behind, where an Inertia
+// visit would keep it for every later page.
 export default function MagicLink({ action, redeem, login }: PageProps<'vendor/authentication/MagicLink'>) {
     const fragment = useFragment();
     const token = fragment?.get('token') ?? '';
@@ -55,9 +57,9 @@ function Ask({ action, login }: { action: string; login: string }) {
             </form>
 
             <p className="text-center text-sm">
-                <Link href={login} className="underline underline-offset-4">
+                <a href={login} className="underline underline-offset-4">
                     {t('authentication.magic_link.back')}
-                </Link>
+                </a>
             </p>
         </GuestFrame>
     );
@@ -91,9 +93,9 @@ function Redeem({ token, redeem, login }: { token: string; redeem: string; login
             </form>
 
             <p className="text-center text-sm">
-                <Link href={login} className="underline underline-offset-4">
+                <a href={login} className="underline underline-offset-4">
                     {t('authentication.magic_link.back')}
-                </Link>
+                </a>
             </p>
         </GuestFrame>
     );

@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -11,6 +11,21 @@ import { onPage, text, Ui } from '../ui';
 const put = vi.spyOn(router, 'put');
 const post = vi.spyOn(router, 'post');
 const replace = vi.spyOn(router, 'replace');
+const visit = vi.spyOn(router, 'visit');
+
+// Whether a click on `link` loads a new document: Inertia's link would keep the event for its own visit...
+function opensANewDocument(link: HTMLElement): boolean {
+    let keptByInertia = true;
+    const watch = (event: Event) => {
+        keptByInertia = event.defaultPrevented;
+        event.preventDefault();
+    };
+    document.addEventListener('click', watch);
+    fireEvent.click(link);
+    document.removeEventListener('click', watch);
+
+    return !keptByInertia && link.tagName === 'A';
+}
 
 function opened(fragment: string, page = '/reset-password') {
     window.history.replaceState(null, '', `${page}${fragment}`);
@@ -21,6 +36,7 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
         put.mockClear();
         post.mockClear();
         replace.mockClear();
+        visit.mockClear();
         onPage(locale, '/reset-password');
     });
 
@@ -152,6 +168,64 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
         await userEvent.click(button);
 
         expect(post).toHaveBeenCalledWith('/magic-link/redeem', { token: 'ghi012' }, expect.anything());
+    });
+
+    it('keeps a sign-in link when the fragment empties afterwards', async () => {
+        opened('', '/magic-link');
+        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" login="/login" />, { wrapper: Ui });
+        opened('#token=jkl345', '/magic-link');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+        await screen.findByRole('button', { name: text(locale, 'authentication.magic_link.redeem') });
+
+        opened('', '/magic-link');
+        await act(async () => {
+            window.dispatchEvent(new HashChangeEvent('hashchange'));
+        });
+
+        expect(screen.getByRole('button', { name: text(locale, 'authentication.magic_link.redeem') })).toBeTruthy();
+    });
+
+    it('leaves every page a link opens with a new document, so its policy stays behind', async () => {
+        const leaving = async (name: string, href: string) => {
+            const link = await screen.findByRole('link', { name });
+            expect(link.getAttribute('href')).toBe(href);
+            expect(opensANewDocument(link)).toBe(true);
+        };
+
+        opened('#email=ada%40example.com');
+        const missing = render(<ResetPassword action="/reset-password" forgot_password="/forgot-password" />, {
+            wrapper: Ui,
+        });
+        await leaving(text(locale, 'authentication.reset.again'), '/forgot-password');
+        missing.unmount();
+
+        opened('#token=abc123&email=ada%40example.com');
+        const reset = render(<ResetPassword action="/reset-password" forgot_password="/forgot-password" />, {
+            wrapper: Ui,
+        });
+        await leaving(text(locale, 'authentication.reset.again'), '/forgot-password');
+        reset.unmount();
+
+        opened('');
+        const confirmation = render(<ConfirmRegistration action="/register/confirmation" register="/register" />, {
+            wrapper: Ui,
+        });
+        await leaving(text(locale, 'authentication.confirm_registration.again'), '/register');
+        confirmation.unmount();
+
+        opened('', '/magic-link');
+        const ask = render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" login="/login" />, {
+            wrapper: Ui,
+        });
+        await leaving(text(locale, 'authentication.magic_link.back'), '/login');
+        ask.unmount();
+
+        opened('#token=def456', '/magic-link');
+        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" login="/login" />, { wrapper: Ui });
+        await screen.findByRole('button', { name: text(locale, 'authentication.magic_link.redeem') });
+        await leaving(text(locale, 'authentication.magic_link.back'), '/login');
+
+        expect(visit).not.toHaveBeenCalled();
     });
 
     it('asks for a sign-in link when the page is opened without one', async () => {

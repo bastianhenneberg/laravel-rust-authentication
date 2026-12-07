@@ -1,4 +1,4 @@
-import { Link, useForm } from '@inertiajs/react';
+import { useForm } from '@inertiajs/react';
 import { type FormEvent, useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,8 @@ import { useTranslation } from '../../../vendor/authentication/i18n';
 
 // The page the link in the mail opens. The token stays in the link's fragment, which no server sees; the form sends
 // it in the body, with the password chosen at the sign-up.
+// Its links are plain ones: a new document leaves the page's `Referrer-Policy: no-referrer` behind, where an Inertia
+// visit would keep it for every later page.
 export default function ConfirmRegistration({
     action,
     register,
@@ -38,7 +40,7 @@ export default function ConfirmRegistration({
                 description={t('authentication.confirm_registration.missing')}
             >
                 <Button asChild className="w-full">
-                    <Link href={register}>{t('authentication.confirm_registration.again')}</Link>
+                    <a href={register}>{t('authentication.confirm_registration.again')}</a>
                 </Button>
             </GuestFrame>
         );
