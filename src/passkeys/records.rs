@@ -110,6 +110,7 @@ pub(super) struct Described<'a> {
     pub(super) discoverable: Option<bool>,
     pub(super) backup_eligible: bool,
     pub(super) backup_state: bool,
+    pub(super) counter: i64,
 }
 
 /// Stores a new passkey of the account and gives its key.
@@ -120,7 +121,7 @@ pub(super) async fn insert(user_id: i64, passkey: &Passkey, described: &Describe
                 user_id: user_id,
                 credential_hash: hash_of(passkey.cred_id()),
                 passkey: serde_json::to_string(passkey)?,
-                counter: 0_i64,
+                counter: described.counter,
                 name: described.name,
                 discoverable: described.discoverable,
                 backup_eligible: described.backup_eligible,
@@ -137,7 +138,7 @@ pub(super) async fn insert(user_id: i64, passkey: &Passkey, described: &Describe
 ///
 /// The counter only ever goes up, decided in the update: two sign-ins at once each pass the check against the counter
 /// they read, and only the first past the stored one counts (WebAuthn Level 3 §6.1.1). A passkey that counts nothing
-/// always counts.
+/// counts while the stored counter is still 0 too.
 pub(super) async fn used(stored: &Stored, result: &AuthenticationResult) -> laravel::Result<bool> {
     let mut passkey = stored.passkey.clone();
     passkey.update_credential(result);
@@ -147,7 +148,7 @@ pub(super) async fn used(stored: &Stored, result: &AuthenticationResult) -> lara
     let newer = if counter > 0 {
         this.filter(col("counter").lt(counter))
     } else {
-        this
+        this.filter(col("counter").eq(0))
     };
     let updated = newer
         .update(values! {
@@ -206,14 +207,28 @@ pub(super) async fn owns(user_id: i64, id: i64) -> laravel::Result<bool> {
         .await
 }
 
-/// Deletes the account's passkey `id`; `false` when it had no such passkey, also when another request just did.
-pub(super) async fn delete(user_id: i64, id: i64) -> laravel::Result<bool> {
-    Ok(db::table(TABLE)
+/// The keys of the account's passkeys, held until the transaction ends, so a second removal at the same time waits and
+/// then sees one fewer.
+pub(super) async fn held(user_id: i64) -> laravel::Result<Vec<i64>> {
+    let rows = db::table(TABLE)
+        .filter(col("user_id").eq(user_id))
+        .select(["id"])
+        .lock_for_update()
+        .get::<(i64,)>()
+        .await?;
+
+    Ok(rows.into_iter().map(|(id,)| id).collect())
+}
+
+/// Deletes the account's passkey `id`.
+pub(super) async fn delete(user_id: i64, id: i64) -> laravel::Result<()> {
+    db::table(TABLE)
         .filter(col("id").eq(id))
         .filter(col("user_id").eq(user_id))
         .delete()
-        .await?
-        > 0)
+        .await?;
+
+    Ok(())
 }
 
 /// Deletes every passkey of the account, and its user handle, and gives the keys they had.

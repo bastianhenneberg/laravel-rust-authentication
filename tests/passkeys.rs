@@ -822,6 +822,48 @@ async fn a_counter_another_request_passed_meanwhile_is_refused(app: Application)
 }
 
 #[laravel::test(app = common::create)]
+async fn a_new_passkey_starts_at_its_own_counter(app: Application) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    let ada = User::named("Ada").await?;
+    let key = &mut Authenticator::counting(1);
+    key.counter = 7;
+
+    with_passkey(&app, "ada@example.com", key).await;
+
+    let counter = db::table(TABLE)
+        .filter(col("user_id").eq(ada.id))
+        .value::<i64>("counter")
+        .await?;
+    assert_eq!(counter, Some(7));
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn an_answer_without_a_counter_never_takes_a_counter_back(app: Application) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    let ada = User::named("Ada").await?;
+    let key = &mut Authenticator::new(1);
+    with_passkey(&app, "ada@example.com", key).await;
+
+    // A sign-in with a copy that counts lands while this one, read at 0, is checked...
+    db::query!("UPDATE authentication_passkeys SET counter = 5 WHERE user_id = {ada.id}")
+        .update()
+        .await?;
+    let refused = sign_in_with(&app, key).await;
+
+    assert_refused(&refused, "passkey", FAILED);
+    assert_eq!(logged(Kind::PasskeyCloneSuspected).await?, 1);
+    let counter = db::table(TABLE)
+        .filter(col("user_id").eq(ada.id))
+        .value::<i64>("counter")
+        .await?;
+    assert_eq!(counter, Some(5), "the counter stays");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_passkey_that_counts_nothing_is_fine(app: Application) -> laravel::Result<()> {
     passkeys_on(&app).await?;
     User::named("Ada").await?;
@@ -882,6 +924,15 @@ async fn a_deactivated_account_cannot_use_its_passkey(app: Application) -> larav
     let key = &mut Authenticator::new(1);
     with_passkey(&app, "ada@example.com", key).await;
     update!(ada { is_active: false }).await?;
+    // An answer the passkey didn't sign, as one from a phishing page, is refused before the account is looked at...
+    let forged = &mut key.clone();
+    forged.origin = "https://phishing.example".to_owned();
+    assert_refused(&sign_in_with(&app, forged).await, "passkey", FAILED);
+    assert_eq!(
+        logged(Kind::SignInRefused).await?,
+        0,
+        "only a passkey that signed is noted"
+    );
 
     let refused = sign_in_with(&app, key).await;
 

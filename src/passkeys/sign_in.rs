@@ -120,12 +120,13 @@ pub async fn store<U: AuthenticationUser>(
         invalid!(passkey => FAILED);
     };
     let origin = Origin::of(request);
+    let result = webauthn.finish_discoverable_authentication_v2(&credential, state, &stored.passkey);
+    checked(&user, &stored, result, &origin).await?;
+    // Only after the passkey signed, so an answer nobody signed never fills the account's log...
     if !user.may_sign_in() {
         login::refused(&user, &origin).await?;
         invalid!(passkey => FAILED);
     }
-    let result = webauthn.finish_discoverable_authentication_v2(&credential, state, &stored.passkey);
-    checked(&user, &stored, result, &origin).await?;
 
     let device = device::known(request, Some(&user)).await?;
     let verified = Verified::new(user, vec![Factor::Passkey], device, origin).stay_signed_in(input.remember);

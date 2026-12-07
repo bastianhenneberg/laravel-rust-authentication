@@ -158,21 +158,25 @@ pub async fn rename<U: AuthenticationUser>(user: &U, id: i64, name: &PasskeyName
 async fn remove<U: AuthenticationUser>(sudo: &Sudo<'_, U>, id: i64, origin: &Origin) -> laravel::Result<()> {
     let user = sudo.user();
     let user_id = user.auth_id();
-    if !records::owns(user_id, id).await? {
-        return Err(laravel::abort(StatusCode::NOT_FOUND));
-    }
     let app = two_factor::is_on(user_id).await?;
-    let last_factor = !app && records::count(user_id).await? <= 1;
-    if last_factor && two_factor::required_for(user).await? {
-        invalid!(passkey => LAST_ONE);
-    }
-    if !records::delete(user_id, id).await? {
-        return Err(laravel::abort(StatusCode::NOT_FOUND));
-    }
-    if last_factor {
-        // Without a second factor its recovery codes stand for nothing...
-        two_factor::forget(user_id).await?;
-    }
+    laravel::db::transaction(async |_| {
+        let held = records::held(user_id).await?;
+        if !held.contains(&id) {
+            return Err(laravel::abort(StatusCode::NOT_FOUND));
+        }
+        let last_factor = !app && held.len() <= 1;
+        if last_factor && two_factor::required_for(user).await? {
+            invalid!(passkey => LAST_ONE);
+        }
+        records::delete(user_id, id).await?;
+        if last_factor {
+            // Without a second factor its recovery codes stand for nothing...
+            two_factor::forget(user_id).await?;
+        }
+
+        Ok(())
+    })
+    .await?;
 
     security_log::record(user_id, Kind::PasskeyRemoved, origin).await?;
     PasskeyRemoved {
@@ -383,14 +387,14 @@ pub async fn store<U: AuthenticationUser>(
 }
 
 /// What the browser said about a new passkey: whether it stays on the device, from the `credProps` extension, and
-/// whether it is synced, from the backup flags of the authenticator data the crate checked. Both are only shown.
+/// whether it is synced and where its counter starts, from the authenticator data the crate checked.
 fn described<'a>(
     name: &'a PasskeyName,
     credential: &RegisterPublicKeyCredential,
     passkey: &Passkey,
 ) -> records::Described<'a> {
-    // The crate keeps the flags of the passkey it checked to itself; its stored form, which it keeps stable for every
-    // database, has them...
+    // The crate keeps the flags and the counter of the passkey it checked to itself; its stored form, which it keeps
+    // stable for every database, has them...
     let stored = serde_json::to_value(passkey).unwrap_or_default();
     let flag = |name: &str| stored["cred"][name].as_bool().unwrap_or_default();
 
@@ -399,6 +403,7 @@ fn described<'a>(
         discoverable: credential.extensions.cred_props.as_ref().and_then(|props| props.rk),
         backup_eligible: flag("backup_eligible"),
         backup_state: flag("backup_state"),
+        counter: stored["cred"]["counter"].as_i64().unwrap_or_default(),
     }
 }
 
