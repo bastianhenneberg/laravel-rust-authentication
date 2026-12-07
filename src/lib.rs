@@ -22,6 +22,7 @@ pub mod devices;
 mod email;
 pub mod events;
 mod first_password;
+mod full_page;
 mod known_password;
 mod lockout;
 pub mod login;

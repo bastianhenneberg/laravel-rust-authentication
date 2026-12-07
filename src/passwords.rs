@@ -18,6 +18,7 @@ use laravel::validation::{InvalidInput, ValidRequest, invalid};
 use crate::events::{FirstPasswordLinkSent, PasswordChanged};
 use crate::first_password::OpenLink;
 pub use crate::first_password::{CONSOLE_LINK_MINUTES, ConsoleLink};
+use crate::full_page::full_page;
 use crate::mail::{PasswordChangedNotice, ResetPasswordLink};
 use crate::password_rules::{Context, normalized, refusal};
 use crate::security_log::{self, Kind, Origin};
@@ -248,7 +249,8 @@ pub async fn store<U: AuthenticationUser>(
 /// `PUT /reset-password`: sets the new password, if the link works and the account may sign in.
 ///
 /// Ends every session of the account, makes every other device new and lifts the lock on new devices, mails the owner, and makes this browser
-/// a known device; it signs nobody in. A browser goes to the login, a JSON client gets `204`.
+/// a known device; it signs nobody in. A browser goes to the login, a JSON client gets `204`. The page's own Inertia
+/// visit loads the login as a new page, which leaves the token and the page's `Referrer-Policy` behind.
 ///
 /// # Errors
 ///
@@ -329,9 +331,11 @@ pub async fn update<U: AuthenticationUser>(
     }
 
     toast::success("authentication.toasts.password_reset")?;
-    Ok(Redirect::to(laravel::url::route(crate::sessions::store::<U>, ())?)
+    let to_login = Redirect::to(laravel::url::route(crate::sessions::store::<U>, ())?)
         .with_cookie(known)
-        .into_response())
+        .into_response();
+
+    Ok(full_page(request, to_login))
 }
 
 /// The link in the mail: the page's path on `APP_URL`, with the token, the address and, for a first password, `first=1`

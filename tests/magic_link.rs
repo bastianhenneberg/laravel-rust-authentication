@@ -2,6 +2,7 @@
 //! opening it spends nothing, and that the second factor still follows.
 
 mod common;
+mod full_page;
 mod mailed;
 
 use common::{PASSWORD, User};
@@ -529,6 +530,46 @@ async fn over_https_the_browser_cookie_is_bound_to_this_host(app: Application) -
         .find(|value| value.starts_with("__Host-authentication_magic_link="))
         .unwrap_or_default();
     assert!(removal.contains("Max-Age=0") && removal.contains("Path=/"), "{removal}");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn signing_in_with_a_link_leaves_its_page_for_good(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    with_second_factor(&bob).await?;
+    User::named("Carl").await?;
+    let mail = mail::fake();
+    let ada_asked = ask(&app, "ada@example.com", None).await;
+    let ada_token = mailed_token(&mail, 1).await;
+    let bob_asked = ask(&app, "bob@example.com", None).await;
+    let bob_token = mailed_token(&mail, 2).await;
+    let carl_asked = ask(&app, "carl@example.com", None).await;
+    let carl_token = mailed_token(&mail, 3).await;
+    let visit = |asked: &TestResponse, token: &str| {
+        full_page::inertia_visit(app.post("/magic-link/redeem").json(json!({ "token": token })))
+            .with_cookies_from(asked)
+    };
+
+    // Signed in, or on to the second factor: either page loads as a new document, without the link's policy...
+    let signed_in = visit(&ada_asked, &ada_token).await;
+    full_page::assert_full_page(&signed_in, "/home");
+    assert_eq!(signed_in_as(&app, &signed_in).await, "signed in as Ada");
+    assert!(
+        signed_in
+            .cookie("authentication_magic_link")
+            .is_some_and(|value| value.is_empty()),
+        "the browser's cookie for the link goes with it"
+    );
+    full_page::assert_full_page(&visit(&bob_asked, &bob_token).await, "/two-factor-challenge");
+    // ...while a plain form still follows a redirect.
+    app.post("/magic-link/redeem")
+        .with_cookies_from(&carl_asked)
+        .form([("token", carl_token.as_str())])
+        .await
+        .assert_redirect_to("/home");
 
     Ok(())
 }

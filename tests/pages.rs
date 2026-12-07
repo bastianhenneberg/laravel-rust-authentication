@@ -2,6 +2,7 @@
 #![cfg(feature = "ui")]
 
 mod common;
+mod full_page;
 mod mailed;
 
 use std::fs;
@@ -1074,6 +1075,46 @@ async fn everyones_log_page_leaves_out_an_account_hidden_from_its_reader(app: Ap
         .with_cookies_from(&session)
         .await
         .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_login_after_a_reset_from_the_page_says_it_worked(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let mail = mail::fake();
+    app.post("/forgot-password")
+        .json(json!({ "email": "ada@example.com" }))
+        .await;
+    mailed::mailed::<laravel_rust_authentication::ResetPasswordLink>(&mail, 1).await;
+    let queued = mail.queued::<laravel_rust_authentication::ResetPasswordLink>();
+    let text = queued.first().and_then(|queued| queued.text()).unwrap_or_default();
+    let token = text
+        .split_once("#token=")
+        .and_then(|(_, rest)| rest.split('&').next())
+        .unwrap_or_default()
+        .to_owned();
+    let chosen = "a new and long enough password";
+
+    let reset = full_page::inertia_visit(app.put("/reset-password").json(json!({
+        "token": token,
+        "email": "ada@example.com",
+        "password": chosen,
+        "password_confirmation": chosen,
+    })))
+    .await;
+
+    full_page::assert_full_page(&reset, "/login");
+    app.get("/login")
+        .with_cookies_from(&reset)
+        .header("accept", BROWSER)
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/Login")
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "authentication.toasts.password_reset" }),
+        );
 
     Ok(())
 }

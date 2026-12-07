@@ -1,6 +1,7 @@
 //! Signing up: a sign-up becomes an account only with its confirmation, and answers the same for every address.
 
 mod common;
+mod full_page;
 mod mailed;
 
 use common::{PASSWORD, User};
@@ -386,6 +387,32 @@ async fn security_mails_name_the_contact(app: Application) -> laravel::Result<()
     mail.assert_queued_where::<PasswordChangedNotice>(|queued| names_it(queued.text()));
     mail.assert_queued_where::<AlreadyRegistered>(|queued| names_it(queued.text()));
     mail.assert_queued_where::<ConfirmSignUp>(|queued| names_it(queued.text()));
+
+    Ok(())
+}
+
+#[laravel::test(app = open_registration)]
+async fn a_confirmation_leaves_the_page_with_the_link_for_good(app: Application) -> laravel::Result<()> {
+    open(&app).await?;
+    let mail = mail::fake();
+    register(&app, "grace@example.com", CHOSEN).await;
+    let grace = link(&mail);
+    register(&app, "alan@example.com", CHOSEN).await;
+    let alan = link(&mail);
+
+    // The page's own visit loads the login as a new document, which keeps neither its policy nor the token...
+    let from_the_page = full_page::inertia_visit(
+        app.put("/register/confirmation")
+            .json(json!({ "token": grace, "password": CHOSEN })),
+    )
+    .await;
+    full_page::assert_full_page(&from_the_page, "/login");
+    // ...and a plain form still goes there with a redirect.
+    app.put("/register/confirmation")
+        .form([("token", alan.as_str()), ("password", CHOSEN)])
+        .await
+        .assert_redirect_to("/login");
+    assert_eq!(users().await?, 2);
 
     Ok(())
 }

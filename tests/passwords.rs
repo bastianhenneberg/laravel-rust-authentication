@@ -1,6 +1,7 @@
 //! A forgotten password: the link in the mail, choosing the new password with it, and what that ends.
 
 mod common;
+mod full_page;
 mod mailed;
 
 use common::{PASSWORD, User};
@@ -970,6 +971,40 @@ async fn a_failing_listener_leaves_no_trace_of_the_link(app: Application) -> lar
         .count()
         .await?;
     assert_eq!(made, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn after_a_reset_the_page_with_the_link_is_left_for_good(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    User::named("Bob").await?;
+    let mail = mail::fake();
+    forgot(&app, "ada@example.com").await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
+    let (ada_token, ada_email) = fragment(&mail);
+    forgot(&app, "bob@example.com").await;
+    mailed::mailed::<ResetPasswordLink>(&mail, 2).await;
+    let (bob_token, bob_email) = fragment(&mail);
+    let chosen = |token: &str, email: &str| json!({ "token": token, "email": email, "password": NEW_PASSWORD, "password_confirmation": NEW_PASSWORD });
+
+    // The page's own visit loads the login as a new document, which keeps neither its policy nor the token...
+    let from_the_page = full_page::inertia_visit(app.put("/reset-password").json(chosen(&ada_token, &ada_email))).await;
+    full_page::assert_full_page(&from_the_page, "/login");
+    assert!(
+        from_the_page.cookie("authentication_device").is_some(),
+        "this browser is a known device"
+    );
+    // ...and a plain form still goes there with a redirect.
+    app.put("/reset-password")
+        .form([
+            ("token", bob_token.as_str()),
+            ("email", bob_email.as_str()),
+            ("password", NEW_PASSWORD),
+            ("password_confirmation", NEW_PASSWORD),
+        ])
+        .await
+        .assert_redirect_to("/login");
 
     Ok(())
 }

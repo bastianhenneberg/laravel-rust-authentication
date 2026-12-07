@@ -21,6 +21,7 @@ use laravel::validation::{ValidRequest, invalid};
 use sha2::{Digest, Sha256};
 
 use crate::events::Registered;
+use crate::full_page::full_page;
 use crate::mail::{AlreadyRegistered, ConfirmSignUp};
 use crate::password_rules::{self, Context, hex, normalized, refusal};
 use crate::passwords::on_app_url;
@@ -186,7 +187,8 @@ pub async fn store<U: AuthenticationUser>(
 /// `PUT /register/confirmation`, with the token from the link in the mail: makes an account of the sign-up with
 /// [`AuthenticationUser::register`], if the password is the one chosen for it. Signs nobody in.
 ///
-/// A JSON client gets `204`, a browser goes to the login.
+/// A JSON client gets `204`, a browser goes to the login. The page's own Inertia visit loads the login as a new page,
+/// which leaves the token and the page's `Referrer-Policy` behind.
 ///
 /// # Errors
 ///
@@ -247,7 +249,9 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
     }
 
     toast::success("authentication.toasts.registered")?;
-    Ok(Redirect::to(laravel::url::route(crate::sessions::store::<U>, ())?).into_response())
+    let to_login = Redirect::to(laravel::url::route(crate::sessions::store::<U>, ())?).into_response();
+
+    Ok(full_page(request, to_login))
 }
 
 /// Deletes the sign-ups nobody confirmed for 7 days, and returns how many.

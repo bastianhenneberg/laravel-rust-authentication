@@ -19,6 +19,7 @@ use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
 
 use crate::device::{self, hex_of};
+use crate::full_page::full_page;
 use crate::login::{Factor, Verified};
 use crate::mail::{MagicLinkMail, SecurityContact};
 use crate::passwords::on_app_url;
@@ -103,7 +104,8 @@ pub async fn store<U: AuthenticationUser>(
 /// The link is spent at once, and with it every other open link of the account; the log notes it. Either way the session
 /// gets a new ID. An account with a second factor goes on to its code as after the password (a JSON client gets `{"two_factor": true}`); one without is signed in as by
 /// `POST /login`. Nothing here asks for the password, so its lock on new devices doesn't apply: the link proves the
-/// mailbox, as a reset does.
+/// mailbox, as a reset does. The page's own Inertia visit loads the next page as a new one, which leaves the token
+/// and the page's `Referrer-Policy` behind.
 ///
 /// # Errors
 ///
@@ -146,7 +148,10 @@ pub async fn update<U: AuthenticationUser>(
         sessions::signed_in(verified, &auth, &session, &home, request, None).await?
     };
 
-    Ok(answer.without_cookie(cookies::new(COOKIE, String::new())))
+    Ok(full_page(
+        request,
+        answer.without_cookie(cookies::new(COOKIE, String::new())),
+    ))
 }
 
 /// A link that wasn't used and still works, found by its token.
