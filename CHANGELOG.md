@@ -4,7 +4,7 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
-## [Unreleased]
+## [0.5.1] - 2026-12-07
 
 Updating from 0.5.0 needs no change in the application.
 
