@@ -33,7 +33,7 @@ async fn without_the_feature_there_are_no_passkeys(app: Application) -> laravel:
     let switched_on = app
         .scope(async || Methods::current().await?.with_passkeys(true).save_without_sudo().await)
         .await;
-    let refused = switched_on.err().map(|error| error.to_string()).unwrap_or_default();
+    let refused = switched_on.err().map_or_default(|error| error.to_string());
     assert!(refused.contains(PASSKEYS_UNAVAILABLE), "{refused}");
 
     // One a build with them left behind...
