@@ -2,7 +2,10 @@
 //! reset, email verification and two-factor authentication, and signing in with a link by mail besides.
 //!
 //! Early release: the API may still change before 1.0. Versions follow semver, so a change that breaks your code
-//! comes with a new minor version (0.x) and a note in CHANGELOG.md.
+//! comes with a new minor version (0.x) and a note in CHANGELOG.md. It is already in use in a real application.
+//! Report vulnerabilities privately as described in [SECURITY.md].
+//!
+//! [SECURITY.md]: https://github.com/bastianhenneberg/laravel-rust-authentication/blob/main/SECURITY.md
 //!
 //! The package signs users in only after every factor their account has: its types leave no way into a session
 //! that skips one. What signs someone in around it, such as `Auth::login` in application code, ends at the next

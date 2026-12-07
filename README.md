@@ -4,7 +4,7 @@ Sign-in for [Laravel for Rust](https://github.com/laravel/rust-framework) applic
 Laravel: login, registration, password reset, email verification and two-factor authentication, and signing in with
 a link by mail besides, and passkeys. [Deutsch](README.de.md)
 
-**Early release.** This package is young, and its API may still change before 1.0. Versions follow semver: a change that breaks your code comes with a new minor version (0.x) and a note in CHANGELOG.md.
+**Early release.** This package is young, and its API may still change before 1.0. Versions follow semver: a change that breaks your code comes with a new minor version (0.x) and a note in CHANGELOG.md. It is already in use in a real application. Report vulnerabilities privately as described in [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-authentication/blob/main/SECURITY.md).
 
 ## What is there
 
