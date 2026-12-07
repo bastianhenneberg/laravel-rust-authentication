@@ -30,11 +30,13 @@ pub use required::{RequireSecondFactor, SET_UP_FIRST};
 
 use crate::events::{RecoveryCodesRegenerated, TwoFactorDisabled, TwoFactorEnabled};
 use crate::mail::{SecurityContact, TwoFactorNews, TwoFactorNotice};
+#[cfg(feature = "passkeys")]
+use crate::passkeys;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
 use crate::throttle::{self, Attempt, Throttled};
 use crate::{AuthenticationUser, Methods, TwoFactor};
-use crate::{device, passkeys, remember, revoke, toast};
+use crate::{device, remember, revoke, toast};
 
 /// The message for a code that doesn't work.
 pub const WRONG_CODE: &str = "The code is invalid.";
@@ -140,7 +142,7 @@ pub async fn has_second_factor(user_id: i64) -> laravel::Result<bool> {
 }
 
 /// The account's second factors in one query: whether its authenticator app is on, and how many passkeys it has.
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", feature = "passkeys"))]
 pub(crate) async fn factors(user_id: i64) -> laravel::Result<(bool, u64)> {
     let row = db::query!(
         "SELECT
@@ -154,6 +156,12 @@ pub(crate) async fn factors(user_id: i64) -> laravel::Result<(bool, u64)> {
     let passkeys: i64 = row.try_get("passkeys")?;
 
     Ok((app > 0, u64::try_from(passkeys).unwrap_or_default()))
+}
+
+/// The account's second factors: whether its authenticator app is on, and no passkeys, as the package has none.
+#[cfg(all(feature = "ui", not(feature = "passkeys")))]
+pub(crate) async fn factors(user_id: i64) -> laravel::Result<(bool, u64)> {
+    Ok((is_on(user_id).await?, 0))
 }
 
 /// When each of the accounts `user_ids` got its first second factor, the authenticator app or a passkey, for those
@@ -180,18 +188,21 @@ pub async fn second_factor_since(user_ids: &[i64]) -> laravel::Result<HashMap<i6
 }
 
 /// The confirmed authenticator apps and the passkeys of the accounts `user_ids`, as `(user_id, since)`, in one query.
+/// Without the `passkeys` feature, passkeys left from a build with it count for nothing: none could sign in.
 fn second_factors(user_ids: &[i64]) -> db::Builder {
-    db::union_all([
-        db::table(TABLE)
-            .filter(col("user_id").is_in(user_ids.to_vec()))
-            .filter(col("confirmed_at").is_not_null())
-            .select(["user_id", "confirmed_at"]),
-        passkeys::added(user_ids),
-    ])
+    let apps = db::table(TABLE)
+        .filter(col("user_id").is_in(user_ids.to_vec()))
+        .filter(col("confirmed_at").is_not_null())
+        .select(["user_id", "confirmed_at"]);
+    #[cfg(feature = "passkeys")]
+    let apps = db::union_all([apps, passkeys::added(user_ids)]);
+
+    apps
 }
 
 /// What the account's first passkey brings, as the app does when it is set up: eight recovery codes if it has none,
 /// and the count of wrong ones, which spends them for new devices at 100. `None` when it had codes already.
+#[cfg(feature = "passkeys")]
 pub(crate) async fn codes_for_passkeys(user_id: i64) -> laravel::Result<Option<RecoveryCodes>> {
     let now = Timestamp::from(laravel::now());
     db::table(TABLE)
@@ -422,6 +433,7 @@ impl Status {
         self.state
     }
 
+    #[cfg(feature = "passkeys")]
     pub(crate) const fn recovery_codes_left(&self) -> u64 {
         self.recovery_codes_left
     }
@@ -585,7 +597,10 @@ pub async fn destroy<U: AuthenticationUser>(
     let user_id = user.auth_id();
     db::transaction(async |_| {
         // The account's passkeys are held, as removing one holds them, so neither counts on the other factor staying...
+        #[cfg(feature = "passkeys")]
         let passkeys = !passkeys::held(user_id).await?.is_empty();
+        #[cfg(not(feature = "passkeys"))]
+        let passkeys = false;
         if !is_on(user_id).await? {
             invalid!(code => NOT_ON);
         }

@@ -75,6 +75,12 @@ struct LoginPage {
 #[laravel::auth::page(login)]
 pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> laravel::Result<laravel::inertia::Page> {
     let methods = crate::Methods::in_effect().await?;
+    #[cfg(feature = "passkeys")]
+    let passkey = (methods.passkeys() && crate::methods::passkeys_available())
+        .then(|| links.login_passkey())
+        .transpose()?;
+    #[cfg(not(feature = "passkeys"))]
+    let passkey = None;
 
     Ok(LoginPage {
         deactivated: session.get::<bool>(DEACTIVATED).unwrap_or_default(),
@@ -85,9 +91,7 @@ pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> larave
         magic_link: (methods.magic_link() != crate::MagicLink::Off)
             .then(|| links.magic_link())
             .transpose()?,
-        passkey: (methods.passkeys() && crate::passkeys::party().is_some())
-            .then(|| links.login_passkey())
-            .transpose()?,
+        passkey,
     }
     .render()
     // A session ended elsewhere, by a theft or an administrator, left the key to the account's pages in this
@@ -183,6 +187,7 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
 
 /// Signs `verified` in for a page's script, which asked the browser for a passkey and goes on by itself: `200` with
 /// `redirect`, where it goes next, as [`signed_in`] would send a browser there, and the cookie of a known device.
+#[cfg(feature = "passkeys")]
 pub(crate) async fn signed_in_for_script<U: AuthenticationUser>(
     verified: login::Verified<U>,
     auth: &Auth<U>,

@@ -18,6 +18,12 @@ Updating from 0.3.0, in the application:
 4. Translate the six new messages in `lang/*/validation.json` (README lists them in German).
 5. Passkeys are off until the sign-in settings switch them on; `APP_URL` has to be HTTPS with a domain name, or
    localhost while developing.
+6. The new default feature `passkeys` brings `webauthn-rs` and with it five crates under MPL-2.0 (`webauthn-rs`,
+   `webauthn-rs-core`, `webauthn-rs-proto`, `webauthn-attestation-ca`, `crypto-glue`): a `cargo deny` with a list of
+   licenses needs an exception for each, which README's License shows. Or leave passkeys out with
+   `default-features = false` (and the features you use); the pages stay the same, without passkeys in them. The
+   migration of step 1 is needed either way: its tables stay unused without the feature, so switching it off or on
+   later needs no migration and loses nothing.
 
 A client of `PUT` on the sign-in settings written for 0.3.0 sends no `passkeys`; the setting keeps its value then.
 
@@ -32,9 +38,15 @@ A client of `PUT` on the sign-in settings written for 0.3.0 sends no `passkeys`;
   another sign-in passed meanwhile, refuses the sign-in and mails the owner. Every new passkey is asked to be one
   the authenticator keeps (`residentKey: "required"`), so security keys sign in without an address too. Removing
   a passkey ends the account's other sessions and forgets its remembered browsers. Signing in with one is
-  throttled per passkey and place, and per place.
+  throttled per passkey and place, and per place. An answer from the page in another site's frame
+  (`crossOrigin`) signs nobody in, and a credential ID longer than WebAuthn's 1023 bytes is refused. A passkey's
+  name has no control or invisible characters, such as a right-to-left override; the zero width joiners that emoji
+  need stay.
+- The feature `passkeys`, on by default, for all of this; without it the package has no passkey routes and no
+  MPL-2.0 crate, the pages show none, and a passkey left from a build with them counts for nothing.
 - `Methods::passkeys` and `Methods::with_passkeys`, off by default; the settings page has its switch. `Methods::save`
-  and `save_without_sudo` refuse to switch them on with `passkeys::UNAVAILABLE` while `APP_URL` can't have passkeys.
+  and `save_without_sudo` refuse to switch them on with `PASSKEYS_UNAVAILABLE` without the feature, or while `APP_URL`
+  can't have passkeys.
 - `Factor::Passkey`; the events `PasskeyAdded`, `PasskeyRenamed`, `PasskeyRemoved` and `PasskeyCloneSuspected`;
   `Kind::PasskeyAdded`, `PasskeyRenamed`, `PasskeyRemoved` and `PasskeyCloneSuspected` in the security log, with their
   texts in both languages; the owner's mails on a passkey added, removed and possibly copied.
@@ -50,12 +62,14 @@ A client of `PUT` on the sign-in settings written for 0.3.0 sends no `passkeys`;
   second factor, and new recovery codes.
 - Switching the app off keeps the recovery codes while the account has a passkey, and is allowed while a second factor
   is required, as long as a passkey stays.
-- An administrator's reset of the second factor removes the account's passkeys too, and its mail says so.
+- An administrator's reset of the second factor, in the browser or with `authentication:reset-two-factor`, removes
+  the account's passkeys too, ends its sessions and forgets its remembered browsers, so whoever signed in with what
+  was lost is signed out; its mail says so.
 - The code step's page has `app` and `passkey`, the login page and the confirmation `passkey`, the security page
   `passkeys`, the settings page `passkeys_available`.
 - The security page's description names how one signs in in general, not the methods one by one.
-- Switching the app off holds the account's passkeys while it decides, as removing a passkey does, so the two at the
-  same moment never leave an account that must have a second factor without one.
+- Switching the app off holds the account's passkeys while it decides, as removing and adding one do, so the two at
+  the same moment never leave an account that must have a second factor without one, nor make 21 passkeys.
 
 ### Fixed
 

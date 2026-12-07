@@ -29,6 +29,9 @@ pub mod magic_link;
 mod mail;
 mod manage;
 mod methods;
+#[cfg(any(feature = "passkeys", feature = "ui"))]
+mod passkey_entry;
+#[cfg(feature = "passkeys")]
 pub mod passkeys;
 pub mod password_rules;
 pub mod passwords;
@@ -70,7 +73,8 @@ pub use mail::{
 };
 pub use manage::ManageProof;
 pub use methods::{
-    LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Methods, OFF_WHILE_MANAGERS_NEED_IT, TwoFactor,
+    LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Methods, OFF_WHILE_MANAGERS_NEED_IT,
+    PASSKEYS_UNAVAILABLE, TwoFactor,
 };
 pub use revoke::revoke_everything;
 pub use sudo::Sudo;
@@ -115,12 +119,17 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "authentication_off_while_managers_need_it",
         methods::OFF_WHILE_MANAGERS_NEED_IT,
     ),
+    #[cfg(feature = "passkeys")]
     ("authentication_passkey_failed", passkeys::FAILED),
+    #[cfg(feature = "passkeys")]
     ("authentication_passkey_expired", passkeys::EXPIRED),
+    #[cfg(feature = "passkeys")]
     ("authentication_too_many_passkeys", passkeys::TOO_MANY),
+    #[cfg(feature = "passkeys")]
     ("authentication_invalid_passkey_name", passkeys::INVALID_NAME),
+    #[cfg(feature = "passkeys")]
     ("authentication_last_passkey", passkeys::LAST_ONE),
-    ("authentication_passkeys_unavailable", passkeys::UNAVAILABLE),
+    ("authentication_passkeys_unavailable", PASSKEYS_UNAVAILABLE),
 ];
 
 /// `english`, one of the [`MESSAGES`] named `name`, in the request's language: the application's translation under
@@ -393,13 +402,8 @@ pub fn account_routes<U: AuthenticationUser>(route: &mut Router) {
     route.put("/two-factor", two_factor::update::<U>);
     route.delete("/two-factor", two_factor::destroy::<U>);
     route.post("/two-factor/recovery-codes", two_factor::regenerate::<U>);
-    route.get("/passkeys", passkeys::index::<U>);
-    route.post("/passkeys", passkeys::store::<U>);
-    route.post("/passkeys/options", passkeys::create::<U>);
-    route.patch("/passkeys/{passkey}", passkeys::update::<U>);
-    route.delete("/passkeys/{passkey}", passkeys::destroy::<U>);
-    route.post("/confirm-password/passkey/options", passkeys::confirm_options::<U>);
-    route.post("/confirm-password/passkey", passkeys::confirm::<U>);
+    #[cfg(feature = "passkeys")]
+    passkeys::account_routes::<U>(route);
     #[cfg(feature = "ui")]
     route.get("/security", security::show::<U>);
 }
@@ -472,13 +476,8 @@ pub fn routes<U: AuthenticationUser>(route: &mut Router) {
             route.delete("/two-factor-challenge", two_factor::challenge::destroy::<U>);
             route.post("/magic-link", magic_link::store::<U>);
             route.post("/magic-link/redeem", magic_link::update::<U>);
-            route.post("/login/passkey/options", passkeys::sign_in::create);
-            route.post("/login/passkey", passkeys::sign_in::store::<U>);
-            route.post(
-                "/two-factor-challenge/passkey/options",
-                passkeys::sign_in::challenge_options::<U>,
-            );
-            route.post("/two-factor-challenge/passkey", passkeys::sign_in::challenge::<U>);
+            #[cfg(feature = "passkeys")]
+            passkeys::sign_in::routes::<U>(route);
             #[cfg(feature = "ui")]
             {
                 route.get("/login", sessions::create);

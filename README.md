@@ -82,8 +82,8 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   `revoke_everything` drop them. The database keeps the token and the browser's cookie only as SHA-256. Using one is
   logged, and the session gets a new ID, also when the code still follows. It passes the lock on new devices, as a
   reset does: it proves the mailbox, not the password.
-- **Passkeys** (WebAuthn Level 3), while the settings switch them on and `APP_URL` is HTTPS with a domain name, or
-  localhost while developing. An account adds one in its security page after sudo, with a name of its choosing, at most
+- **Passkeys** (WebAuthn Level 3), with the `passkeys` feature (on by default), while the settings switch them on and
+  `APP_URL` is HTTPS with a domain name, or localhost while developing. An account adds one in its security page after sudo, with a name of its choosing, at most
   20; renames it any time and removes it after sudo, which signs out its other browsers. A passkey proves both factors
   (NIST SP 800-63B-4 §3.1.7): it signs in alone, without an address, offered in the address field's autofill or at a
   button (`POST /login/passkey/options`, `POST /login/passkey`); it takes the code's place after the password or a link;
@@ -97,7 +97,7 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   recovery codes and signs out its other browsers, as switching on the app does; the last one can't go while the account
   has to keep a second factor. Signing in with a passkey passes the lock on new devices: the lock holds off guessing the
   password, and a passkey can't be guessed. Switching passkeys off keeps those added as a second factor; an
-  administrator's reset of the second factor removes them. The security page tells the browser's password manager which
+  administrator's reset of the second factor removes them and signs the account out everywhere. The security page tells the browser's password manager which
   passkeys still count (WebAuthn Signal API), and the sign-in page tells it of one the site forgot.
 - **A first password.** For an account an administrator created, `passwords::send_first_password_link` mails a link in
   the application's own mail. It takes a `ManageProof`: the administrator may look after this account, as for resetting
@@ -231,6 +231,7 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
 
 | Feature | Default | What it does |
 | --- | --- | --- |
+| `passkeys` | yes | Passkeys, through `webauthn-rs`, which brings five crates under MPL-2.0 (see [License](#license)). Without it the package has no passkey routes, the pages show none, the settings can't switch them on, and a passkey left from a build with them counts for nothing. Its tables stay, so switching the feature off or on needs no migration and loses nothing. |
 | `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
 | `mcp-access` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.2: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
 | `testing` | no | For the application's tests, in its `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, a Have I Been Pwned that knows no password, `testing::breach_service` and `testing::breached` for a test that needs a hit or an outage, and the security log's stored entries as `security_log::SecurityEvent`, which the application itself only reads through `security_log::visible`. What it brings serves tests only and may change in any release, outside semantic versioning. |
@@ -241,10 +242,16 @@ Add the crate, with the pages if you want them, and its helpers for your tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.3", features = ["ui"] }
+laravel-rust-authentication = { version = "0.4", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.3", features = ["testing"] }
+laravel-rust-authentication = { version = "0.4", features = ["testing"] }
+```
+
+Without passkeys, and so without any MPL-2.0 crate in the tree:
+
+```toml
+laravel-rust-authentication = { version = "0.4", default-features = false, features = ["ui"] }
 ```
 
 Implement `AuthenticationUser` for your user type: its address, its name, whether it may sign in, the language of its
@@ -335,9 +342,9 @@ In German, for `lang/de/validation.json`:
     "authentication_passkey_failed": "Der Passkey hat nicht funktioniert. Versuch es noch einmal oder melde dich anders an.",
     "authentication_passkey_expired": "Das hat zu lange gedauert. Versuch es noch einmal.",
     "authentication_too_many_passkeys": "Ein Konto hat höchstens 20 Passkeys. Entferne zuerst einen.",
-    "authentication_invalid_passkey_name": "Gib dem Passkey einen Namen mit höchstens 100 Zeichen.",
+    "authentication_invalid_passkey_name": "Gib dem Passkey einen Namen mit höchstens 100 Zeichen, ohne Steuer- oder unsichtbare Zeichen.",
     "authentication_last_passkey": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, und dies ist sein letzter Passkey.",
-    "authentication_passkeys_unavailable": "Passkeys brauchen APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung."
+    "authentication_passkeys_unavailable": "Passkeys brauchen das Feature passkeys und APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung."
 }
 ```
 
@@ -496,3 +503,32 @@ down while it waits for the answer, that sign-in goes unchecked, as during an ou
 ## License
 
 MIT. The list of common passwords comes from SecLists (MIT); see `LICENSE`.
+
+The `passkeys` feature, on by default, brings `webauthn-rs`, `webauthn-rs-core`, `webauthn-rs-proto`,
+`webauthn-attestation-ca` and `crypto-glue`, which are MPL-2.0: a copyleft per file, which binds only changes to their
+own files, so an application that uses them as they are keeps its own license. A `cargo deny` that allows a list of
+licenses needs them named, one by one so no other MPL crate slips in unseen:
+
+```toml
+[[licenses.exceptions]]
+crate = "webauthn-rs"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-rs-core"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-rs-proto"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-attestation-ca"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "crypto-glue"
+allow = ["MPL-2.0"]
+```
+
+`default-features = false` leaves them out (see [Install](#install)).

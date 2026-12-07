@@ -16,8 +16,11 @@ use laravel::config::app::App;
 use laravel::console::{Console, command};
 
 use crate::account::said;
+#[cfg(feature = "passkeys")]
+use crate::passkeys;
+#[cfg(feature = "passkeys")]
 use crate::security::PasskeyLinks;
-use crate::{AuthenticationUser, magic_link, passkeys, passwords, registration, sessions, two_factor};
+use crate::{AuthenticationUser, magic_link, passwords, registration, sessions, two_factor};
 
 /// A page of the account: kept encrypted in the browser's history, so the back button after signing out shows none of
 /// it, and kept in no cache (OWASP ASVS 14.3.2). Its props can hold a secret, such as recovery codes.
@@ -37,12 +40,15 @@ pub struct Links {
     challenge: Link,
     magic_link: Link,
     redeem_magic_link: Link,
+    #[cfg(feature = "passkeys")]
     login_passkey: Passkey,
+    #[cfg(feature = "passkeys")]
     challenge_passkey: Passkey,
 }
 
 type Link = fn() -> laravel::Result<String>;
 
+#[cfg(feature = "passkeys")]
 type Passkey = fn() -> laravel::Result<PasskeyLinks>;
 
 impl Links {
@@ -56,12 +62,14 @@ impl Links {
             challenge: || laravel::url::route(two_factor::challenge::store::<U>, ()),
             magic_link: || laravel::url::route(magic_link::store::<U>, ()),
             redeem_magic_link: || laravel::url::route(magic_link::update::<U>, ()),
+            #[cfg(feature = "passkeys")]
             login_passkey: || {
                 Ok(PasskeyLinks::new(
                     laravel::url::route(passkeys::sign_in::create, ())?,
                     laravel::url::route(passkeys::sign_in::store::<U>, ())?,
                 ))
             },
+            #[cfg(feature = "passkeys")]
             challenge_passkey: || {
                 Ok(PasskeyLinks::new(
                     laravel::url::route(passkeys::sign_in::challenge_options::<U>, ())?,
@@ -103,10 +111,12 @@ impl Links {
         (self.redeem_magic_link)()
     }
 
+    #[cfg(feature = "passkeys")]
     pub(crate) fn login_passkey(&self) -> laravel::Result<PasskeyLinks> {
         (self.login_passkey)()
     }
 
+    #[cfg(feature = "passkeys")]
     pub(crate) fn challenge_passkey(&self) -> laravel::Result<PasskeyLinks> {
         (self.challenge_passkey)()
     }

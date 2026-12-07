@@ -22,6 +22,10 @@ use totp_rs::Totp;
 
 /// The TypeScript the pages read their props from, as `wayfinder:generate` writes it into an application: checked in
 /// at `resources/js/wayfinder`, so the pages are type-checked here. `AUTHENTICATION_BLESS=1` writes it anew.
+///
+/// It is the default build's, with passkeys: without them the page props are the same, and only the route actions of
+/// signing in with a passkey, which no page imports, are missing.
+#[cfg(feature = "passkeys")]
 #[laravel::test(app = common::create)]
 async fn the_types_of_the_pages_are_current(app: Application) -> laravel::Result<()> {
     let command = if std::env::var_os("AUTHENTICATION_BLESS").is_some() {

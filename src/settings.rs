@@ -80,7 +80,7 @@ pub async fn edit<U: AuthenticationUser>(
             action: laravel::url::route(update::<U>, ())?,
             confirmation: crate::security::Confirmation::of(&*user, &session).await?,
             mail_works: crate::MailWorks::now().await?,
-            passkeys_available: crate::passkeys::party().is_some(),
+            passkeys_available: crate::methods::passkeys_available(),
         };
         return Ok(crate::ui::of_the_account(page.render()).into_response());
     }

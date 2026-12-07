@@ -90,8 +90,8 @@ einem Link per Mail und Passkeys. [English](README.md)
   neues Passwort und `revoke_everything` verwerfen sie. Die Datenbank kennt das Token und das Cookie des Browsers nur
   als SHA-256. Die Benutzung wird protokolliert, und die Sitzung bekommt eine neue ID, auch wenn der Code noch folgt.
   Er kommt an der Sperre für neue Geräte vorbei, wie ein Zurücksetzen: Er beweist das Postfach, nicht das Passwort.
-- **Passkeys** (WebAuthn Level 3), solange die Einstellungen sie einschalten und `APP_URL` HTTPS mit Domainnamen ist,
-  oder localhost während der Entwicklung. Ein Konto fügt auf seiner Sicherheitsseite nach Sudo einen hinzu, mit einem
+- **Passkeys** (WebAuthn Level 3), mit dem Feature `passkeys` (standardmäßig an), solange die Einstellungen sie
+  einschalten und `APP_URL` HTTPS mit Domainnamen ist, oder localhost während der Entwicklung. Ein Konto fügt auf seiner Sicherheitsseite nach Sudo einen hinzu, mit einem
   Namen seiner Wahl, höchstens 20; benennt ihn jederzeit um und entfernt ihn nach Sudo, was seine anderen Browser
   abmeldet. Ein Passkey beweist beide Faktoren (NIST SP 800-63B-4 §3.1.7): Er meldet allein an, ohne Adresse, angeboten
   im Autofill des Adressfelds oder an einem Knopf (`POST /login/passkey/options`, `POST /login/passkey`); er tritt nach
@@ -106,7 +106,7 @@ einem Link per Mail und Passkeys. [English](README.md)
   Ersatzcodes und meldet seine anderen Browser ab, wie das Einschalten der App; der letzte kann nicht gehen, solange das
   Konto einen zweiten Faktor behalten muss. Die Anmeldung mit Passkey kommt an der Sperre für neue Geräte vorbei: Die
   Sperre hält vom Raten des Passworts ab, und einen Passkey kann man nicht raten. Passkeys abzuschalten lässt die
-  hinzugefügten als zweiten Faktor gelten; das Zurücksetzen des zweiten Faktors durch einen Administrator entfernt sie.
+  hinzugefügten als zweiten Faktor gelten; das Zurücksetzen des zweiten Faktors durch einen Administrator entfernt sie und meldet das Konto überall ab.
   Die Sicherheitsseite sagt dem Passwortmanager des Browsers, welche Passkeys noch gelten (WebAuthn Signal API), und die
   Anmeldeseite sagt ihm, wenn die Seite einen vergessen hat.
 - **Ein erstes Passwort.** Für ein Konto, das ein Administrator angelegt hat, schickt
@@ -257,6 +257,7 @@ einem Link per Mail und Passkeys. [English](README.md)
 
 | Feature | Vorgabe | Was es tut |
 | --- | --- | --- |
+| `passkeys` | ja | Passkeys, über `webauthn-rs`, das fünf Crates unter MPL-2.0 mitbringt (siehe [Lizenz](#lizenz)). Ohne es hat das Paket keine Passkey-Routen, die Seiten zeigen keine, die Einstellungen können sie nicht einschalten, und ein Passkey aus einem Build mit ihnen zählt nichts. Seine Tabellen bleiben, sodass das Feature ab- oder anzuschalten keine Migration braucht und nichts verliert. |
 | `ui` | nein | Die Seiten zum Anmelden, für die Sicherheit des Kontos und die Einstellungen, mit Inertia gerendert, und `laravel authentication:ui`. Ohne es antworten dieselben Routen mit JSON. |
 | `mcp-access` | nein | `ManageProof::by_token`, für eine Anwendung, die MCP mit `laravel-rust-mcp-access` 0.2 anbietet: Das Token eines Verwalters, das schreiben darf, schickt einen Link zu einem ersten Passwort, wie sein Sudo im Browser. Eine Anmelde-Einstellung zu öffnen bleibt im Browser. |
 | `testing` | nein | Für die Tests der Anwendung, in ihren `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, ein Have I Been Pwned, das kein Passwort kennt, `testing::breach_service` und `testing::breached` für einen Test, der einen Treffer oder einen Ausfall braucht, und die gespeicherten Einträge des Sicherheitsprotokolls als `security_log::SecurityEvent`, die die Anwendung selbst nur über `security_log::visible` liest. Was es bringt, dient nur Tests und kann sich mit jeder Version ändern, außerhalb der semantischen Versionierung. |
@@ -267,10 +268,16 @@ Das Crate hinzufügen, mit den Seiten, wenn man sie will, und seinen Hilfen für
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.3", features = ["ui"] }
+laravel-rust-authentication = { version = "0.4", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.3", features = ["testing"] }
+laravel-rust-authentication = { version = "0.4", features = ["testing"] }
+```
+
+Ohne Passkeys, und damit ohne MPL-2.0-Crate im Baum:
+
+```toml
+laravel-rust-authentication = { version = "0.4", default-features = false, features = ["ui"] }
 ```
 
 `AuthenticationUser` für den Benutzertyp umsetzen: seine Adresse, sein Name, ob er sich anmelden darf, die Sprache
@@ -361,9 +368,9 @@ Auf Deutsch, für `lang/de/validation.json`:
     "authentication_passkey_failed": "Der Passkey hat nicht funktioniert. Versuch es noch einmal oder melde dich anders an.",
     "authentication_passkey_expired": "Das hat zu lange gedauert. Versuch es noch einmal.",
     "authentication_too_many_passkeys": "Ein Konto hat höchstens 20 Passkeys. Entferne zuerst einen.",
-    "authentication_invalid_passkey_name": "Gib dem Passkey einen Namen mit höchstens 100 Zeichen.",
+    "authentication_invalid_passkey_name": "Gib dem Passkey einen Namen mit höchstens 100 Zeichen, ohne Steuer- oder unsichtbare Zeichen.",
     "authentication_last_passkey": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, und dies ist sein letzter Passkey.",
-    "authentication_passkeys_unavailable": "Passkeys brauchen APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung."
+    "authentication_passkeys_unavailable": "Passkeys brauchen das Feature passkeys und APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung."
 }
 ```
 
@@ -533,3 +540,33 @@ Anmeldung ungeprüft, wie bei einem Ausfall; die nächste fragt wieder.
 ## Lizenz
 
 MIT. Die Liste häufiger Passwörter stammt aus SecLists (MIT); siehe `LICENSE`.
+
+Das Feature `passkeys`, standardmäßig an, bringt `webauthn-rs`, `webauthn-rs-core`, `webauthn-rs-proto`,
+`webauthn-attestation-ca` und `crypto-glue` mit, die unter MPL-2.0 stehen: ein Copyleft je Datei, das nur Änderungen an
+ihren eigenen Dateien bindet, sodass eine Anwendung, die sie unverändert nutzt, ihre eigene Lizenz behält. Ein
+`cargo deny`, das eine Liste von Lizenzen erlaubt, braucht sie benannt, einzeln, damit kein anderes MPL-Crate
+unbemerkt hineinrutscht:
+
+```toml
+[[licenses.exceptions]]
+crate = "webauthn-rs"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-rs-core"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-rs-proto"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "webauthn-attestation-ca"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+crate = "crypto-glue"
+allow = ["MPL-2.0"]
+```
+
+`default-features = false` lässt sie weg (siehe [Installieren](#installieren)).

@@ -36,9 +36,16 @@ pub struct Assertion {
 impl Assertion {
     /// The answer as WebAuthn has it: [`FAILED`] on `passkey` when it isn't one.
     pub(super) fn credential(&self) -> laravel::Result<PublicKeyCredential> {
-        let Ok(credential) = serde_json::from_value(self.credential.clone()) else {
+        let Ok(credential) = serde_json::from_value::<PublicKeyCredential>(self.credential.clone()) else {
             invalid!(passkey => FAILED);
         };
+        // WebAuthn leaves the check to the relying party, and webauthn-rs makes it only when a passkey is added: a page
+        // of another site that frames this one doesn't sign in with it...
+        let framed = serde_json::from_slice::<serde_json::Value>(&credential.response.client_data_json)
+            .is_ok_and(|client_data| client_data["crossOrigin"] == true);
+        if framed {
+            invalid!(passkey => FAILED);
+        }
 
         Ok(credential)
     }
@@ -52,6 +59,14 @@ impl Assertion {
             .take(64)
             .collect()
     }
+}
+
+/// The routes that sign in with a passkey, among the guests' [`routes`](crate::routes).
+pub(crate) fn routes<U: AuthenticationUser>(route: &mut Router) {
+    route.post("/login/passkey/options", create);
+    route.post("/login/passkey", store::<U>);
+    route.post("/two-factor-challenge/passkey/options", challenge_options::<U>);
+    route.post("/two-factor-challenge/passkey", challenge::<U>);
 }
 
 /// The relying party while the settings let passkeys sign in; `404` otherwise.

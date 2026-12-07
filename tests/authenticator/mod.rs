@@ -21,7 +21,8 @@ const ATTESTED: u8 = 0x40;
 #[derive(Clone)]
 pub struct Authenticator {
     key: SigningKey,
-    credential_id: Vec<u8>,
+    /// Its credential ID.
+    pub credential_id: Vec<u8>,
     /// The user handle it was made with.
     user_handle: Option<String>,
     /// The signature counter; 0 for a synced passkey, which counts nothing.
@@ -36,6 +37,8 @@ pub struct Authenticator {
     pub verified: bool,
     /// Whether it is synced to other devices.
     pub synced: bool,
+    /// The site whose frame holds the page that asked, if another one does.
+    pub top_origin: Option<String>,
 }
 
 impl Authenticator {
@@ -53,6 +56,7 @@ impl Authenticator {
             rp_id: "localhost".to_owned(),
             verified: true,
             synced: false,
+            top_origin: None,
         }
     }
 
@@ -164,7 +168,8 @@ impl Authenticator {
             "type": kind,
             "challenge": challenge,
             "origin": self.origin,
-            "crossOrigin": false,
+            "crossOrigin": self.top_origin.is_some(),
+            "topOrigin": self.top_origin,
         }))
         .unwrap_or_default()
     }

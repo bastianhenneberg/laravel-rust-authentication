@@ -184,6 +184,23 @@ pub const LOOSENING_NEEDS_SUDO: &str = "Opening a sign-in setting needs the pass
 pub const OFF_WHILE_MANAGERS_NEED_IT: &str =
     "Two-factor sign-in can't be off while those who manage accounts need it. Switch that off first.";
 
+/// The message for switching passkeys on where they can't work: the package was built without its `passkeys` feature,
+/// or `APP_URL` can't have any.
+pub const PASSKEYS_UNAVAILABLE: &str =
+    "Passkeys need the passkeys feature, and APP_URL on HTTPS with a domain name or on localhost while developing.";
+
+/// Whether passkeys can work here: the package was built with them, and `APP_URL` is an address they work at.
+#[cfg(feature = "passkeys")]
+pub(crate) fn passkeys_available() -> bool {
+    crate::passkeys::party().is_some()
+}
+
+/// Whether passkeys can work here: never, as the package was built without them.
+#[cfg(not(feature = "passkeys"))]
+pub(crate) const fn passkeys_available() -> bool {
+    false
+}
+
 impl Methods {
     /// The settings as stored; read from the store once per request however often asked.
     ///
@@ -366,7 +383,7 @@ impl Methods {
     ///
     /// # Errors
     ///
-    /// [`UNAVAILABLE`](crate::passkeys::UNAVAILABLE) on `passkeys` for switching passkeys on while `APP_URL` can't
+    /// [`PASSKEYS_UNAVAILABLE`] on `passkeys` for switching passkeys on while `APP_URL` can't
     /// have them; when the feature store can't be read or written.
     pub async fn save<U: AuthenticationUser>(self, sudo: &Sudo<'_, U>, request: &Request) -> laravel::Result<()> {
         let before = Self::current().await?;
@@ -390,7 +407,7 @@ impl Methods {
     /// # Errors
     ///
     /// `403` with [`LOOSENING_NEEDS_SUDO`] for a change that opens something, and nothing is stored;
-    /// [`UNAVAILABLE`](crate::passkeys::UNAVAILABLE) on `passkeys` for switching passkeys on while `APP_URL` can't have
+    /// [`PASSKEYS_UNAVAILABLE`] on `passkeys` for switching passkeys on while `APP_URL` can't have
     /// them; or when the feature store can't be read or written.
     pub async fn save_without_sudo(self) -> laravel::Result<()> {
         let before = Self::current().await?;
@@ -408,8 +425,8 @@ impl Methods {
         if self.holds_back_managers() {
             invalid!(two_factor => OFF_WHILE_MANAGERS_NEED_IT);
         }
-        if self.passkeys && !before.passkeys && crate::passkeys::party().is_none() {
-            invalid!(passkeys => crate::passkeys::UNAVAILABLE);
+        if self.passkeys && !before.passkeys && !passkeys_available() {
+            invalid!(passkeys => PASSKEYS_UNAVAILABLE);
         }
 
         feature::activate_with(methods, serde_json::to_value(self)?).await

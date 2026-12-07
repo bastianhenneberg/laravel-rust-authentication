@@ -219,12 +219,17 @@ pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> larave
     let Some(waiting) = session.get::<Waiting>(KEY) else {
         return Ok(Redirect::to(links.login()?).into_response());
     };
-    let has_passkeys = crate::passkeys::count(waiting.user).await? > 0 && crate::passkeys::party().is_some();
+    #[cfg(feature = "passkeys")]
+    let passkey = (crate::passkeys::count(waiting.user).await? > 0 && crate::methods::passkeys_available())
+        .then(|| links.challenge_passkey())
+        .transpose()?;
+    #[cfg(not(feature = "passkeys"))]
+    let passkey = None;
 
     Ok(ChallengePage {
         action: links.challenge()?,
         app: super::is_on(waiting.user).await?,
-        passkey: has_passkeys.then(|| links.challenge_passkey()).transpose()?,
+        passkey,
     }
     .render()
     .into_response())

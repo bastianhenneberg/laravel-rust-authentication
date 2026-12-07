@@ -1,5 +1,6 @@
 //! Passkeys: adding, renaming and removing them, signing in with one alone or after the password, confirming with one,
 //! and every way an answer must be refused: another page, another account, an old challenge, a copied key.
+#![cfg(feature = "passkeys")]
 
 mod authenticator;
 mod common;
@@ -9,13 +10,15 @@ use authenticator::Authenticator;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::{PASSWORD, User};
+use laravel::db::sqlx::AssertSqlSafe;
 use laravel::db::{self, col, values};
 use laravel::model::update;
-use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use laravel::testing::{TestRequest, TestResponse};
 use laravel::{event, mail};
+use laravel_rust_authentication::PASSKEYS_UNAVAILABLE;
 use laravel_rust_authentication::events::{PasskeyAdded, PasskeyCloneSuspected, PasskeyRemoved, PasskeyRenamed};
-use laravel_rust_authentication::passkeys::{EXPIRED, FAILED, INVALID_NAME, LAST_ONE, TOO_MANY, UNAVAILABLE};
+use laravel_rust_authentication::passkeys::{EXPIRED, FAILED, INVALID_NAME, LAST_ONE, TOO_MANY};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::two_factor::{self, CODE_REQUIRED};
 use laravel_rust_authentication::{MagicLink, MagicLinkMail, Methods, TwoFactor, TwoFactorNotice};
@@ -31,11 +34,14 @@ async fn passkeys_on(app: &Application) -> laravel::Result<()> {
 
 /// Stores `methods` as they are, past every check of the settings page.
 async fn store_methods(app: &Application, methods: Methods) -> laravel::Result<()> {
-    app.scope(Methods::current).await?;
-    db::table("features")
-        .filter(col("name").eq("authentication_methods"))
-        .update(values! { value: serde_json::to_string(&methods)? })
-        .await?;
+    app.scope(async || {
+        Methods::current().await?;
+        db::table("features")
+            .filter(col("name").eq("authentication_methods"))
+            .update(values! { value: serde_json::to_string(&methods)? })
+            .await
+    })
+    .await?;
 
     Ok(())
 }
@@ -205,7 +211,7 @@ async fn passkeys_need_an_app_url_with_a_domain(app: Application) -> laravel::Re
         }))
         .await;
 
-    assert_refused(&refused, "passkeys", UNAVAILABLE);
+    assert_refused(&refused, "passkeys", PASSKEYS_UNAVAILABLE);
     assert!(!app.scope(Methods::current).await?.passkeys());
 
     Ok(())
@@ -378,7 +384,8 @@ async fn a_name_is_required_short_and_kept_on_retry(app: Application) -> laravel
             .await;
         assert_refused(&refused, "name", "The name field is required.");
     }
-    for name in [&"a".repeat(101), "line\nbreak"] {
+    // A right-to-left override turns the name around, a zero width space hides in it...
+    for name in [&"a".repeat(101), "line\nbreak", "\u{202E}yekssap", "pass\u{200B}key"] {
         let refused = app
             .post("/profile/passkeys")
             .with_cookies_from(&session)
@@ -425,7 +432,48 @@ async fn a_new_passkey_has_to_answer_this_request_on_this_page(app: Application)
     let unverified = &mut Authenticator::new(3);
     unverified.verified = false;
     assert_refused(&add(&app, &session, unverified, "No PIN").await, "passkey", FAILED);
+
+    let too_long = &mut Authenticator::new(4);
+    too_long.credential_id = vec![7; 1024];
+    assert_refused(&add(&app, &session, too_long, "Too long").await, "passkey", FAILED);
     assert_eq!(stored(&ada).await?, 0);
+
+    let longest = &mut Authenticator::new(5);
+    longest.credential_id = vec![7; 1023];
+    add(&app, &session, longest, "Longest").await.assert_created();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_new_passkey_goes_to_the_account_that_asked_for_it(app: Application) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    let ada = User::named("Ada").await?;
+    let grace = User::named("Grace").await?;
+    let browser = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    let options = app
+        .post("/profile/passkeys/options")
+        .with_cookies_from(&browser)
+        .json(json!({}))
+        .await;
+    let credential = Authenticator::new(1).register(&options.json());
+
+    // Someone else signs in on the same browser before the device answers...
+    let grace_session = app
+        .post("/login")
+        .with_cookies_from(&options)
+        .json(json!({ "email": "grace@example.com", "password": PASSWORD }))
+        .await;
+    grace_session.assert_no_content();
+    let grace_session = with_sudo(&app, &grace_session).await;
+    let refused = app
+        .post("/profile/passkeys")
+        .with_cookies_from(&grace_session)
+        .json(json!({ "name": "Ada's", "credential": credential }))
+        .await;
+
+    assert_refused(&refused, "passkey", EXPIRED);
+    assert_eq!((stored(&ada).await?, stored(&grace).await?), (0, 0));
 
     Ok(())
 }
@@ -502,7 +550,7 @@ async fn a_passkey_is_renamed_by_its_owner_only(app: Application) -> laravel::Re
     let renamed = app
         .patch(format!("/profile/passkeys/{id}"))
         .with_cookies_from(&ada_session)
-        .json(json!({ "name": "Work laptop" }))
+        .json(json!({ "name": "Work laptop \u{1F469}\u{200D}\u{1F4BB}" }))
         .await;
     renamed.assert_no_content();
     assert_refused(
@@ -518,7 +566,7 @@ async fn a_passkey_is_renamed_by_its_owner_only(app: Application) -> laravel::Re
         .filter(col("id").eq(id))
         .value::<String>("name")
         .await?;
-    assert_eq!(name.as_deref(), Some("Work laptop"));
+    assert_eq!(name.as_deref(), Some("Work laptop \u{1F469}\u{200D}\u{1F4BB}"));
     events.assert_dispatched_where::<PasskeyRenamed>(|event| event.user_id == ada.id && event.passkey_id == id);
     assert_eq!(logged(Kind::PasskeyRenamed).await?, 1);
 
@@ -708,6 +756,11 @@ async fn a_page_that_imitates_the_application_gets_nothing(app: Application) -> 
     let mut unverified = key.clone();
     unverified.verified = false;
     assert_refused(&sign_in_with(&app, &mut unverified).await, "passkey", FAILED);
+
+    // The application's own page, in a frame of another site...
+    let mut framed = key.clone();
+    framed.top_origin = Some("https://evil.example".to_owned());
+    assert_refused(&sign_in_with(&app, &mut framed).await, "passkey", FAILED);
 
     sign_in_with(&app, key).await.assert_ok();
 
@@ -1308,39 +1361,217 @@ async fn app_on(app: &Application, session: &TestResponse) {
         .assert_ok();
 }
 
-#[laravel::test(app = common::create)]
-async fn the_app_and_the_last_passkey_never_both_go_at_once(app: Application) -> laravel::Result<()> {
+/// The test application without a copy of the database, whose connection makes and drops [`on_own_database`]'s.
+fn database_server() -> Application {
+    common::application().create()
+}
+
+/// The test application on a database of its own, made and migrated now and dropped with the returned guard.
+///
+/// A test's rows roll back on its one connection, where requests at the same moment take turns: these need rows that
+/// are committed, so each request runs on a connection of its own.
+async fn on_own_database(name: &str) -> laravel::Result<(Application, OwnDatabase)> {
+    let server = db::default_connection()?.outside_transaction();
+    server
+        .query(AssertSqlSafe(format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")))
+        .unprepared()
+        .await?;
+    server
+        .query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
+        .unprepared()
+        .await?;
+    let base = std::env::var("DATABASE_URL").unwrap_or_default();
+    let url = format!(
+        "{}/{name}",
+        base.rsplit_once('/').map_or(base.as_str(), |(server, _)| server)
+    );
+    let app = common::application()
+        .with_envs([("FEATURE_STORE", "database"), ("DATABASE_URL", url.as_str())])
+        .create();
+    app.command("migrate").await.assert_successful();
+
+    Ok((app, OwnDatabase(name.to_owned())))
+}
+
+/// Drops its database when the test ends, passed or not.
+struct OwnDatabase(String);
+
+impl OwnDatabase {
+    async fn drop_now(self) -> laravel::Result<()> {
+        db::default_connection()?
+            .outside_transaction()
+            .query(AssertSqlSafe(format!(
+                "DROP DATABASE IF EXISTS {} WITH (FORCE)",
+                self.0
+            )))
+            .unprepared()
+            .await?;
+        Ok(())
+    }
+}
+
+/// Runs `first` and `second` at once, while the test holds the rows of `user`'s account, passkeys, handle and app:
+/// whatever each reads before it waits, it reads before the other has written, as a new passkey waits for its account.
+/// The rows go once both wait, or after two seconds, when one didn't need to.
+async fn at_once(
+    app: &Application,
+    user_id: i64,
+    first: TestRequest,
+    second: TestRequest,
+) -> laravel::Result<(TestResponse, TestResponse)> {
+    let held = app.scope(async || {
+        db::transaction(async |_| {
+            for (table, key) in [
+                ("users", "id"),
+                ("authentication_passkey_handles", "user_id"),
+                (TABLE, "user_id"),
+                ("authentication_two_factor", "user_id"),
+            ] {
+                db::table(table)
+                    .filter(col(key).eq(user_id))
+                    .select([key])
+                    .lock_for_update()
+                    .get::<(i64,)>()
+                    .await?;
+            }
+            let watching = db::default_connection()?.outside_transaction();
+            for _ in 0..100 {
+                let waiting = watching
+                    .query(
+                        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() \
+                         AND wait_event_type = 'Lock'",
+                    )
+                    .scalar::<i64>()
+                    .await?;
+                if waiting == Some(2) {
+                    break;
+                }
+                laravel::task::sleep(20.milliseconds()).await;
+            }
+            Ok(())
+        })
+        .await
+    });
+    let (held, first, second) = laravel::task::join!(held, first.into_future(), second.into_future());
+    held?;
+
+    Ok((first, second))
+}
+
+fn statuses(first: &TestResponse, second: &TestResponse) -> [u16; 2] {
+    let mut statuses = [first.status().as_u16(), second.status().as_u16()];
+    statuses.sort_unstable();
+    statuses
+}
+
+/// An account that has to have a second factor, with the authenticator app and `passkeys`, signed in with sudo.
+async fn required_with_passkeys(
+    app: &Application,
+    passkeys: u8,
+) -> laravel::Result<(User, TestResponse, Vec<(i64, Authenticator)>)> {
     store_methods(
-        &app,
+        app,
         Methods::default()
             .with_passkeys(true)
             .with_two_factor(TwoFactor::Required),
     )
     .await?;
-    let ada = User::named("Ada").await?;
-    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
-    let added = add(&app, &session, &mut Authenticator::new(1), "MacBook").await;
-    let id = added.json()["id"].as_i64().unwrap_or_default();
+    let ada = app.scope(async || User::named("Ada").await).await?;
+    let session = with_sudo(app, &signed_in(app, "ada@example.com").await).await;
+    let mut added = Vec::new();
+    for seed in 1..=passkeys {
+        let mut key = Authenticator::new(seed);
+        let response = add(app, &session, &mut key, &format!("Key {seed}")).await;
+        added.push((response.json()["id"].as_i64().unwrap_or_default(), key));
+    }
+
+    Ok((ada, session, added))
+}
+
+#[laravel::test(app = database_server)]
+async fn the_app_and_the_last_passkey_never_both_go_at_once(_server: Application) -> laravel::Result<()> {
+    let (app, database) = on_own_database("passkey_race_app_off").await?;
+    let (ada, session, added) = required_with_passkeys(&app, 1).await?;
     let session = confirm_with_passkey(&app, &session, 1).await;
     app_on(&app, &session).await;
 
-    let (app_off, passkey_off) = laravel::task::join!(
+    let (app_off, passkey_off) = at_once(
+        &app,
+        ada.id,
         app.delete("/profile/two-factor")
             .with_cookies_from(&session)
-            .json(json!({}))
-            .into_future(),
-        app.delete(format!("/profile/passkeys/{id}"))
+            .json(json!({})),
+        app.delete(format!("/profile/passkeys/{}", added[0].0))
             .with_cookies_from(&session)
-            .json(json!({}))
-            .into_future(),
+            .json(json!({})),
+    )
+    .await?;
+
+    assert_eq!(statuses(&app_off, &passkey_off), [204, 422]);
+    assert!(
+        app.scope(async || two_factor::has_second_factor(ada.id).await).await?,
+        "one of the two stays"
     );
 
-    let mut statuses = [app_off.status().as_u16(), passkey_off.status().as_u16()];
-    statuses.sort_unstable();
-    assert_eq!(statuses, [204, 422]);
-    assert!(two_factor::has_second_factor(ada.id).await?, "one of the two stays");
+    database.drop_now().await
+}
 
-    Ok(())
+#[laravel::test(app = database_server)]
+async fn the_last_two_passkeys_never_both_go_at_once(_server: Application) -> laravel::Result<()> {
+    let (app, database) = on_own_database("passkey_race_last_two").await?;
+    let (ada, session, added) = required_with_passkeys(&app, 2).await?;
+
+    let (first, second) = at_once(
+        &app,
+        ada.id,
+        app.delete(format!("/profile/passkeys/{}", added[0].0))
+            .with_cookies_from(&session)
+            .json(json!({})),
+        app.delete(format!("/profile/passkeys/{}", added[1].0))
+            .with_cookies_from(&session)
+            .json(json!({})),
+    )
+    .await?;
+
+    assert_eq!(statuses(&first, &second), [204, 422]);
+    assert_eq!(app.scope(async || stored(&ada).await).await?, 1);
+
+    database.drop_now().await
+}
+
+#[laravel::test(app = database_server)]
+async fn two_passkeys_added_at_once_never_make_twenty_one(_server: Application) -> laravel::Result<()> {
+    let (app, database) = on_own_database("passkey_race_twenty").await?;
+    let (ada, session, mut added) = required_with_passkeys(&app, 19).await?;
+    let other = sign_in_with(&app, &mut added[0].1).await;
+    let other = confirm_with_passkey(&app, &other, 1).await;
+    let mut answers = Vec::new();
+    for (browser, seed) in [(&session, 20), (&other, 21)] {
+        let options = app
+            .post("/profile/passkeys/options")
+            .with_cookies_from(browser)
+            .json(json!({}))
+            .await;
+        options.assert_ok();
+        answers.push(Authenticator::new(seed).register(&options.json()));
+    }
+
+    let (first, second) = at_once(
+        &app,
+        ada.id,
+        app.post("/profile/passkeys")
+            .with_cookies_from(&session)
+            .json(json!({ "name": "Key 20", "credential": answers[0] })),
+        app.post("/profile/passkeys")
+            .with_cookies_from(&other)
+            .json(json!({ "name": "Key 21", "credential": answers[1] })),
+    )
+    .await?;
+
+    assert_eq!(statuses(&first, &second), [201, 422]);
+    assert_eq!(app.scope(async || stored(&ada).await).await?, 20);
+
+    database.drop_now().await
 }
 
 #[laravel::test(app = common::create)]
@@ -1411,6 +1642,40 @@ async fn the_user_handle_is_random_and_since_counts_passkeys(app: Application) -
         two_factor::enabled_since(&[ada.id]).await?.is_empty(),
         "the app's stays as it was"
     );
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn a_reset_signs_out_whoever_signed_in_with_the_lost_passkey(app: Application) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    let mut root = User::named("Root").await?;
+    let ada = User::named("Ada").await?;
+    update!(root { is_admin: true }).await?;
+    let (root_session, _) = with_passkey(&app, "root@example.com", &mut Authenticator::new(1)).await;
+    let lost = &mut Authenticator::new(2);
+    with_passkey(&app, "ada@example.com", lost).await;
+    let options = app.post("/login/passkey/options").json(json!({})).await;
+    let stranger = app
+        .post("/login/passkey")
+        .with_cookies_from(&options)
+        .json(json!({ "credential": lost.sign(&options.json()), "remember": true }))
+        .await;
+    stranger.assert_ok();
+
+    app.delete(format!("/admin/users/{}/two-factor", ada.id))
+        .with_cookies_from(&root_session)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    home(&app, &stranger).await.assert_unauthorized();
+    let remembered = db::table("authentication_remembered_devices")
+        .filter(col("user_id").eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(remembered, 0);
+    home(&app, &root_session).await.assert_ok();
 
     Ok(())
 }

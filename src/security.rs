@@ -6,7 +6,9 @@ use laravel_rust_wayfinder::Page;
 use serde::Serialize;
 
 use crate::devices::{self, Devices};
-use crate::passkeys::{self, PasskeyEntry};
+use crate::passkey_entry::PasskeyEntry;
+#[cfg(feature = "passkeys")]
+use crate::passkeys;
 use crate::two_factor::{self, Status, challenge};
 use crate::{AuthenticationUser, Methods, TwoFactor, passwords, security_log, sudo};
 
@@ -18,6 +20,7 @@ pub struct PasskeyLinks {
     verify: String,
 }
 
+#[cfg(feature = "passkeys")]
 impl PasskeyLinks {
     pub(crate) const fn new(options: String, verify: String) -> Self {
         Self { options, verify }
@@ -47,6 +50,7 @@ impl Confirmation {
     /// Fails when the route to confirm has no URL or the second factor can't be looked up.
     pub async fn of<U: AuthenticationUser>(user: &U, session: &Session) -> laravel::Result<Self> {
         let (app, passkeys_added) = two_factor::factors(user.auth_id()).await?;
+        #[cfg(feature = "passkeys")]
         let passkey = if passkeys_added > 0 && passkeys::party().is_some() {
             Some(PasskeyLinks::new(
                 laravel::url::route(passkeys::confirm_options::<U>, ())?,
@@ -55,6 +59,8 @@ impl Confirmation {
         } else {
             None
         };
+        #[cfg(not(feature = "passkeys"))]
+        let passkey = None;
 
         Ok(Self {
             action: laravel::url::route(sudo::store::<U>, ())?,
@@ -149,12 +155,17 @@ pub async fn show<U: AuthenticationUser>(
 ) -> laravel::Result<laravel::inertia::Page> {
     let status = two_factor::status(&*user, &session).await?;
     let required = two_factor::required_for(&*user).await?;
+    let app_on = status.state() == two_factor::State::On;
+    #[cfg(feature = "passkeys")]
     let app = App {
-        on: status.state() == two_factor::State::On,
+        on: app_on,
         recovery_codes_left: status.recovery_codes_left(),
         required,
     };
+    #[cfg(feature = "passkeys")]
     let list = passkeys::of(&*user).await?;
+    #[cfg(not(feature = "passkeys"))]
+    let list: Vec<PasskeyEntry> = Vec::new();
     let has_one = status.state() != two_factor::State::Off;
     let offered = Methods::current().await?.two_factor() != TwoFactor::Off;
     let two_factor = if offered || has_one {
@@ -163,7 +174,7 @@ pub async fn show<U: AuthenticationUser>(
             required: required && list.is_empty(),
             action: laravel::url::route(two_factor::store::<U>, ())?,
             recovery_codes: laravel::url::route(two_factor::regenerate::<U>, ())?,
-            new_recovery_codes: if app.on {
+            new_recovery_codes: if app_on {
                 two_factor::new_recovery_codes(&session)
             } else {
                 None
@@ -173,7 +184,10 @@ pub async fn show<U: AuthenticationUser>(
         None
     };
 
+    #[cfg(feature = "passkeys")]
     let passkeys = passkey_section(&*user, list, &app, &session).await?;
+    #[cfg(not(feature = "passkeys"))]
+    let passkeys = None;
     let page = SecurityPage {
         password: laravel::url::route(passwords::change::<U>, ())?,
         confirmation: Confirmation::of(&*user, &session).await?,
@@ -189,6 +203,7 @@ pub async fn show<U: AuthenticationUser>(
 }
 
 /// What the page knows of the account's authenticator app, read once for both sections.
+#[cfg(feature = "passkeys")]
 struct App {
     on: bool,
     recovery_codes_left: u64,
@@ -199,9 +214,10 @@ struct App {
 ///
 /// The recovery codes belong to the factor that is on: the section on the app shows them while the app is on, this one
 /// while the passkeys are the account's only second factor.
+#[cfg(feature = "passkeys")]
 async fn passkey_section<U: AuthenticationUser>(
     user: &U,
-    list: Vec<passkeys::PasskeyEntry>,
+    list: Vec<PasskeyEntry>,
     app: &App,
     session: &Session,
 ) -> laravel::Result<Option<PasskeySection>> {
@@ -222,7 +238,7 @@ async fn passkey_section<U: AuthenticationUser>(
 
     let shows_codes = !app.on && !list.is_empty();
     Ok(Some(PasskeySection {
-        can_add: offered && u64::try_from(list.len()).unwrap_or(u64::MAX) < passkeys::MOST,
+        can_add: offered && list.len() < passkeys::MOST,
         required: app.required,
         app: app.on,
         recovery_codes_left: shows_codes.then_some(app.recovery_codes_left),

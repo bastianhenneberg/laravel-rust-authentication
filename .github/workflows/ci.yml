@@ -93,6 +93,39 @@ jobs:
             - name: Test
               run: cargo test --no-default-features --locked
 
+    # The pages without the `passkeys` feature, as an application gets them that keeps MPL-2.0 out of its tree.
+    without-passkeys:
+        name: Without passkeys
+        runs-on: ubuntu-latest
+        # The tests run against Postgres, each on a copy of its own.
+        services:
+            postgres:
+                image: postgres:18-alpine
+                env:
+                    POSTGRES_PASSWORD: postgres
+                    POSTGRES_DB: laravel
+                ports: ['5432:5432']
+                options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+        env:
+            DATABASE_URL: postgres://postgres:postgres@localhost:5432/laravel
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Rust version
+              run: echo "RUST_VERSION=$(cat .github/rust-version)" >> "$GITHUB_ENV"
+            - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+              with:
+                  toolchain: ${{ env.RUST_VERSION }}
+                  components: clippy
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+            - name: Lint
+              run: cargo clippy --all-targets --no-default-features --features ui,mcp-access,testing --locked -- -D warnings
+            - name: Test
+              run: cargo test --no-default-features --features ui,mcp-access,testing --locked
+            - name: No MPL-2.0 crate in the tree
+              run: |
+                  ! cargo tree --no-default-features --features ui,mcp-access,testing,laravel-rust/database-postgres \
+                      --edges normal --prefix none --format '{p} {l}' --locked | grep -F 'MPL-2.0'
+
     # The lockfile holds the newest laravel-rust; Cargo.toml promises the crate works with the oldest it allows,
     # too. The minimum is read from Cargo.toml, so raising it there moves this job along.
     framework-minimum:

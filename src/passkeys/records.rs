@@ -207,13 +207,21 @@ pub(super) async fn owns(user_id: i64, id: i64) -> laravel::Result<bool> {
         .await
 }
 
-/// The keys of the account's passkeys, held until the transaction ends, so a second removal at the same time waits and
-/// then sees one fewer.
+/// The keys of the account's passkeys, held until the transaction ends: whoever adds or removes one, or switches the
+/// app off, at the same time waits and then sees what changed.
+///
+/// The account's handle is what's locked, as every account with passkeys has one: a lock on the passkeys alone
+/// wouldn't hold back one being added.
 pub(crate) async fn held(user_id: i64) -> laravel::Result<Vec<i64>> {
+    db::table(HANDLES)
+        .filter(col("user_id").eq(user_id))
+        .select(["user_id"])
+        .lock_for_update()
+        .get::<(i64,)>()
+        .await?;
     let rows = db::table(TABLE)
         .filter(col("user_id").eq(user_id))
         .select(["id"])
-        .lock_for_update()
         .get::<(i64,)>()
         .await?;
 

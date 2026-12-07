@@ -26,6 +26,10 @@ fn sources(folder: &Path) -> std::io::Result<Vec<String>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(folder)? {
         let path = entry?.path();
+        // Without the feature its messages aren't the package's...
+        if cfg!(not(feature = "passkeys")) && path.ends_with("passkeys") {
+            continue;
+        }
         if path.is_dir() {
             found.extend(sources(&path)?);
         } else if path.extension().is_some_and(|extension| extension == "rs") {
@@ -80,7 +84,14 @@ fn the_readme_has_every_message_in_german() {
     let german = german().expect("the README has the German list as JSON after its marker");
 
     let names: Vec<&str> = MESSAGES.iter().map(|(name, _)| *name).collect();
-    let listed: Vec<&str> = german.keys().map(String::as_str).collect();
+    // The README lists every message there is; without the feature, the passkeys' aren't the package's...
+    let listed: Vec<&str> = german
+        .keys()
+        .map(String::as_str)
+        .filter(|name| {
+            cfg!(feature = "passkeys") || !name.contains("passkey") || *name == "authentication_passkeys_unavailable"
+        })
+        .collect();
     let mut sorted = names.clone();
     sorted.sort_unstable();
     assert_eq!(listed, sorted, "the same names as MESSAGES");

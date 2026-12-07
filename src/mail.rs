@@ -589,7 +589,8 @@ impl TwoFactorNotice {
             TwoFactorNews::Reset => (
                 "Zwei-Faktor-Anmeldung wurde zurückgesetzt",
                 "Die Verwaltung hat die Zwei-Faktor-Anmeldung deines Kontos ausgeschaltet und seine Passkeys \
-                 gelöscht, etwa weil dein Telefon fehlte. Richte sie nach dem nächsten Anmelden neu ein.",
+                 gelöscht, etwa weil dein Telefon fehlte. Dein Konto ist auf allen Geräten abgemeldet. Richte sie nach \
+                 dem nächsten Anmelden neu ein.",
             ),
             TwoFactorNews::NewRecoveryCodes => (
                 "Neue Ersatzcodes",
@@ -650,7 +651,8 @@ impl TwoFactorNotice {
             TwoFactorNews::Reset => (
                 "Two-factor sign-in was reset",
                 "Whoever looks after this application switched off two-factor sign-in for your account and removed its \
-                 passkeys, for example because your phone was gone. Set it up again after you next sign in.",
+                 passkeys, for example because your phone was gone. Your account is signed out on every device. Set it \
+                 up again after you next sign in.",
             ),
             TwoFactorNews::NewRecoveryCodes => (
                 "New recovery codes",

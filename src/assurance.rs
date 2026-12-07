@@ -12,7 +12,7 @@ use crate::login::Factor;
 use crate::mail::{KnownPasswordLink, SecurityContact};
 use crate::remember::{self, Restored};
 use crate::security_log::{self, Kind, Origin};
-use crate::{AuthenticationUser, Methods, known_password, passkeys, passwords, sessions, two_factor};
+use crate::{AuthenticationUser, Methods, known_password, passwords, sessions, two_factor};
 
 /// Where the framework's session guard keeps the ID of the user it signed in. The framework names it
 /// `laravel::auth::USER_ID_KEY` but doesn't export it in 0.2; a test signs a user in around the package, so a change to
@@ -183,8 +183,11 @@ const KNOWN_PASSWORD: &str = "its password appeared in a data breach";
 
 /// Whether the request goes to one of the package's routes that sign in.
 fn signs_in<U: AuthenticationUser>(request: &Request) -> bool {
-    request.route_is(sessions::store::<U>)
-        || request.route_is(two_factor::challenge::store::<U>)
-        || request.route_is(passkeys::sign_in::store::<U>)
-        || request.route_is(passkeys::sign_in::challenge::<U>)
+    let signs_in = request.route_is(sessions::store::<U>) || request.route_is(two_factor::challenge::store::<U>);
+    #[cfg(feature = "passkeys")]
+    let signs_in = signs_in
+        || request.route_is(crate::passkeys::sign_in::store::<U>)
+        || request.route_is(crate::passkeys::sign_in::challenge::<U>);
+
+    signs_in
 }

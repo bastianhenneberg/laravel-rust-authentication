@@ -19,11 +19,12 @@ mod relying;
 pub mod sign_in;
 
 use laravel::prelude::*;
-use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
 use serde::Serialize;
+use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 use webauthn_rs::prelude::{CreationChallengeResponse, Passkey, RegisterPublicKeyCredential};
 
+pub use crate::passkey_entry::PasskeyEntry;
 pub use confirm::{confirm, confirm_options};
 
 use crate::events::{PasskeyAdded, PasskeyRemoved, PasskeyRenamed};
@@ -53,16 +54,17 @@ pub const EXPIRED: &str = "That took too long. Try again.";
 pub const TOO_MANY: &str = "An account has at most 20 passkeys. Remove one first.";
 
 /// The message for a name that isn't one.
-pub const INVALID_NAME: &str = "Give the passkey a name of at most 100 characters.";
+pub const INVALID_NAME: &str =
+    "Give the passkey a name of at most 100 characters, without control or invisible characters.";
 
 /// The message for removing the last second factor of an account that has to have one.
 pub const LAST_ONE: &str = "This account has to sign in with a second factor, and this passkey is its last one.";
 
-/// The message for switching passkeys on where `APP_URL` can't have any.
-pub const UNAVAILABLE: &str = "Passkeys need APP_URL on HTTPS with a domain name, or on localhost while developing.";
-
 /// How many passkeys an account may have: enough for every device of a person, too few to hide a stranger's among them.
-pub(crate) const MOST: u64 = 20;
+pub(crate) const MOST: usize = 20;
+
+/// The longest credential ID WebAuthn lets a relying party take, in bytes (Level 3 §7.1, step 22).
+const MOST_ID_BYTES: usize = 1023;
 
 /// The name of a passkey, such as "MacBook": trimmed, 1 to 100 characters, no control characters.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,9 +78,16 @@ impl PasskeyName {
     #[must_use]
     pub fn new(name: &str) -> Option<Self> {
         let name = name.trim();
-        let fits = !name.is_empty() && name.chars().count() <= Self::MAX && !name.chars().any(char::is_control);
+        let fits = !name.is_empty() && name.chars().count() <= Self::MAX && !name.chars().any(Self::hides);
 
         fits.then(|| Self(name.to_owned()))
+    }
+
+    /// A control character, or one of Unicode's category Format, which shows nothing or turns the name around, such as
+    /// a right-to-left override. The zero width joiner and non-joiner stay, as emoji and Persian and Indic names need
+    /// them (UAX #31).
+    fn hides(c: char) -> bool {
+        c.is_control() || (c.general_category() == GeneralCategory::Format && !matches!(c, '\u{200C}' | '\u{200D}'))
     }
 
     /// The name.
@@ -88,52 +97,15 @@ impl PasskeyName {
     }
 }
 
-/// A passkey of an account, as a list shows it; never its key.
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationPasskey"))]
-pub struct PasskeyEntry {
-    id: i64,
-    name: String,
-    #[cfg_attr(feature = "ui", ts(as = "String"))]
-    created_at: Timestamp,
-    #[cfg_attr(feature = "ui", ts(as = "Option<String>"))]
-    last_used_at: Option<Timestamp>,
-    /// Whether the passkey is synced to the owner's other devices, as it said the last time.
-    synced: bool,
-    /// Its credential ID in base64url, which the browser's password manager knows it by.
-    credential_id: String,
-}
-
-impl PasskeyEntry {
-    /// Its key.
-    #[must_use]
-    pub const fn id(&self) -> i64 {
-        self.id
-    }
-
-    /// Its name.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// When it was added.
-    #[must_use]
-    pub const fn created_at(&self) -> Timestamp {
-        self.created_at
-    }
-
-    /// When it last signed in or confirmed, if ever.
-    #[must_use]
-    pub const fn last_used_at(&self) -> Option<Timestamp> {
-        self.last_used_at
-    }
-
-    /// Whether it is synced to the owner's other devices, as it said the last time.
-    #[must_use]
-    pub const fn synced(&self) -> bool {
-        self.synced
-    }
+/// The account's passkey routes, among [`account_routes`](crate::account_routes).
+pub(crate) fn account_routes<U: AuthenticationUser>(route: &mut Router) {
+    route.get("/passkeys", index::<U>);
+    route.post("/passkeys", store::<U>);
+    route.post("/passkeys/options", create::<U>);
+    route.patch("/passkeys/{passkey}", update::<U>);
+    route.delete("/passkeys/{passkey}", destroy::<U>);
+    route.post("/confirm-password/passkey/options", confirm_options::<U>);
+    route.post("/confirm-password/passkey", confirm::<U>);
 }
 
 /// The passkeys of `user`, oldest first: for a tool of the application that no browser uses, such as one for MCP.
@@ -260,7 +232,7 @@ pub async fn create<U: AuthenticationUser>(
         return sudo::required(&request);
     };
     let user_id = user.auth_id();
-    if records::count(user_id).await? >= MOST {
+    if records::count(user_id).await? >= MOST as u64 {
         invalid!(name => TOO_MANY);
     }
     let excluded = records::of_account(user_id)
@@ -357,15 +329,19 @@ pub async fn store<U: AuthenticationUser>(
             invalid!(passkey => FAILED);
         }
     };
-    if records::find(passkey.cred_id()).await?.is_some() {
+    // WebAuthn's longest credential ID; a longer one would only fill the session of the account's every sudo...
+    if passkey.cred_id().len() > MOST_ID_BYTES || records::find(passkey.cred_id()).await?.is_some() {
         invalid!(passkey => FAILED);
-    }
-    if records::count(user_id).await? >= MOST {
-        invalid!(name => TOO_MANY);
     }
 
     let first_factor = !two_factor::has_second_factor(user_id).await?;
-    let id = records::insert(user_id, &passkey, &described(&name, &credential, &passkey)).await?;
+    let id = laravel::db::transaction(async |_| {
+        if records::held(user_id).await?.len() >= MOST {
+            invalid!(name => TOO_MANY);
+        }
+        records::insert(user_id, &passkey, &described(&name, &credential, &passkey)).await
+    })
+    .await?;
     let recovery_codes = two_factor::codes_for_passkeys(user_id).await?;
     if first_factor {
         revoke::end_other_sessions(user_id, &session).await?;

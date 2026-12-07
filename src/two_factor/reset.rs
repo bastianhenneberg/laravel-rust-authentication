@@ -81,7 +81,11 @@ pub(crate) async fn reset_unchecked<U: AuthenticationUser>(
     let user_id = user.auth_id();
     forget(user_id).await?;
     // A lost phone usually takes its passkeys along, and one left behind would sign the stranger in...
+    #[cfg(feature = "passkeys")]
     crate::passkeys::reset(user, by).await?;
+    // ...and whoever signed in with what was lost, or stays signed in since, goes with it.
+    crate::revoke::end_sessions(user_id).await?;
+    crate::remember::forget_all(user_id).await?;
     security_log::record_by(user_id, by, Kind::TwoFactorReset, origin).await?;
     TwoFactorDisabled { user_id }.dispatch().await?;
 

@@ -10,7 +10,7 @@ use laravel::http::{Middleware, Next};
 use laravel::prelude::*;
 
 use super::{has_second_factor, required_for};
-use crate::{AuthenticationUser, TwoFactorSetup, passkeys, sessions, sudo};
+use crate::{AuthenticationUser, TwoFactorSetup, sessions, sudo};
 
 /// The message for a request of an account that has to set up a second factor first.
 pub const SET_UP_FIRST: &str = "Set up two-factor sign-in first.";
@@ -75,14 +75,18 @@ fn is_open<U: AuthenticationUser>(request: &Request) -> bool {
         return true;
     }
 
-    request.route_is(super::show::<U>)
+    let open = request.route_is(super::show::<U>)
         || request.route_is(super::store::<U>)
         || request.route_is(super::update::<U>)
-        || request.route_is(passkeys::index::<U>)
-        || request.route_is(passkeys::create::<U>)
-        || request.route_is(passkeys::store::<U>)
         || request.route_is(sudo::store::<U>)
-        || request.route_is(sessions::destroy::<U>)
+        || request.route_is(sessions::destroy::<U>);
+    #[cfg(feature = "passkeys")]
+    let open = open
+        || request.route_is(crate::passkeys::index::<U>)
+        || request.route_is(crate::passkeys::create::<U>)
+        || request.route_is(crate::passkeys::store::<U>);
+
+    open
 }
 
 /// Whether the request asks for the page at `url`, an address with or without its scheme and host: its path alone
