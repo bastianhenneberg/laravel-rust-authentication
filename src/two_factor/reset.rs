@@ -83,6 +83,14 @@ pub(crate) async fn reset_unchecked<U: AuthenticationUser>(
     // A lost phone usually takes its passkeys along, and one left behind would sign the stranger in...
     #[cfg(feature = "passkeys")]
     crate::passkeys::reset(user, by).await?;
+    // Without the feature they sign no one in, but they would again once it is switched back on.
+    #[cfg(not(feature = "passkeys"))]
+    for table in ["authentication_passkeys", "authentication_passkey_handles"] {
+        laravel::db::table(table)
+            .filter(laravel::db::col("user_id").eq(user_id))
+            .delete()
+            .await?;
+    }
     // ...and whoever signed in with what was lost, or stays signed in since, goes with it.
     crate::revoke::end_sessions(user_id).await?;
     crate::remember::forget_all(user_id).await?;

@@ -21,9 +21,9 @@ Updating from 0.3.0, in the application:
 6. The new default feature `passkeys` brings `webauthn-rs` and with it five crates under MPL-2.0 (`webauthn-rs`,
    `webauthn-rs-core`, `webauthn-rs-proto`, `webauthn-attestation-ca`, `crypto-glue`): a `cargo deny` with a list of
    licenses needs an exception for each, which README's License shows. Or leave passkeys out with
-   `default-features = false` (and the features you use); the pages stay the same, without passkeys in them. The
-   migration of step 1 is needed either way: its tables stay unused without the feature, so switching it off or on
-   later needs no migration and loses nothing.
+   `default-features = false` (and the features you use), under `[dependencies]` and `[dev-dependencies]` both; the
+   pages stay the same, without passkeys in them. The migration of step 1 is needed either way: its tables stay unused
+   without the feature, so switching it off or on later needs no migration and loses nothing.
 
 A client of `PUT` on the sign-in settings written for 0.3.0 sends no `passkeys`; the setting keeps its value then.
 
@@ -43,7 +43,8 @@ A client of `PUT` on the sign-in settings written for 0.3.0 sends no `passkeys`;
   name has no control or invisible characters, such as a right-to-left override; the zero width joiners that emoji
   need stay.
 - The feature `passkeys`, on by default, for all of this; without it the package has no passkey routes and no
-  MPL-2.0 crate, the pages show none, and a passkey left from a build with them counts for nothing.
+  MPL-2.0 crate, the pages show none, and a passkey left from a build with them counts for nothing; an administrator's
+  reset removes it all the same.
 - `Methods::passkeys` and `Methods::with_passkeys`, off by default; the settings page has its switch. `Methods::save`
   and `save_without_sudo` refuse to switch them on with `PASSKEYS_UNAVAILABLE` without the feature, or while `APP_URL`
   can't have passkeys.

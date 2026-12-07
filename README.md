@@ -248,10 +248,15 @@ laravel-rust-authentication = { version = "0.4", features = ["ui"] }
 laravel-rust-authentication = { version = "0.4", features = ["testing"] }
 ```
 
-Without passkeys, and so without any MPL-2.0 crate in the tree:
+Without passkeys, and so without any MPL-2.0 crate in the tree, in both places, as Cargo would otherwise bring them
+back for the tests:
 
 ```toml
+[dependencies]
 laravel-rust-authentication = { version = "0.4", default-features = false, features = ["ui"] }
+
+[dev-dependencies]
+laravel-rust-authentication = { version = "0.4", default-features = false, features = ["testing"] }
 ```
 
 Implement `AuthenticationUser` for your user type: its address, its name, whether it may sign in, the language of its

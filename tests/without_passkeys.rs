@@ -50,3 +50,35 @@ async fn without_the_feature_there_are_no_passkeys(app: Application) -> laravel:
 
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn a_reset_takes_the_passkeys_left_behind_along(app: Application) -> laravel::Result<()> {
+    let bob = User::named("Bob").await?;
+    db::table("authentication_two_factor")
+        .insert(values! { user_id: bob.id, secret: "secret", confirmed_at: laravel::now() })
+        .await?;
+    // ...so switching passkeys on again doesn't bring back the ones of the phone that was lost.
+    db::table("authentication_passkeys")
+        .insert(values! {
+            user_id: bob.id,
+            credential_hash: "0".repeat(64),
+            passkey: "{}",
+            name: "Lost phone",
+            created_at: laravel::now(),
+        })
+        .await?;
+    db::table("authentication_passkey_handles")
+        .insert(values! { user_id: bob.id, handle: "handle" })
+        .await?;
+
+    app.command("authentication:reset-two-factor bob@example.com")
+        .await
+        .assert_successful();
+
+    for table in ["authentication_passkeys", "authentication_passkey_handles"] {
+        let left = db::table(table).filter(db::col("user_id").eq(bob.id)).count().await?;
+        assert_eq!(left, 0, "{table}");
+    }
+
+    Ok(())
+}
