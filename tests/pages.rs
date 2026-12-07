@@ -1118,3 +1118,41 @@ async fn the_login_after_a_reset_from_the_page_says_it_worked(app: Application) 
 
     Ok(())
 }
+
+#[laravel::test(app = stored)]
+async fn the_login_after_a_confirmed_sign_up_says_it_worked(app: Application) -> laravel::Result<()> {
+    set_methods(&app, json!({ "registration": true })).await?;
+    let mail = mail::fake();
+    let chosen = "the password Grace chose";
+    app.post("/register")
+        .json(json!({ "name": "Grace", "email": "grace@example.com", "password": chosen, "password_confirmation": chosen }))
+        .await
+        .assert_status(202);
+    let queued = mail.queued::<laravel_rust_authentication::ConfirmSignUp>();
+    let text = queued.last().and_then(|queued| queued.text()).unwrap_or_default();
+    let token = text
+        .split_once("#token=")
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .unwrap_or_default()
+        .to_owned();
+
+    let confirmed = full_page::inertia_visit(
+        app.put("/register/confirmation")
+            .json(json!({ "token": token, "password": chosen })),
+    )
+    .await;
+
+    full_page::assert_full_page(&confirmed, "/login");
+    app.get("/login")
+        .with_cookies_from(&confirmed)
+        .header("accept", BROWSER)
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/Login")
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "authentication.toasts.registered" }),
+        );
+
+    Ok(())
+}

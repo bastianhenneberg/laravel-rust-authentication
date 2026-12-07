@@ -16,9 +16,11 @@ export function RecoveryCodes({ codes, label }: { codes: string[]; label: string
 
     return (
         <div className="grid gap-3">
-            <ul aria-label={label} className="grid grid-cols-2 gap-2 rounded-lg border p-4 font-mono text-sm">
+            <ul aria-label={label} className="grid gap-2 rounded-lg border p-4 font-mono text-sm sm:grid-cols-2">
                 {codes.map((code) => (
-                    <li key={code}>{code}</li>
+                    <li key={code} className="whitespace-nowrap">
+                        {code}
+                    </li>
                 ))}
             </ul>
             <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={copy}>

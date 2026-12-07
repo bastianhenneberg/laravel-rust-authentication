@@ -140,6 +140,20 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
         expect(post).toHaveBeenCalledWith('/magic-link/redeem', { token: 'def456' }, expect.anything());
     });
 
+    it('takes a sign-in link opened in the tab that already shows its page', async () => {
+        opened('', '/magic-link');
+        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" login="/login" />, { wrapper: Ui });
+        expect(await screen.findByLabelText(text(locale, 'authentication.magic_link.email'))).toBeTruthy();
+
+        opened('#token=ghi012', '/magic-link');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+        const button = await screen.findByRole('button', { name: text(locale, 'authentication.magic_link.redeem') });
+        expect(replace).toHaveBeenCalledWith(expect.objectContaining({ url: '/magic-link' }));
+        await userEvent.click(button);
+
+        expect(post).toHaveBeenCalledWith('/magic-link/redeem', { token: 'ghi012' }, expect.anything());
+    });
+
     it('asks for a sign-in link when the page is opened without one', async () => {
         opened('', '/magic-link');
         render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" login="/login" />, { wrapper: Ui });

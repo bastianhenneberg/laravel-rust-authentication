@@ -211,8 +211,8 @@ pub async fn edit(links: Inject<crate::ui::Links>) -> laravel::Result<Response> 
 /// `POST /forgot-password`: mails a link to choose a new password, if an account that may sign in has the address.
 ///
 /// Answers the same for every address (a JSON client gets `202`), and as fast: the account is looked up and the mail
-/// queued after the answer went out, so its time tells nobody who has an account. One link a minute per account, six
-/// requests a minute per address and client, 30 per client in all.
+/// queued after the answer went out, so its time tells nobody who has an account. One link in 15 minutes per account,
+/// six requests a minute per address and client, 30 per client in all.
 ///
 /// # Errors
 ///

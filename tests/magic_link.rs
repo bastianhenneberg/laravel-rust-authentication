@@ -457,13 +457,17 @@ async fn the_link_passes_the_lock_on_new_devices(app: Application) -> laravel::R
 }
 
 #[laravel::test(app = common::create)]
-async fn the_answer_to_a_browser_goes_back_and_says_a_link_may_be_on_its_way(app: Application) -> laravel::Result<()> {
+async fn the_answer_to_a_browser_goes_back_to_the_page_and_says_a_link_may_be_on_its_way(
+    app: Application,
+) -> laravel::Result<()> {
     allow(&app, MagicLink::Everyone, 10).await?;
     let _mail = mail::fake();
+    // The page sends no `Referer`, and the session last saw another page...
+    let elsewhere = app.get("/login").await;
 
     let asked = app
         .post("/magic-link")
-        .header("referer", "http://localhost/magic-link")
+        .with_cookies_from(&elsewhere)
         .form([("email", "nobody@example.com")])
         .await;
 

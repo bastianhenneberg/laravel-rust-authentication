@@ -66,7 +66,8 @@ pub struct LinkToken {
 ///
 /// Answers the same for every address (a JSON client gets `202`), and as fast: the account is looked up and the mail
 /// queued after the answer went out. One mail a minute and five an hour per address, six requests a minute per client.
-/// The answer gives the browser the cookie the link works with.
+/// The answer gives the browser the cookie the link works with, and takes it back to the page: that page sends no
+/// `Referer`, so going back would land wherever the session last was.
 ///
 /// # Errors
 ///
@@ -88,6 +89,7 @@ pub async fn store<U: AuthenticationUser>(
     let origin = Origin::of(request);
     let contact = (*contact).clone();
     let page = laravel::url::route(store::<U>, ())?;
+    let back_to_the_page = Redirect::to(page.clone());
     laravel::task::background(async move { send::<U>(&email, &browser_hash, &origin, &page, contact).await })?;
 
     let cookie = cookies::new(COOKIE, browser).max_age(COOKIE_MINUTES.minutes());
@@ -96,7 +98,7 @@ pub async fn store<U: AuthenticationUser>(
     }
 
     toast::success("authentication.toasts.magic_link_sent")?;
-    Ok(Redirect::back().into_response().with_cookie(cookie))
+    Ok(back_to_the_page.into_response().with_cookie(cookie))
 }
 
 /// `POST /magic-link/redeem`: signs in with the token of a link, in the browser that asked for it.
