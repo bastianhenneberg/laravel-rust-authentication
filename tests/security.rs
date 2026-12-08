@@ -676,3 +676,39 @@ async fn the_commands_that_end_sessions_and_prune_speak_german_where_the_install
 
     Ok(())
 }
+
+fn pruning_at_dawn() -> Application {
+    common::application_with(common::provider().prune_daily_at("05:20"))
+        .refresh_database()
+        .create()
+}
+
+/// The package's pruning in the schedule, as `schedule:list --json` shows it.
+async fn scheduled_pruning(app: &Application) -> laravel::Result<Option<serde_json::Value>> {
+    let listed = app.command("schedule:list --json").await;
+    listed.assert_successful();
+    let tasks: Vec<serde_json::Value> = serde_json::from_str(listed.output().trim())?;
+
+    Ok(tasks.into_iter().find(|task| {
+        task["command"]
+            .as_str()
+            .is_some_and(|command| command.ends_with(" authentication:prune"))
+    }))
+}
+
+#[laravel::test(app = common::create)]
+async fn the_package_prunes_every_day_on_one_runner(app: Application) -> laravel::Result<()> {
+    let pruning = scheduled_pruning(&app).await?.unwrap();
+
+    assert_eq!(pruning["expression"], "5 3 * * *");
+    assert_eq!(pruning["on_one_server"], true);
+
+    Ok(())
+}
+
+#[laravel::test(app = pruning_at_dawn)]
+async fn the_pruning_runs_at_the_time_the_application_set(app: Application) -> laravel::Result<()> {
+    assert_eq!(scheduled_pruning(&app).await?.unwrap()["expression"], "20 5 * * *");
+
+    Ok(())
+}

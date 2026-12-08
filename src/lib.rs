@@ -252,6 +252,7 @@ pub struct AuthenticationServiceProvider<U: AuthenticationUser> {
     contact: SecurityContact,
     breach_check: BreachCheck,
     mail_works: MailWorks,
+    prune_at: String,
     #[cfg(feature = "testing")]
     breach_fake: Option<std::sync::OnceLock<laravel::http::client::HttpFake>>,
     user: PhantomData<fn() -> U>,
@@ -268,6 +269,7 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
             contact: SecurityContact::default(),
             breach_check: BreachCheck(true),
             mail_works: MailWorks::default(),
+            prune_at: "03:05".to_owned(),
             #[cfg(feature = "testing")]
             breach_fake: None,
             user: PhantomData,
@@ -292,6 +294,15 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
         H: laravel::routing::RouteHandler<T> + Copy + Send + Sync + 'static,
     {
         self.two_factor_setup = TwoFactorSetup(Some(Arc::new(move || laravel::url::route(page, ()))));
+        self
+    }
+
+    /// Prune every day at `time`, `HH:MM` in UTC; 03:05 unless set. The package schedules `authentication:prune`
+    /// itself, on one runner: the security log's old entries, sign-ups nobody confirmed, and spent links. An invalid
+    /// time keeps the application from starting.
+    #[must_use]
+    pub fn prune_daily_at(mut self, time: impl Into<String>) -> Self {
+        self.prune_at = time.into();
         self
     }
 
@@ -357,6 +368,7 @@ impl<U: AuthenticationUser> std::fmt::Debug for AuthenticationServiceProvider<U>
             .field("home", &self.home)
             .field("longest_session", &self.longest_session)
             .field("contact", &self.contact)
+            .field("prune_at", &self.prune_at)
             .finish_non_exhaustive()
     }
 }
@@ -372,6 +384,10 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
         app.instance(self.contact.clone());
         app.instance(self.breach_check);
         app.instance(self.mail_works.clone());
+        app.schedule()
+            .command("authentication:prune")
+            .daily_at(&self.prune_at)
+            .on_one_runner();
         #[cfg(feature = "ui")]
         app.instance(ui::Links::of::<U>());
         let longest = self.longest_session;

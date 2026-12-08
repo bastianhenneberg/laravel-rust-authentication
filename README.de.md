@@ -225,7 +225,8 @@ einem Link per Mail und Passkeys. [English](README.md)
   haben kann: alles in einer Transaktion. Das Protokoll nennt, wer es tat, der Besitzer bekommt eine Mail.
   `authentication:reset-two-factor {email}` tut dasselbe in der Konsole, auch für den letzten Verwalter.
 - **Ein Sicherheitsprotokoll** mit Anmeldungen, Fehlversuchen, Sperren und Abmeldungen samt IP und Browser, 90 Tage
-  aufbewahrt und täglich bereinigt (`authentication:prune`). `account_routes` zeigt dem Besitzer seine Einträge,
+  aufbewahrt und täglich bereinigt (`authentication:prune`, das das Paket selbst auf einem Runner einplant, um 03:05 UTC, wenn
+  `prune_daily_at` nichts anderes sagt). `account_routes` zeigt dem Besitzer seine Einträge,
   `admin_routes` alle, nur einem Konto, dessen `manages_accounts` es sagt (`404` für jedes andere). Nur das Paket
   schreibt das Protokoll: Eine Anwendung liest es mit `security_log::visible`, das die Einträge, die ein `Reader` sehen
   darf, nach derselben Regel wie die Seiten auflistet, etwa für eine API. `Reader::of(user)` liest, wie das Konto es

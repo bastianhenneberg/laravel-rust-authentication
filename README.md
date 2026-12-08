@@ -205,7 +205,8 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   log names who did it, the owner gets a mail. `authentication:reset-two-factor {email}` does the same from the
   console, also for the last manager.
 - **A security log** of sign-ins, failures, locks and sign-outs with IP and browser, kept 90 days and pruned every
-  day (`authentication:prune`). `account_routes` lists the owner's own entries, `admin_routes` everyone's, only to an
+  day (`authentication:prune`, which the package schedules itself on one runner, at 03:05 UTC unless
+  `prune_daily_at` says otherwise). `account_routes` lists the owner's own entries, `admin_routes` everyone's, only to an
   account whose `manages_accounts` says so (`404` for any other). Only the package writes the log: an application
   reads it with `security_log::visible`, which lists the entries a `Reader` may see by the same rule as the pages,
   such as for an API. `Reader::of(user)` reads as the account does; `Reader::new` as the application narrows it, such

@@ -49,6 +49,7 @@ it can't mount them without saying who may.
 
 - `AuthenticationUser::may_change_sign_in_settings`, without a default: who may change how everyone signs in.
 - The feature `typescript`: `ts_rs::TS` for the types the routes answer with, without the pages. `ui` brings it along.
+- `prune_daily_at` on the provider: when `authentication:prune` runs, 03:05 UTC unless set.
 
 ### Changed
 
@@ -58,6 +59,8 @@ it can't mount them without saying who may.
   login page. `admin_routes` checks `manages_accounts` and `settings_routes` checks `may_change_sign_in_settings`
   before a route reads its input, and both answer `404` to whom they turn away, where `admin_routes` answered `403`.
 - The feature `mcp-access` is called `mcp`, as in the other packages of the family.
+- The provider schedules `authentication:prune` itself, daily on one runner, so several servers don't prune at once.
+  It ran at midnight on every runner before.
 - Requires laravel-rust-mcp-access 0.4 with `mcp`.
 
 ## [0.5.6] - 2026-12-08

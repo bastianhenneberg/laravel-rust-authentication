@@ -5,7 +5,6 @@ use laravel::config::session::Driver;
 use laravel::console::{Console, command};
 use laravel::container::Inject;
 use laravel::db::{self, col};
-use laravel::schedule::{self, Schedule};
 
 use crate::EmailAddress;
 use crate::account::said;
@@ -14,7 +13,8 @@ use crate::first_password::{CONSOLE_LINK_MINUTES, ConsoleMaker, Made};
 use crate::security_log::{self, Kind, Origin};
 use crate::two_factor::reset::{self, ConsoleReset};
 
-/// Delete the security log's entries older than 90 days and sign-ups nobody confirmed for 7; runs every day.
+/// Delete the security log's entries older than 90 days and sign-ups nobody confirmed for 7. Scheduled daily by the
+/// package.
 #[command("authentication:prune")]
 pub async fn prune(console: &mut Console) -> laravel::Result<()> {
     let deleted = security_log::prune().await?;
@@ -33,11 +33,6 @@ pub async fn prune(console: &mut Console) -> laravel::Result<()> {
     ));
 
     Ok(())
-}
-
-#[schedule::tasks]
-fn schedule(schedule: &mut Schedule) {
-    schedule.command("authentication:prune").daily();
 }
 
 /// Sign an account out everywhere, or every account: for a stolen device, or after a breach.
