@@ -122,7 +122,7 @@ async fn admin_sees_all_logs(app: Application) -> laravel::Result<()> {
     log_in(&app, "ada@example.com", PASSWORD).await;
     log_in(&app, "bob@example.com", "a wrong password").await;
 
-    app.get("/admin/security-log").acting_as(&ada).await.assert_forbidden();
+    app.get("/admin/security-log").acting_as(&ada).await.assert_not_found();
     app.get("/admin/security-log")
         .header("accept", "application/json")
         .await

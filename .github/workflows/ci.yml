@@ -123,12 +123,12 @@ jobs:
                   components: clippy
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
             - name: Lint
-              run: cargo clippy --all-targets --no-default-features --features ui,mcp-access,testing --locked -- -D warnings
+              run: cargo clippy --all-targets --no-default-features --features ui,mcp,testing --locked -- -D warnings
             - name: Test
-              run: cargo test --no-default-features --features ui,mcp-access,testing --locked
+              run: cargo test --no-default-features --features ui,mcp,testing --locked
             - name: No MPL-2.0 crate in the tree
               run: |
-                  ! cargo tree --no-default-features --features ui,mcp-access,testing,laravel-rust/database-postgres \
+                  ! cargo tree --no-default-features --features ui,mcp,testing,laravel-rust/database-postgres \
                       --edges normal --prefix none --format '{p} {l}' --locked | grep -F 'MPL-2.0'
 
     # The lockfile holds the newest laravel-rust; Cargo.toml promises the crate works with the oldest it allows,

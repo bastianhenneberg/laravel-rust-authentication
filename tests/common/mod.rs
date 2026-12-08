@@ -59,6 +59,12 @@ impl AuthenticationUser for User {
         std::future::ready(Ok(self.is_admin))
     }
 
+    /// Anyone but Eve: the settings tests needn't make their account a manager, of whom the manager rule would ask a
+    /// second factor.
+    fn may_change_sign_in_settings(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(self.name != "Eve"))
+    }
+
     /// A manager may weaken any account but another manager's; Root, the super admin, every account.
     fn may_manage(&self, other: &Self) -> impl Future<Output = laravel::Result<bool>> + Send {
         std::future::ready(Ok(self.name == "Root" || !other.is_admin))
@@ -403,15 +409,12 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
                 route.post("/users/{id}/moved", moved).middleware(Authenticate);
                 route
                     .prefix("/profile")
-                    .middleware(Authenticate)
                     .group(laravel_rust_authentication::account_routes::<User>);
                 route
                     .prefix("/admin")
-                    .middleware(Authenticate)
                     .group(laravel_rust_authentication::admin_routes::<User>);
                 route
                     .prefix("/super-admin")
-                    .middleware(Authenticate)
                     .group(laravel_rust_authentication::settings_routes::<User>);
             });
         })

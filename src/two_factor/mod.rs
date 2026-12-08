@@ -61,7 +61,11 @@ const TABLE: &str = "authentication_two_factor";
 
 /// Where an account's two-factor sign-in stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationTwoFactorState"))]
+#[cfg_attr(
+    feature = "typescript",
+    derive(ts_rs::TS),
+    ts(rename = "AuthenticationTwoFactorState")
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum State {
@@ -75,7 +79,11 @@ pub enum State {
 
 /// What the account's two-factor sign-in looks like now: `GET /two-factor`.
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationTwoFactorStatus"))]
+#[cfg_attr(
+    feature = "typescript",
+    derive(ts_rs::TS),
+    ts(rename = "AuthenticationTwoFactorStatus")
+)]
 pub struct Status {
     state: State,
     /// Whether 100 wrong codes from new devices spent the app's secret for them: set it up again.
@@ -88,7 +96,11 @@ pub struct Status {
 /// What the authenticator app needs while setting up: a QR code, the link to open it in an app on this device, and
 /// the secret to type, in groups of four.
 #[derive(Serialize)]
-#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationTwoFactorSetup"))]
+#[cfg_attr(
+    feature = "typescript",
+    derive(ts_rs::TS),
+    ts(rename = "AuthenticationTwoFactorSetup")
+)]
 pub struct Setup {
     svg: String,
     otpauth_url: String,

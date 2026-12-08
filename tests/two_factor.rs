@@ -1123,8 +1123,9 @@ async fn an_account_that_manages_nobody_resets_nothing(app: Application) -> lara
     User::named("Ada").await?;
     let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
 
-    reset(&app, &session, &bob).await.assert_forbidden();
+    reset(&app, &session, &bob).await.assert_not_found();
     app.delete(format!("/admin/users/{}/two-factor", bob.id))
+        .header("accept", "application/json")
         .json(json!({}))
         .await
         .assert_unauthorized();

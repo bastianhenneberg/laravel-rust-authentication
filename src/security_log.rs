@@ -17,7 +17,7 @@ const PER_PAGE: u64 = 25;
 
 /// What happened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
-#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationEventKind"))]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "AuthenticationEventKind"))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Kind {

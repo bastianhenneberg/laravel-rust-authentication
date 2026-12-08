@@ -114,7 +114,7 @@ einem Link per Mail und Passkeys. [English](README.md)
 - **Ein erstes Passwort.** Für ein Konto, das ein Administrator angelegt hat, schickt
   `passwords::send_first_password_link` einen Link in der eigenen Mail der Anwendung. Es nimmt einen `ManageProof`:
   Der Administrator darf dieses Konto betreuen, wie beim Zurücksetzen eines zweiten Faktors, und hat bestätigt, wer er
-  ist, mit `ManageProof::confirmed` aus seinem `Sudo` oder, mit dem Feature `mcp-access`, mit `ManageProof::by_token`
+  ist, mit `ManageProof::confirmed` aus seinem `Sudo` oder, mit dem Feature `mcp`, mit `ManageProof::by_token`
   aus einem MCP-Aufruf, dessen Token sein eigenes ist und im Bereich schreiben darf. Das Protokoll hält fest, wer ihn
   geschickt hat, und das Token. Es ist ein Link zum Zurücksetzen auf dieselbe Seite und gilt auch bei abgeschaltetem
   Zurücksetzen, für ein Konto, dessen `awaits_first_password` ja sagt. Er teilt sich das Fenster der Links zum
@@ -226,7 +226,7 @@ einem Link per Mail und Passkeys. [English](README.md)
   `authentication:reset-two-factor {email}` tut dasselbe in der Konsole, auch für den letzten Verwalter.
 - **Ein Sicherheitsprotokoll** mit Anmeldungen, Fehlversuchen, Sperren und Abmeldungen samt IP und Browser, 90 Tage
   aufbewahrt und täglich bereinigt (`authentication:prune`). `account_routes` zeigt dem Besitzer seine Einträge,
-  `admin_routes` alle, nur einem Konto, dessen `manages_accounts` es sagt (`403` für jedes andere). Nur das Paket
+  `admin_routes` alle, nur einem Konto, dessen `manages_accounts` es sagt (`404` für jedes andere). Nur das Paket
   schreibt das Protokoll: Eine Anwendung liest es mit `security_log::visible`, das die Einträge, die ein `Reader` sehen
   darf, nach derselben Regel wie die Seiten auflistet, etwa für eine API. `Reader::of(user)` liest, wie das Konto es
   darf; `Reader::new`, wie die Anwendung es einschränkt, etwa über ein Token oder als Dienstkonto. Die Ereignisse
@@ -271,7 +271,8 @@ einem Link per Mail und Passkeys. [English](README.md)
 | --- | --- | --- |
 | `passkeys` | ja | Passkeys, über `webauthn-rs`, das fünf Crates unter MPL-2.0 mitbringt (siehe [Lizenz](#lizenz)). Ohne es hat das Paket keine Passkey-Routen, die Seiten zeigen keine, die Einstellungen können sie nicht einschalten, und ein Passkey aus einem Build mit ihnen zählt nichts. Seine Tabellen bleiben, sodass das Feature ab- oder anzuschalten keine Migration braucht und nichts verliert. |
 | `ui` | nein | Die Seiten zum Anmelden, für die Sicherheit des Kontos und die Einstellungen, mit Inertia gerendert, und `laravel authentication:ui`. Ohne es antworten dieselben Routen mit JSON. |
-| `mcp-access` | nein | `ManageProof::by_token`, für eine Anwendung, die MCP mit `laravel-rust-mcp-access` 0.3 anbietet: Das Token eines Verwalters, das schreiben darf, schickt einen Link zu einem ersten Passwort, wie sein Sudo im Browser. Eine Anmelde-Einstellung zu öffnen bleibt im Browser. |
+| `typescript` | nein | `ts_rs::TS` für die Typen, mit denen die Routen antworten, mit dem Präfix `Authentication`, für eine Anwendung, die ihre Seiten selbst gegen das JSON schreibt. `ui` bringt es mit. |
+| `mcp` | nein | `ManageProof::by_token`, für eine Anwendung, die MCP mit `laravel-rust-mcp-access` 0.4 anbietet: Das Token eines Verwalters, das schreiben darf, schickt einen Link zu einem ersten Passwort, wie sein Sudo im Browser. Eine Anmelde-Einstellung zu öffnen bleibt im Browser. |
 | `testing` | nein | Für die Tests der Anwendung, in ihren `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, ein Have I Been Pwned, das kein Passwort kennt, `testing::breach_service` und `testing::breached` für einen Test, der einen Treffer oder einen Ausfall braucht, und die gespeicherten Einträge des Sicherheitsprotokolls als `security_log::SecurityEvent`, die die Anwendung selbst nur über `security_log::visible` liest. Was es bringt, dient nur Tests und kann sich mit jeder Version ändern, außerhalb der semantischen Versionierung. |
 
 ## Installieren
@@ -280,10 +281,10 @@ Das Crate hinzufügen, mit den Seiten, wenn man sie will, und seinen Hilfen für
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.5", features = ["ui"] }
+laravel-rust-authentication = { version = "0.6", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.5", features = ["testing"] }
+laravel-rust-authentication = { version = "0.6", features = ["testing"] }
 ```
 
 Ohne Passkeys, und damit ohne MPL-2.0-Crate im Baum, an beiden Stellen, weil Cargo sie sonst für die Tests wieder
@@ -291,10 +292,10 @@ hereinholt:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.5", default-features = false, features = ["ui"] }
+laravel-rust-authentication = { version = "0.6", default-features = false, features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.5", default-features = false, features = ["testing"] }
+laravel-rust-authentication = { version = "0.6", default-features = false, features = ["testing"] }
 ```
 
 `AuthenticationUser` für den Benutzertyp umsetzen: seine Adresse, sein Name, ob er sich anmelden darf, die Sprache
@@ -319,19 +320,9 @@ Application::configure()
     .with_routing(|routing, _| {
         routing.web(|route| {
             laravel_rust_authentication::routes::<User>(route);
-            route
-                .prefix("/profile")
-                .middleware(Authenticate)
-                .group(laravel_rust_authentication::account_routes::<User>);
-            route
-                .prefix("/administration")
-                .middleware(Authenticate)
-                .group(laravel_rust_authentication::admin_routes::<User>);
-            // Hinter der eigenen Prüfung, dass der Benutzer der Super-Admin der Installation ist.
-            route
-                .prefix("/super-admin")
-                .middleware((Authenticate, SuperAdmin))
-                .group(laravel_rust_authentication::settings_routes::<User>);
+            route.prefix("/profile").group(laravel_rust_authentication::account_routes::<User>);
+            route.prefix("/administration").group(laravel_rust_authentication::admin_routes::<User>);
+            route.prefix("/super-admin").group(laravel_rust_authentication::settings_routes::<User>);
         });
     })
 ```
@@ -410,7 +401,9 @@ Sekunde. Übersetzt die Anwendung nur `authentication_throttled`, wie vor 0.5.5,
 - Adressen klein geschrieben speichern, wie `EmailAddress` sie liefert, mit einer internationalen Domain in ASCII:
   Ein als `ada@exämple.com` gespeichertes Konto findet sich unter `ada@xn--exmple-cua.com` nicht. Solche Adressen beim
   Umstieg auf das Paket umschreiben.
-- `manages_accounts` aus den eigenen Rechten der Anwendung beantworten; ohne das liest kein Konto das Protokoll aller.
+- `manages_accounts` und `may_change_sign_in_settings` aus den eigenen Rechten der Anwendung beantworten, etwa
+  `may_change_sign_in_settings` nur für den Super-Admin. Beide haben keinen Standard: Der Compiler verlangt sie, und
+  `admin_routes` und `settings_routes` antworten jedem mit `404`, den sie abweisen.
 - `may_manage` nach Recht und Rang beantworten, damit ein Benutzerverwalter keinen Super-Admin zurücksetzt; ohne das
   setzt kein Verwalter den zweiten Faktor eines anderen zurück. Vor dem Zurücksetzen sicherstellen, wer fragt: über
   eine bekannte Nummer zurückrufen oder persönlich. Wer für einen Fremden zurücksetzt, gibt das Konto jedem, der sein
@@ -421,8 +414,6 @@ Sekunde. Übersetzt die Anwendung nur `authentication_throttled`, wie vor 0.5.5,
   `POST /two-factor-challenge` schickt, und den Ersatzcode aus `two_factor::challenge::new_recovery_code` oder den
   ersten Satz aus `two_factor::new_recovery_codes` auf der Seite nach dem Anmelden zeigen. Das Feature `ui` bringt
   beide Seiten mit.
-- `settings_routes` nur hinter einer Prüfung einhängen, dass der Benutzer der Super-Admin der Installation ist: Das
-  Paket weiß nicht, wer das ist.
 - Dem Paket mit `mail_works` sagen, ob Mail hinausgeht, wenn das scheitern kann: Solange es nein sagt, sind
   Zurücksetzen und Registrieren aus, weil ihre Links nie ankämen, und die Einstellungsseite sagt, warum. Ohne es gilt
   Mail als funktionierend. Gefragt wird bei jedem Besuch der Anmelde-, Passwort-vergessen- und Registrierungsseite und

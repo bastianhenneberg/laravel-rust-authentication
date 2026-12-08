@@ -5,7 +5,7 @@ use crate::{AuthenticationUser, Sudo};
 /// Proof that a manager who confirmed who they are may act on an account.
 ///
 /// Such as to send it the link to its first password. The manager confirmed with [`Sudo`] in the browser, or, with the
-/// `mcp-access` feature, with an MCP token that may write.
+/// `mcp` feature, with an MCP token that may write.
 ///
 /// It holds for another account than its own, while the actor [manages accounts](AuthenticationUser::manages_accounts)
 /// and the application lets it [manage this one](AuthenticationUser::may_manage). Only [`confirmed`](Self::confirmed)
@@ -16,9 +16,9 @@ use crate::{AuthenticationUser, Sudo};
 ///     laravel_rust_authentication::ManageProof { actor, target, token: None }
 /// }
 /// ```
-#[cfg_attr(feature = "mcp-access", doc = "[`by_token`]: Self::by_token")]
+#[cfg_attr(feature = "mcp", doc = "[`by_token`]: Self::by_token")]
 #[cfg_attr(
-    not(feature = "mcp-access"),
+    not(feature = "mcp"),
     doc = "[`by_token`]: https://docs.rs/laravel-rust-authentication/latest/laravel_rust_authentication/struct.ManageProof.html#method.by_token"
 )]
 #[derive(Debug)]
@@ -47,7 +47,7 @@ impl<'a, U: AuthenticationUser> ManageProof<'a, U> {
     /// # Errors
     ///
     /// Fails when the permissions can't be looked up.
-    #[cfg(feature = "mcp-access")]
+    #[cfg(feature = "mcp")]
     pub async fn by_token(
         request: &laravel_rust_mcp_access::McpRequest,
         area: U::Area,

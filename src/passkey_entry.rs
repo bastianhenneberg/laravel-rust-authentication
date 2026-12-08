@@ -6,13 +6,13 @@ use serde::Serialize;
 
 /// A passkey of an account, as a list shows it; never its key.
 #[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationPasskey"))]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "AuthenticationPasskey"))]
 pub struct PasskeyEntry {
     pub(crate) id: i64,
     pub(crate) name: String,
-    #[cfg_attr(feature = "ui", ts(as = "String"))]
+    #[cfg_attr(feature = "typescript", ts(as = "String"))]
     pub(crate) created_at: Timestamp,
-    #[cfg_attr(feature = "ui", ts(as = "Option<String>"))]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<String>"))]
     pub(crate) last_used_at: Option<Timestamp>,
     /// Whether the passkey is synced to the owner's other devices, as it said the last time.
     pub(crate) synced: bool,

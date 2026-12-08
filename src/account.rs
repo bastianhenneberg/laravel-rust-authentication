@@ -87,6 +87,14 @@ pub struct SignUp {
 ///         self.is_active && !self.is_service_account
 ///     }
 ///
+///     async fn manages_accounts(&self) -> laravel::Result<bool> {
+///         self.has_permission(&MANAGE_USERS).await
+///     }
+///
+///     async fn may_change_sign_in_settings(&self) -> laravel::Result<bool> {
+///         Ok(self.is_super_admin)
+///     }
+///
 ///     fn mail_locale(&self) -> Locale {
 ///         if self.locale == "de" { Locale::German } else { Locale::English }
 ///     }
@@ -123,15 +131,23 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
     /// its next request, on every device.
     fn may_sign_in(&self) -> bool;
 
-    /// Whether the account looks after other accounts, and may read everyone's security log through
-    /// [`admin_routes`](crate::admin_routes); no account does unless given.
+    /// Whether the account looks after other accounts, and may open [`admin_routes`](crate::admin_routes): everyone's
+    /// security log, and switching off another account's second factor. To any other account those routes answer
+    /// `404`. The application always answers it: there is no default.
     ///
     /// # Errors
     ///
     /// Fails when the account's permissions can't be looked up.
-    fn manages_accounts(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
-        async { Ok(false) }
-    }
+    fn manages_accounts(&self) -> impl Future<Output = laravel::Result<bool>> + Send;
+
+    /// Whether the account may change how everyone signs in, on [`settings_routes`](crate::settings_routes), such as
+    /// only a super admin. To any other account those routes answer `404`. The application always answers it: there
+    /// is no default.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the account's permissions can't be looked up.
+    fn may_change_sign_in_settings(&self) -> impl Future<Output = laravel::Result<bool>> + Send;
 
     /// Whether this account, which manages accounts, may weaken `other`, such as by switching off its second factor:
     /// by its permissions and by rank, so a manager of users can't reset a super admin. The package asks it only for

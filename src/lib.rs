@@ -29,6 +29,7 @@ mod email;
 pub mod events;
 mod first_password;
 mod full_page;
+mod guards;
 mod known_password;
 mod lockout;
 pub mod login;
@@ -64,6 +65,7 @@ mod ui;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use laravel::auth::Authenticate;
 use laravel::container::{Container, Registrar};
 use laravel::feature::RequireFeature;
 use laravel::foundation::ServiceProvider;
@@ -400,17 +402,19 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
 /// its second factor and its passkeys (`GET` and `POST /passkeys`, `PATCH` and `DELETE /passkeys/{passkey}`); with the
 /// `ui` feature also `GET /security`, the page with all of them.
 ///
-/// Mount them among the application's web routes, under the prefix of its account pages and behind `Authenticate`.
+/// They bring the framework's `Authenticate` with them, so a guest is sent to the login page and comes back. Mount them
+/// among the application's web routes, under the prefix of its account pages.
 ///
 /// ```ignore
 /// routing.web(|route| {
-///     route
-///         .prefix("/profile")
-///         .middleware(Authenticate)
-///         .group(laravel_rust_authentication::account_routes::<User>);
+///     route.prefix("/profile").group(laravel_rust_authentication::account_routes::<User>);
 /// });
 /// ```
 pub fn account_routes<U: AuthenticationUser>(route: &mut Router) {
+    route.middleware(Authenticate).group(account_routes_of::<U>);
+}
+
+fn account_routes_of<U: AuthenticationUser>(route: &mut Router) {
     route.post("/confirm-password", sudo::store::<U>);
     route.put("/password", passwords::change::<U>);
     route.get("/security-log", security_log::mine::<U>);
@@ -432,40 +436,45 @@ pub fn account_routes<U: AuthenticationUser>(route: &mut Router) {
 /// The administration's routes: `GET /security-log`, everyone's entries in the security log, and
 /// `DELETE /users/{user}/two-factor`, which switches off another account's second factor.
 ///
-/// Only an account whose [`manages_accounts`](AuthenticationUser::manages_accounts) says so gets them; any other
-/// account gets `403`, a guest `401`. Mount them among the application's web routes, under the prefix of its
-/// administration.
+/// Only an account whose [`manages_accounts`](AuthenticationUser::manages_accounts) says so finds them: they bring
+/// the framework's `Authenticate` and that check with them, and answer `404` to any other account. Mount them among
+/// the application's web routes, under the prefix of its administration.
 ///
 /// ```ignore
 /// routing.web(|route| {
-///     route
-///         .prefix("/administration")
-///         .middleware(Authenticate)
-///         .group(laravel_rust_authentication::admin_routes::<User>);
+///     route.prefix("/administration").group(laravel_rust_authentication::admin_routes::<User>);
 /// });
 /// ```
 pub fn admin_routes<U: AuthenticationUser>(route: &mut Router) {
-    route.get("/security-log", security_log::index::<U>);
-    route.delete("/users/{user}/two-factor", two_factor::reset::destroy::<U>);
+    route
+        .middleware(Authenticate)
+        .middleware(guards::ManagesAccounts::<U>::new())
+        .group(|route| {
+            route.get("/security-log", security_log::index::<U>);
+            route.delete("/users/{user}/two-factor", two_factor::reset::destroy::<U>);
+        });
 }
 
 /// The installation's sign-in settings: `GET /authentication` and `PUT /authentication`, the [`Methods`] as JSON or,
 /// with the `ui` feature, a page.
 ///
-/// The package doesn't know who may change them: mount them behind the application's own check of its super admins.
-/// Opening something asks for sudo either way.
+/// Only an account whose [`may_change_sign_in_settings`](AuthenticationUser::may_change_sign_in_settings) says so
+/// finds them: they bring the framework's `Authenticate` and that check with them, and answer `404` to any other
+/// account. Opening something asks for sudo either way.
 ///
 /// ```ignore
 /// routing.web(|route| {
-///     route
-///         .prefix("/super-admin")
-///         .middleware((Authenticate, SuperAdmin))
-///         .group(laravel_rust_authentication::settings_routes::<User>);
+///     route.prefix("/super-admin").group(laravel_rust_authentication::settings_routes::<User>);
 /// });
 /// ```
 pub fn settings_routes<U: AuthenticationUser>(route: &mut Router) {
-    route.get("/authentication", settings::edit::<U>);
-    route.put("/authentication", settings::update::<U>);
+    route
+        .middleware(Authenticate)
+        .middleware(guards::ChangesSignInSettings::<U>::new())
+        .group(|route| {
+            route.get("/authentication", settings::edit::<U>);
+            route.put("/authentication", settings::update::<U>);
+        });
 }
 
 /// The routes for signing in and out and for a forgotten password, for users of type `U`.
@@ -480,6 +489,9 @@ pub fn settings_routes<U: AuthenticationUser>(route: &mut Router) {
 /// With the `ui` feature each of them gets its page: `GET /login`, `/two-factor-challenge`, `/forgot-password`,
 /// `/reset-password`, `/register`, `/register/confirmation` and `/magic-link`, and `GET /new-recovery-code`, which shows the code that
 /// replaced a recovery code used to sign in.
+///
+/// They are open on purpose, as they are for whoever isn't signed in yet: each checks what it takes itself, a password,
+/// a code or a link, and the attempts are throttled.
 ///
 /// ```ignore
 /// routing.web(|route| laravel_rust_authentication::routes::<User>(route));

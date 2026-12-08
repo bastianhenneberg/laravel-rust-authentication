@@ -4,6 +4,62 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.6.0] - 2026-12-08
+
+The administration's routes and the account's routes bring their guard with them. An application that mounted
+`settings_routes` without a check of its own let everyone signed in change how the whole installation signs in; now
+it can't mount them without saying who may.
+
+### Upgrading
+
+1. Raise the dependency to `0.6`. With MCP, rename the feature `mcp-access` to `mcp`, and raise
+   laravel-rust-mcp-access to `0.4` and laravel-rust-api-tokens to `0.4` with it.
+2. Write `manages_accounts`, if you left it out, and `may_change_sign_in_settings` in your `AuthenticationUser`:
+
+   ```rust,ignore
+   impl AuthenticationUser for User {
+       // ...
+
+       async fn manages_accounts(&self) -> laravel::Result<bool> {
+           self.has_permission(&MANAGE_USERS).await
+       }
+
+       async fn may_change_sign_in_settings(&self) -> laravel::Result<bool> {
+           Ok(self.is_super_admin)
+       }
+   }
+   ```
+
+3. Take your guards out from in front of the routes:
+
+   ```rust,ignore
+   // before
+   route.prefix("/profile").middleware(Authenticate).group(laravel_rust_authentication::account_routes::<User>);
+   route.prefix("/administration").middleware(Authenticate).group(laravel_rust_authentication::admin_routes::<User>);
+   route.prefix("/super-admin").middleware((Authenticate, SuperAdmin)).group(laravel_rust_authentication::settings_routes::<User>);
+   // now
+   route.prefix("/profile").group(laravel_rust_authentication::account_routes::<User>);
+   route.prefix("/administration").group(laravel_rust_authentication::admin_routes::<User>);
+   route.prefix("/super-admin").group(laravel_rust_authentication::settings_routes::<User>);
+   ```
+
+4. Run `laravel authentication:ui` again with `ui`.
+
+### Added
+
+- `AuthenticationUser::may_change_sign_in_settings`, without a default: who may change how everyone signs in.
+- The feature `typescript`: `ts_rs::TS` for the types the routes answer with, without the pages. `ui` brings it along.
+
+### Changed
+
+- `manages_accounts` has no default any more. It answered no, which was safe; as a required answer it reads in the
+  application's code like every other right.
+- `account_routes`, `admin_routes` and `settings_routes` mount the framework's `Authenticate`: a guest is sent to the
+  login page. `admin_routes` checks `manages_accounts` and `settings_routes` checks `may_change_sign_in_settings`
+  before a route reads its input, and both answer `404` to whom they turn away, where `admin_routes` answered `403`.
+- The feature `mcp-access` is called `mcp`, as in the other packages of the family.
+- Requires laravel-rust-mcp-access 0.4 with `mcp`.
+
 ## [0.5.6] - 2026-12-08
 
 ### Fixed

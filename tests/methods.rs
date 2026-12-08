@@ -303,6 +303,31 @@ async fn signed_in_with_sudo(app: &Application) -> laravel::testing::TestRespons
 }
 
 #[laravel::test(app = common::create)]
+async fn whom_the_application_lets_not_change_them_finds_no_settings(app: Application) -> laravel::Result<()> {
+    let eve = common::User::named("Eve").await?;
+    let before = read(&app).await?.registration();
+
+    app.get("/super-admin/authentication")
+        .header("accept", "application/json")
+        .await
+        .assert_unauthorized();
+    app.get("/super-admin/authentication")
+        .header("accept", "application/json")
+        .acting_as(&eve)
+        .await
+        .assert_not_found();
+    app.put("/super-admin/authentication")
+        .header("accept", "application/json")
+        .acting_as(&eve)
+        .json(json!({ "registration": !before }))
+        .await
+        .assert_not_found();
+    assert_eq!(read(&app).await?.registration(), before);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn turning_the_manager_rule_off_needs_sudo_and_is_logged(app: Application) -> laravel::Result<()> {
     let ada = common::User::named("Ada").await?;
     let signed_in = app

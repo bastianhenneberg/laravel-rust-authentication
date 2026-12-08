@@ -25,7 +25,7 @@ const REMEMBERED: &str = "authentication_remembered_devices";
 
 /// The account's devices: `GET /devices`.
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationDevices"))]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "AuthenticationDevices"))]
 pub struct Devices {
     sessions: Vec<SignedIn>,
     remembered: Vec<Remembered>,
@@ -33,12 +33,16 @@ pub struct Devices {
 
 /// A browser signed in now. Its key names it for ending it; it is no session ID.
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationSignedInDevice"))]
+#[cfg_attr(
+    feature = "typescript",
+    derive(ts_rs::TS),
+    ts(rename = "AuthenticationSignedInDevice")
+)]
 struct SignedIn {
     key: String,
     browser: String,
     ip: Option<String>,
-    #[cfg_attr(feature = "ui", ts(as = "String"))]
+    #[cfg_attr(feature = "typescript", ts(as = "String"))]
     last_active_at: Timestamp,
     this_browser: bool,
     /// Where `DELETE` signs it out.
@@ -47,14 +51,18 @@ struct SignedIn {
 
 /// A browser that stays signed in.
 #[derive(Debug, Serialize)]
-#[cfg_attr(feature = "ui", derive(ts_rs::TS), ts(rename = "AuthenticationRememberedDevice"))]
+#[cfg_attr(
+    feature = "typescript",
+    derive(ts_rs::TS),
+    ts(rename = "AuthenticationRememberedDevice")
+)]
 struct Remembered {
     id: i64,
     browser: String,
     ip: Option<String>,
-    #[cfg_attr(feature = "ui", ts(as = "Option<String>"))]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<String>"))]
     last_used_at: Option<Timestamp>,
-    #[cfg_attr(feature = "ui", ts(as = "String"))]
+    #[cfg_attr(feature = "typescript", ts(as = "String"))]
     expires_at: Timestamp,
     this_browser: bool,
     /// Where `DELETE` ends it.

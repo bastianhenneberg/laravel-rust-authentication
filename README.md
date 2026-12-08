@@ -104,7 +104,7 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
 - **A first password.** For an account an administrator created, `passwords::send_first_password_link` mails a link in
   the application's own mail. It takes a `ManageProof`: the administrator may look after this account, as for resetting
   a second factor, and confirmed who they are, with `ManageProof::confirmed` from their `Sudo`, or, with the
-  `mcp-access` feature, with `ManageProof::by_token` from an MCP call whose token is their own and may write in the
+  `mcp` feature, with `ManageProof::by_token` from an MCP call whose token is their own and may write in the
   area. The log notes who sent it and the token. It is a reset link to the same page, and it works while resetting is
   switched off, for an account whose `awaits_first_password` says yes. It shares the window of reset links: one per
   account in 15 minutes, and the answer says how long to wait.
@@ -206,7 +206,7 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   console, also for the last manager.
 - **A security log** of sign-ins, failures, locks and sign-outs with IP and browser, kept 90 days and pruned every
   day (`authentication:prune`). `account_routes` lists the owner's own entries, `admin_routes` everyone's, only to an
-  account whose `manages_accounts` says so (`403` for any other). Only the package writes the log: an application
+  account whose `manages_accounts` says so (`404` for any other). Only the package writes the log: an application
   reads it with `security_log::visible`, which lists the entries a `Reader` may see by the same rule as the pages,
   such as for an API. `Reader::of(user)` reads as the account does; `Reader::new` as the application narrows it, such
   as through a token or as a service account. The events `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`,
@@ -247,7 +247,8 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
 | --- | --- | --- |
 | `passkeys` | yes | Passkeys, through `webauthn-rs`, which brings five crates under MPL-2.0 (see [License](#license)). Without it the package has no passkey routes, the pages show none, the settings can't switch them on, and a passkey left from a build with them counts for nothing. Its tables stay, so switching the feature off or on needs no migration and loses nothing. |
 | `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
-| `mcp-access` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.3: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
+| `typescript` | no | `ts_rs::TS` for the types the routes answer with, prefixed `Authentication`, for an application that writes its own pages against the JSON. `ui` brings it along. |
+| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.4: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
 | `testing` | no | For the application's tests, in its `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, a Have I Been Pwned that knows no password, `testing::breach_service` and `testing::breached` for a test that needs a hit or an outage, and the security log's stored entries as `security_log::SecurityEvent`, which the application itself only reads through `security_log::visible`. What it brings serves tests only and may change in any release, outside semantic versioning. |
 
 ## Install
@@ -256,10 +257,10 @@ Add the crate, with the pages if you want them, and its helpers for your tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.5", features = ["ui"] }
+laravel-rust-authentication = { version = "0.6", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.5", features = ["testing"] }
+laravel-rust-authentication = { version = "0.6", features = ["testing"] }
 ```
 
 Without passkeys, and so without any MPL-2.0 crate in the tree, in both places, as Cargo would otherwise bring them
@@ -267,10 +268,10 @@ back for the tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.5", default-features = false, features = ["ui"] }
+laravel-rust-authentication = { version = "0.6", default-features = false, features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.5", default-features = false, features = ["testing"] }
+laravel-rust-authentication = { version = "0.6", default-features = false, features = ["testing"] }
 ```
 
 Implement `AuthenticationUser` for your user type: its address, its name, whether it may sign in, the language of its
@@ -294,19 +295,9 @@ Application::configure()
     .with_routing(|routing, _| {
         routing.web(|route| {
             laravel_rust_authentication::routes::<User>(route);
-            route
-                .prefix("/profile")
-                .middleware(Authenticate)
-                .group(laravel_rust_authentication::account_routes::<User>);
-            route
-                .prefix("/administration")
-                .middleware(Authenticate)
-                .group(laravel_rust_authentication::admin_routes::<User>);
-            // Behind your own check that the user is the installation's super admin.
-            route
-                .prefix("/super-admin")
-                .middleware((Authenticate, SuperAdmin))
-                .group(laravel_rust_authentication::settings_routes::<User>);
+            route.prefix("/profile").group(laravel_rust_authentication::account_routes::<User>);
+            route.prefix("/administration").group(laravel_rust_authentication::admin_routes::<User>);
+            route.prefix("/super-admin").group(laravel_rust_authentication::settings_routes::<User>);
         });
     })
 ```
@@ -385,7 +376,9 @@ translates only `authentication_throttled`, as before 0.5.5, every limit falls b
 - Store addresses in lower case, as `EmailAddress` gives them, with an international domain in ASCII: an account
   stored as `ada@exämple.com` isn't found under `ada@xn--exmple-cua.com`. Convert such addresses when moving to the
   package.
-- Answer `manages_accounts` from the application's own permissions; without it, no account reads everyone's log.
+- Answer `manages_accounts` and `may_change_sign_in_settings` from the application's own permissions, such as
+  `may_change_sign_in_settings` for the super admin alone. Both have no default: the compiler asks for them, and
+  `admin_routes` and `settings_routes` answer `404` to whom they turn away.
 - Answer `may_manage` by permission and rank, so a manager of users can't reset a super admin; without it, no
   manager resets anyone's second factor. Before a reset, make sure who asks: call them back on a number you know, or
   see them in person. Whoever resets for a stranger hands the account to anyone who knows its password.
@@ -393,8 +386,6 @@ translates only `authentication_throttled`, as before 0.5.5, every limit falls b
 - Without `ui`: serve `GET /two-factor-challenge`, a page that asks for the code and posts it to
   `POST /two-factor-challenge`, and show the recovery code from `two_factor::challenge::new_recovery_code`, or the
   first set from `two_factor::new_recovery_codes`, on the page after signing in. The `ui` feature brings both pages.
-- Mount `settings_routes` only behind a check that the user is the installation's super admin: the package doesn't
-  know who that is.
 - Tell the package with `mail_works` whether mail goes out, if it can fail: while it says no, resetting and registering
   are off, as their links would never arrive, and the settings page says why. Without it, mail counts as working. It
   is asked on every visit to the sign-in, forgot-password and sign-up pages and their requests, so answer from
