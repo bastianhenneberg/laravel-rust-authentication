@@ -1556,19 +1556,22 @@ async fn a_failing_listener_leaves_the_second_factor_and_the_sessions(app: Appli
 }
 
 // OWASP ASVS 2.4.1: switching off and on again with a right code makes eight new recovery codes and mails each time,
-// and a right code clears the budget of codes; switching on shares the budget of new sets, which success leaves alone.
+// and a right code clears the budget of codes. Switching off, which takes the codes along, and switching on each
+// spend a set of the budget, which success leaves alone: three rounds a minute.
 #[laravel::test(app = common::create)]
-async fn switching_off_and_on_again_runs_out_after_six_sets_a_minute(app: Application) -> laravel::Result<()> {
+async fn switching_off_and_on_again_runs_out_after_three_rounds_a_minute(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let session = enabled(&app, "ada@example.com").await?.session;
     // The budgets refill as time goes by: a slow run would get a set back before the last one.
     app.freeze_second();
-    let off_and_on = async || {
+    let switch_off = async || {
         app.delete("/profile/two-factor")
             .with_cookies_from(&session)
             .json(json!({}))
             .await
-            .assert_no_content();
+    };
+    for _ in 0..3 {
+        switch_off().await.assert_no_content();
         app.post("/profile/two-factor")
             .with_cookies_from(&session)
             .json(json!({}))
@@ -1582,25 +1585,63 @@ async fn switching_off_and_on_again_runs_out_after_six_sets_a_minute(app: Applic
             .with_cookies_from(&session)
             .json(json!({ "code": code_now(&url) }))
             .await
-    };
-    for _ in 0..6 {
-        off_and_on().await.assert_ok();
+            .assert_ok();
     }
     let mail = mail::fake();
 
-    let held = off_and_on().await;
+    let held = switch_off().await;
 
     held.assert_status(429);
     let seconds = held.header("retry-after").unwrap_or_default();
     assert_eq!(held.json()["message"], REQUESTS_THROTTLED.replace(":seconds", seconds));
-    assert_eq!(recovery_codes_left(&ada).await?, 0);
+    assert_eq!(recovery_codes_left(&ada).await?, 8);
     let on = db::table(TABLE)
         .filter(col("user_id").eq(ada.id))
         .filter(col("confirmed_at").is_not_null())
         .exists()
         .await?;
-    assert!(!on, "still waiting for its first code");
-    mail.assert_queued_times::<TwoFactorNotice>(1);
+    assert!(on, "still on");
+    mail.assert_queued_times::<TwoFactorNotice>(0);
+
+    Ok(())
+}
+
+// A thief of the session who changes addresses gets a client's budget from each; the account's own budget of sets
+// counts them all.
+#[laravel::test(app = common::create)]
+async fn ten_new_sets_of_recovery_codes_an_hour_over_every_address(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    // Switching the app on was the first set...
+    let session = enabled(&app, "ada@example.com").await?.session;
+    let new_codes = async |address: u8| {
+        app.post("/profile/two-factor/recovery-codes")
+            .with_cookies_from(&session)
+            .with_ip([203, 0, 113, address])
+            .json(json!({}))
+            .await
+    };
+    app.freeze_second();
+    for address in 1..=9 {
+        new_codes(address).await.assert_ok();
+    }
+    let codes = recovery_codes_left(&ada).await?;
+    let mail = mail::fake();
+
+    let held = new_codes(10).await;
+
+    held.assert_status(429);
+    let seconds: u64 = held
+        .header("retry-after")
+        .unwrap_or_default()
+        .parse()
+        .unwrap_or_default();
+    assert!(seconds > 60, "waits for the hour, not the minute: {seconds}");
+    assert_eq!(
+        held.json()["message"],
+        REQUESTS_THROTTLED.replace(":seconds", &seconds.to_string())
+    );
+    assert_eq!(recovery_codes_left(&ada).await?, codes);
+    mail.assert_queued_times::<TwoFactorNotice>(0);
 
     Ok(())
 }

@@ -184,12 +184,13 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   account whose second factor is on without any recovery codes, such as one whose secret came over from an earlier
   sign-in and whose codes couldn't, gets eight on its next sign-in with the app, shown once the same way
   (`recovery_codes` for a JSON client, `two_factor::new_recovery_codes` for a browser), logged and mailed about.
-  `POST /two-factor/recovery-codes` gives eight new ones, six sets a minute per account and client (each costs eight bcrypt
-  hashes and a mail; switching the app on and a passkey that brings codes count toward the same six, so going round
-  between them gains nothing), `DELETE /two-factor` switches it off and ends every other session, both after sudo; an
-  account that has to have a second factor (the setting `Required`, or `manages_accounts` while
-  `managers_need_second_factor` is on) can't switch it off. Every change mails the owner (`TwoFactorNotice`) and fires
-  an event.
+  `POST /two-factor/recovery-codes` gives eight new ones, six sets a minute per account and client and ten an hour for
+  the account over every address (each costs eight bcrypt hashes and a mail; switching the app on and removing the last
+  second factor, whose codes go with it so that the next one brings a set, count toward the same budget, so going round
+  between them gains nothing however the requests overtake one another), `DELETE /two-factor` switches it off and ends
+  every other session, both after sudo; an account that has to have a second factor (the setting `Required`, or
+  `manages_accounts` while `managers_need_second_factor` is on) can't switch it off. Every change mails the owner
+  (`TwoFactorNotice`) and fires an event.
 - **A second factor that has to be there.** While the setting is `Required`, every account has to set one up; while
   `managers_need_second_factor` is on (the default), every account whose `manages_accounts` says so, also when a second
   factor is only optional for the rest (NIST SP 800-63B §3.1.7). Until it has one, a signed-in account reaches only the

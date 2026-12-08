@@ -31,7 +31,7 @@ use crate::events::{PasskeyAdded, PasskeyRemoved, PasskeyRenamed};
 use crate::mail::TwoFactorNews;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
-use crate::throttle::{self, TooMany};
+use crate::throttle::{self, Throttled, TooMany};
 use crate::two_factor::{self, RecoveryCodes};
 use crate::{AuthenticationUser, Methods, remember, revoke, toast};
 use ceremony::Ceremony;
@@ -128,12 +128,17 @@ pub async fn rename<U: AuthenticationUser>(user: &U, id: i64, name: &PasskeyName
     renamed(user, id, name, &Origin::default()).await
 }
 
-/// Removes the passkey `id` of the account that confirmed with `sudo`: `404` when it has no such passkey, [`LAST_ONE`]
-/// for the last second factor of an account that has to have one.
-async fn remove<U: AuthenticationUser>(sudo: &Sudo<'_, U>, id: i64, origin: &Origin) -> laravel::Result<()> {
+/// Removes the passkey `id` of the account that confirmed with `sudo` for `request`: `404` when it has no such passkey,
+/// [`LAST_ONE`] for the last second factor of an account that has to have one. As the last second factor it spends a
+/// set of recovery codes, or says how long to wait instead.
+async fn remove<U: AuthenticationUser>(
+    sudo: &Sudo<'_, U>,
+    id: i64,
+    request: &Request,
+) -> laravel::Result<Option<Throttled>> {
     let user = sudo.user();
     let user_id = user.auth_id();
-    laravel::db::transaction(async |_| {
+    let throttled = laravel::db::transaction(async |_| {
         // Held first, as switching the app off holds them too, so neither counts on the other factor staying...
         let held = records::held(user_id).await?;
         if !held.contains(&id) {
@@ -143,17 +148,24 @@ async fn remove<U: AuthenticationUser>(sudo: &Sudo<'_, U>, id: i64, origin: &Ori
         if last_factor && two_factor::required_for(user).await? {
             invalid!(passkey => LAST_ONE);
         }
+        // Without a second factor its recovery codes stand for nothing, and the next passkey brings a new set: counted
+        // here, where they go, so adding and removing costs a set however the requests overtake one another...
+        if last_factor && let Some(throttled) = two_factor::new_set_budget(request, user_id).await? {
+            return Ok(Some(throttled));
+        }
         records::delete(user_id, id).await?;
         if last_factor {
-            // Without a second factor its recovery codes stand for nothing...
             two_factor::forget(user_id).await?;
         }
 
-        Ok(())
+        Ok(None)
     })
     .await?;
+    if throttled.is_some() {
+        return Ok(throttled);
+    }
 
-    security_log::record(user_id, Kind::PasskeyRemoved, origin).await?;
+    security_log::record(user_id, Kind::PasskeyRemoved, &Origin::of(request)).await?;
     PasskeyRemoved {
         user_id,
         passkey_id: id,
@@ -161,7 +173,8 @@ async fn remove<U: AuthenticationUser>(sudo: &Sudo<'_, U>, id: i64, origin: &Ori
     }
     .dispatch()
     .await?;
-    two_factor::notify(user, TwoFactorNews::PasskeyRemoved).await
+    two_factor::notify(user, TwoFactorNews::PasskeyRemoved).await?;
+    Ok(None)
 }
 
 /// Removes every passkey of `user` for the manager `by`, or from the console without anyone, and gives their names:
@@ -299,9 +312,7 @@ struct Added {
 /// # Errors
 ///
 /// `404` while passkeys are off; `423` without sudo; [`INVALID_NAME`] on `name`; [`EXPIRED`] on `passkey` when no
-/// request waits, [`FAILED`] for an answer that doesn't fit it; [`TOO_MANY`] on `name`; a passkey that would make the
-/// seventh set of recovery codes in a minute [`REQUESTS_THROTTLED`](crate::sessions::REQUESTS_THROTTLED) on
-/// `passkey` (a JSON client gets `429`).
+/// request waits, [`FAILED`] for an answer that doesn't fit it; [`TOO_MANY`] on `name`.
 pub async fn store<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
@@ -320,11 +331,6 @@ pub async fn store<U: AuthenticationUser>(
         invalid!(name => INVALID_NAME);
     };
     let user_id = user.auth_id();
-    // Removing the only passkey takes its recovery codes along, so adding one again made a new set each time. Counted
-    // before the request is taken, so the device's passkey still fits once the wait is over...
-    if let Some(throttled) = two_factor::passkey_budget(request, user_id).await? {
-        return throttle::refuse(request, "passkey", throttled, TooMany::Requests);
-    }
     let state = match Ceremony::take(&session) {
         Some(Ceremony::Register { user, state }) if user == user_id => state,
         _ => invalid!(passkey => EXPIRED),
@@ -440,7 +446,9 @@ pub async fn update<U: AuthenticationUser>(
 /// # Errors
 ///
 /// `404` for a passkey of another account, as for one that doesn't exist; `423` without sudo; [`LAST_ONE`] on
-/// `passkey` for the last second factor of an account that has to have one.
+/// `passkey` for the last second factor of an account that has to have one; as the last second factor, whose recovery
+/// codes go with it, more sets of recovery codes than the account's budget allows
+/// [`REQUESTS_THROTTLED`](crate::sessions::REQUESTS_THROTTLED) on `passkey`.
 pub async fn destroy<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
@@ -453,7 +461,9 @@ pub async fn destroy<U: AuthenticationUser>(
     let Some(sudo) = Sudo::current(&session, &*user) else {
         return sudo::required(&request);
     };
-    remove(&sudo, id, &Origin::of(&request)).await?;
+    if let Some(throttled) = remove(&sudo, id, &request).await? {
+        return throttle::refuse(&request, "passkey", throttled, TooMany::Requests);
+    }
     revoke::end_other_sessions(user.auth_id(), &session).await?;
     // A browser that stays signed in may have signed in with it, as one with a copy of it would...
     remember::forget_all(user.auth_id()).await?;

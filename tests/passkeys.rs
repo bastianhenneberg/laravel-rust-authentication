@@ -1685,10 +1685,10 @@ async fn a_reset_signs_out_whoever_signed_in_with_the_lost_passkey(app: Applicat
     Ok(())
 }
 
-// OWASP ASVS 2.4.1: removing the only passkey and adding one again makes it the first again, with eight new recovery
-// codes and mails each time; adding shares the budget of new sets of recovery codes, which success leaves alone.
+// OWASP ASVS 2.4.1: removing the only passkey takes the recovery codes along, and the next passkey brings a new set
+// of eight and a mail; removing it spends a set of the budget, which success leaves alone.
 #[laravel::test(app = common::create)]
-async fn adding_and_removing_the_only_passkey_runs_out_after_six_rounds_a_minute(
+async fn removing_the_only_passkey_again_and_again_runs_out_after_six_a_minute(
     app: Application,
 ) -> laravel::Result<()> {
     // The budgets refill as time goes by: a slow run would get a round back before the last one.
@@ -1696,19 +1696,23 @@ async fn adding_and_removing_the_only_passkey_runs_out_after_six_rounds_a_minute
     passkeys_on(&app).await?;
     let ada = User::named("Ada").await?;
     let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
-    for round in 1..=6 {
-        let added = add(&app, &session, &mut Authenticator::new(round), "Key").await;
-        added.assert_created();
-        assert!(added.json()["recovery_codes"].is_array(), "round {round}");
-        app.delete(format!("/profile/passkeys/{}", added.json()["id"]))
+    let remove = async |id: &Value| {
+        app.delete(format!("/profile/passkeys/{id}"))
             .with_cookies_from(&session)
             .json(json!({}))
             .await
-            .assert_no_content();
+    };
+    for round in 1..=6 {
+        let added = add(&app, &session, &mut Authenticator::new(round), "Key").await;
+        assert!(added.json()["recovery_codes"].is_array(), "round {round}");
+        remove(&added.json()["id"]).await.assert_no_content();
     }
+    let last = add(&app, &session, &mut Authenticator::new(7), "Key").await;
+    assert!(last.json()["recovery_codes"].is_array());
+    let codes = selectors(ada.id).await?;
     let mail = mail::fake();
 
-    let held = add(&app, &session, &mut Authenticator::new(7), "Key").await;
+    let held = remove(&last.json()["id"]).await;
 
     held.assert_status(429);
     assert!(held.header("retry-after").is_some());
@@ -1719,17 +1723,118 @@ async fn adding_and_removing_the_only_passkey_runs_out_after_six_rounds_a_minute
         "{}",
         held.text()
     );
-    let passkeys = db::table("authentication_passkeys")
-        .filter(col("user_id").eq(ada.id))
-        .count()
-        .await?;
-    assert_eq!(passkeys, 0);
-    let codes = db::table("authentication_recovery_codes")
-        .filter(col("user_id").eq(ada.id))
-        .count()
-        .await?;
-    assert_eq!(codes, 0);
+    assert_eq!(stored(&ada).await?, 1);
+    assert_eq!(selectors(ada.id).await?, codes);
     mail.assert_queued_times::<TwoFactorNotice>(0);
+    let next = add(&app, &session, &mut Authenticator::new(8), "Key").await;
+    next.assert_created();
+    assert!(next.json().get("recovery_codes").is_none());
+    assert_eq!(selectors(ada.id).await?, codes);
 
     Ok(())
+}
+
+/// The selectors of the recovery codes of the account `user_id`, in order: which set it holds.
+async fn selectors(user_id: i64) -> laravel::Result<Vec<String>> {
+    Ok(db::table("authentication_recovery_codes")
+        .filter(col("user_id").eq(user_id))
+        .order_by("selector")
+        .select(["selector"])
+        .get::<(String,)>()
+        .await?
+        .into_iter()
+        .map(|(selector,)| selector)
+        .collect())
+}
+
+// Whether a passkey brings codes is decided after the ceremony, by the codes left then; removing the only other
+// passkey at the same time took them away uncounted. Removing the last factor spends the budget where the codes go,
+// so no order of the two brings a set once it is spent.
+#[laravel::test(app = database_server)]
+async fn removing_the_only_passkey_while_adding_one_brings_no_set_once_the_budget_is_spent(
+    _server: Application,
+) -> laravel::Result<()> {
+    let (app, database) = on_own_database("passkey_race_new_set").await?;
+    app.freeze_second();
+    store_methods(&app, Methods::default().with_passkeys(true)).await?;
+    let ada = app.scope(async || User::named("Ada").await).await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    add(&app, &session, &mut Authenticator::new(1), "Key 1")
+        .await
+        .assert_created();
+    let spent = async || {
+        app.post("/profile/two-factor/recovery-codes")
+            .with_cookies_from(&session)
+            .json(json!({}))
+            .await
+            .status()
+            == 429
+    };
+    for _ in 0..6 {
+        if spent().await {
+            break;
+        }
+    }
+    assert!(spent().await, "the budget is spent");
+    let codes = app.scope(async || selectors(ada.id).await).await?;
+
+    for seed in 2..8 {
+        let only = app.scope(async || passkey_ids(ada.id).await).await?[0];
+        let options = app
+            .post("/profile/passkeys/options")
+            .with_cookies_from(&session)
+            .json(json!({}))
+            .await;
+        options.assert_ok();
+        let credential = Authenticator::new(seed).register(&options.json());
+
+        let (added, removed) = at_once(
+            &app,
+            ada.id,
+            app.post("/profile/passkeys")
+                .with_cookies_from(&session)
+                .json(json!({ "name": format!("Key {seed}"), "credential": credential })),
+            app.delete(format!("/profile/passkeys/{only}"))
+                .with_cookies_from(&session)
+                .json(json!({})),
+        )
+        .await?;
+
+        added.assert_created();
+        assert!(added.json().get("recovery_codes").is_none(), "round {seed}");
+        assert!(
+            matches!(removed.status().as_u16(), 204 | 429),
+            "round {seed}: {}",
+            removed.status()
+        );
+        assert_eq!(
+            app.scope(async || selectors(ada.id).await).await?,
+            codes,
+            "round {seed}"
+        );
+        // Back to one passkey, the start of the next round: not the last factor, so it spends nothing...
+        let ids = app.scope(async || passkey_ids(ada.id).await).await?;
+        if let [first, _] = ids[..] {
+            app.delete(format!("/profile/passkeys/{first}"))
+                .with_cookies_from(&session)
+                .json(json!({}))
+                .await
+                .assert_no_content();
+        }
+    }
+
+    database.drop_now().await
+}
+
+/// The ids of the passkeys of the account `user_id`, oldest first.
+async fn passkey_ids(user_id: i64) -> laravel::Result<Vec<i64>> {
+    Ok(db::table(TABLE)
+        .filter(col("user_id").eq(user_id))
+        .order_by("id")
+        .select(["id"])
+        .get::<(i64,)>()
+        .await?
+        .into_iter()
+        .map(|(id,)| id)
+        .collect())
 }

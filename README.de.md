@@ -203,11 +203,13 @@ einem Link per Mail und Passkeys. [English](README.md)
   aus einer früheren Anmeldung übernommen wurde und dessen Codes nicht, bekommt bei seiner nächsten Anmeldung mit der
   App acht, auf dieselbe Weise einmal gezeigt (`recovery_codes` für einen JSON-Client, `two_factor::new_recovery_codes`
   für einen Browser), protokolliert und per Mail gemeldet. `POST /two-factor/recovery-codes` gibt acht neue, sechs Sätze
-  pro Minute je Konto und Client (jeder kostet acht bcrypt-Hashes und eine Mail; die App einschalten und ein Passkey,
-  der Codes mitbringt, zählen zu denselben sechs, ein Kreislauf zwischen ihnen bringt also nichts), `DELETE /two-factor`
-  schaltet ab und beendet jede andere Sitzung, beides nach Sudo; ein Konto, das einen zweiten Faktor haben muss (die
-  Einstellung `Required`, oder `manages_accounts`, solange `managers_need_second_factor` an ist), kann ihn nicht
-  abschalten. Jede Änderung schickt dem Besitzer eine Mail (`TwoFactorNotice`) und löst ein Ereignis aus.
+  pro Minute je Konto und Client und zehn pro Stunde für das Konto über alle Adressen (jeder kostet acht bcrypt-Hashes
+  und eine Mail; die App einschalten und den letzten zweiten Faktor entfernen, dessen Codes mitgehen, sodass der nächste
+  einen Satz mitbringt, zählen zum selben Budget, ein Kreislauf zwischen ihnen bringt also nichts, wie auch immer sich
+  die Anfragen überholen), `DELETE /two-factor` schaltet ab und beendet jede andere Sitzung, beides nach Sudo; ein
+  Konto, das einen zweiten Faktor haben muss (die Einstellung `Required`, oder `manages_accounts`, solange
+  `managers_need_second_factor` an ist), kann ihn nicht abschalten. Jede Änderung schickt dem Besitzer eine Mail
+  (`TwoFactorNotice`) und löst ein Ereignis aus.
 - **Ein zweiter Faktor, der da sein muss.** Steht die Einstellung auf `Required`, muss jedes Konto einen einrichten; ist
   `managers_need_second_factor` an (die Vorgabe), jedes Konto, dessen `manages_accounts` es sagt, auch wenn ein zweiter
   Faktor für die übrigen nur freiwillig ist (NIST SP 800-63B §3.1.7). Bis es einen hat, erreicht ein angemeldetes Konto
