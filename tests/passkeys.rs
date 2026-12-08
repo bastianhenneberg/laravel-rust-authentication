@@ -6,6 +6,8 @@ mod authenticator;
 mod common;
 mod mailed;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use authenticator::Authenticator;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -1417,13 +1419,15 @@ impl OwnDatabase {
 
 /// Runs `first` and `second` at once, while the test holds the rows of `user`'s account, passkeys, handle and app:
 /// whatever each reads before it waits, it reads before the other has written, as a new passkey waits for its account.
-/// The rows go once both wait, or after two seconds, when one didn't need to.
+/// The rows go once both wait, or after two seconds, when one didn't need to. The two start once the rows are held: a
+/// request that took a row first would wait for the test while the test waits for it.
 async fn at_once(
     app: &Application,
     user_id: i64,
     first: TestRequest,
     second: TestRequest,
 ) -> laravel::Result<(TestResponse, TestResponse)> {
+    let locked = AtomicBool::new(false);
     let held = app.scope(async || {
         db::transaction(async |_| {
             for (table, key) in [
@@ -1439,6 +1443,7 @@ async fn at_once(
                     .get::<(i64,)>()
                     .await?;
             }
+            locked.store(true, Ordering::SeqCst);
             let watching = db::default_connection()?.outside_transaction();
             for _ in 0..100 {
                 let waiting = watching
@@ -1457,7 +1462,13 @@ async fn at_once(
         })
         .await
     });
-    let (held, first, second) = laravel::task::join!(held, first.into_future(), second.into_future());
+    let once_locked = async |request: TestRequest| {
+        while !locked.load(Ordering::SeqCst) {
+            laravel::task::sleep(5.milliseconds()).await;
+        }
+        request.await
+    };
+    let (held, first, second) = laravel::task::join!(held, once_locked(first), once_locked(second));
     held?;
 
     Ok((first, second))
