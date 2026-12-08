@@ -4,6 +4,16 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.5.4] - 2026-12-08
+
+Updating from 0.5.3 needs no change in the application.
+
+### Fixed
+
+- Switching two-factor sign-in on and getting new recovery codes answer in about the time of one bcrypt hash instead
+  of eight: the eight codes are hashed side by side and stored in one statement. Before, the page showed the setup
+  for seconds after the right code, and leaving it meanwhile brought it back still waiting for the first code.
+
 ## [0.5.3] - 2026-12-07
 
 Updating from 0.5.2 needs no change in the application but running `authentication:ui` again.
