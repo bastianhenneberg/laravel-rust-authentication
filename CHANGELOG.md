@@ -4,6 +4,14 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.5.6] - 2026-12-08
+
+### Fixed
+
+- A manager or the console resetting the second factor while its owner removes the last passkey or switches the app
+  off no longer fails one of the two with a database deadlock (`500`). The reset now holds the account's passkeys
+  first, as the owner's requests do, so one waits for the other and both answer.
+
 ## [0.5.5] - 2026-12-08
 
 Updating from 0.5.4: run `authentication:ui` again, and translate the five new messages under their names (the
