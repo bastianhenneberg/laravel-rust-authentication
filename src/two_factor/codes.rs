@@ -37,30 +37,45 @@ impl std::fmt::Debug for RecoveryCodes {
     }
 }
 
-/// Replaces the account's recovery codes with eight new ones, stored in one statement.
-pub(super) async fn replace(user_id: i64) -> laravel::Result<RecoveryCodes> {
-    let codes = eight_codes()?;
-    // Each hash takes bcrypt's time on a blocking thread of its own, so the eight take about as long as one...
-    let secrets: Vec<String> = codes.iter().map(|code| code[SELECTOR..].to_owned()).collect();
-    let verifiers = task::map(secrets, PER_ACCOUNT, hash::make).await?;
-    let now = Timestamp::from(laravel::now());
-    let rows: Vec<_> = codes
-        .iter()
-        .zip(&verifiers)
-        .map(|(code, verifier)| {
-            values! {
-                user_id: user_id,
-                selector: &code[..SELECTOR],
-                verifier: verifier.as_str(),
-                created_at: now,
-                updated_at: now,
-            }
-        })
-        .collect();
-    forget(user_id).await?;
-    db::table(TABLE).insert(rows).await?;
+/// Eight new recovery codes with their hashes, made before anything is stored, so no transaction holds its
+/// connection while bcrypt works.
+pub(super) struct NewCodes {
+    codes: Vec<String>,
+    verifiers: Vec<hash::PasswordHash>,
+}
 
-    Ok(RecoveryCodes(codes.iter().map(|code| readable(code)).collect()))
+impl NewCodes {
+    /// Eight new codes, each hashed on a blocking thread of its own: side by side, as far as the cores allow.
+    pub(super) async fn hashed() -> laravel::Result<Self> {
+        let codes = eight_codes()?;
+        let secrets: Vec<String> = codes.iter().map(|code| code[SELECTOR..].to_owned()).collect();
+        let verifiers = task::map(secrets, PER_ACCOUNT, hash::make).await?;
+
+        Ok(Self { codes, verifiers })
+    }
+
+    /// Puts the eight in place of the account's recovery codes, stored in one statement.
+    pub(super) async fn store(self, user_id: i64) -> laravel::Result<RecoveryCodes> {
+        let now = Timestamp::from(laravel::now());
+        let rows: Vec<_> = self
+            .codes
+            .iter()
+            .zip(&self.verifiers)
+            .map(|(code, verifier)| {
+                values! {
+                    user_id: user_id,
+                    selector: &code[..SELECTOR],
+                    verifier: verifier.as_str(),
+                    created_at: now,
+                    updated_at: now,
+                }
+            })
+            .collect();
+        forget(user_id).await?;
+        db::table(TABLE).insert(rows).await?;
+
+        Ok(RecoveryCodes(self.codes.iter().map(|code| readable(code)).collect()))
+    }
 }
 
 /// Eight new codes, each with a selector of its own.

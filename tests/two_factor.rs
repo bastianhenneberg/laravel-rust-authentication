@@ -16,6 +16,7 @@ use laravel_rust_authentication::events::{
     TwoFactorEnabled, TwoFactorReset,
 };
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::sessions::THROTTLED;
 use laravel_rust_authentication::two_factor::challenge::EXPIRED;
 use laravel_rust_authentication::two_factor::{CODE_REQUIRED, NOT_PENDING, REQUIRED_HERE, SET_UP_FIRST, WRONG_CODE};
 use laravel_rust_authentication::{ForgottenDevice, TwoFactorNotice};
@@ -763,6 +764,55 @@ async fn new_recovery_codes_replace_the_old_ones(app: Application) -> laravel::R
     challenge(&app, &password_step(&app, "ada@example.com").await, &new)
         .await
         .assert_ok();
+
+    Ok(())
+}
+
+// OWASP ASVS 2.4.1: each set costs eight bcrypt hashes and a mail, so a signed-in session can't keep the server busy.
+#[laravel::test(app = common::create)]
+async fn six_new_sets_of_recovery_codes_a_minute_from_one_client(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let renew = || {
+        app.post("/profile/two-factor/recovery-codes")
+            .with_cookies_from(&enabled.session)
+            .json(json!({}))
+    };
+    for _ in 0..6 {
+        renew().await.assert_ok();
+    }
+    let selectors = || {
+        db::table("authentication_recovery_codes")
+            .filter(col("user_id").eq(ada.id))
+            .order_by("selector")
+            .pluck::<String>("selector")
+    };
+    let kept = selectors().await?;
+    let mail = mail::fake();
+
+    let held = renew().await;
+
+    held.assert_status(429);
+    let seconds: u64 = held
+        .header("retry-after")
+        .unwrap_or_default()
+        .parse()
+        .unwrap_or_default();
+    assert!((1..=60).contains(&seconds), "{seconds}");
+    assert_eq!(
+        held.json()["message"],
+        THROTTLED.replace(":seconds", &seconds.to_string())
+    );
+    assert_eq!(selectors().await?, kept);
+    mail.assert_queued_times::<TwoFactorNotice>(0);
+    app.post("/profile/two-factor/recovery-codes")
+        .with_cookies_from(&enabled.session)
+        .form(json!({}))
+        .await
+        .assert_invalid_messages(&[("code", "Too many login attempts. Please try again in ")]);
+    assert_eq!(logged(Kind::RecoveryCodesRegenerated).await?, 6);
 
     Ok(())
 }

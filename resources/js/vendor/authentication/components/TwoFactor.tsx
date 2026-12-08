@@ -1,4 +1,4 @@
-import { router, useForm } from '@inertiajs/react';
+import { router, useForm, usePage } from '@inertiajs/react';
 import { type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -23,6 +23,8 @@ export function TwoFactor({ section, confirmed }: { section: AuthenticationTwoFa
     const { t } = useTranslation();
     const { status } = section;
     const form = useForm({ code: '' });
+    // The buttons below come back with their message on `code`, as too many new recovery codes do: not the form's...
+    const { errors } = usePage<{ errors: Record<string, string | undefined> }>().props;
     const options = { preserveScroll: true };
 
     function enable(event: FormEvent) {
@@ -76,7 +78,7 @@ export function TwoFactor({ section, confirmed }: { section: AuthenticationTwoFa
                     </Button>
                 </form>
             ) : (
-                <FieldError>{form.errors.code}</FieldError>
+                <FieldError>{errors.code}</FieldError>
             )}
 
             {status.state === 'on' && (

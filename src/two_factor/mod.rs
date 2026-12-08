@@ -216,7 +216,7 @@ pub(crate) async fn codes_for_passkeys(user_id: i64) -> laravel::Result<Option<R
         return Ok(None);
     }
 
-    Ok(Some(codes::replace(user_id).await?))
+    Ok(Some(codes::NewCodes::hashed().await?.store(user_id).await?))
 }
 
 /// When each of the accounts `user_ids` switched its second factor on, for those that did.
@@ -536,6 +536,7 @@ pub async fn update<U: AuthenticationUser>(
         invalid!(code => WRONG_CODE);
     };
 
+    let new_codes = codes::NewCodes::hashed().await?;
     let recovery_codes = db::transaction(async |_| {
         // Exactly the secret the code was checked against: a setup started meanwhile replaced it...
         let now = Timestamp::from(laravel::now());
@@ -557,7 +558,7 @@ pub async fn update<U: AuthenticationUser>(
         if confirmed == 0 {
             invalid!(code => NOT_PENDING);
         }
-        codes::replace(user_id).await
+        new_codes.store(user_id).await
     })
     .await?;
     attempt.succeeded().await?;
@@ -635,10 +636,12 @@ pub async fn destroy<U: AuthenticationUser>(
 /// `POST /two-factor/recovery-codes`: eight new recovery codes in place of the old ones, after sudo.
 ///
 /// The sudo held a code or a passkey for this account. In plain text only in this answer; the owner gets a mail.
+/// Each set costs eight bcrypt hashes and a mail, so one client gets six a minute for an account (OWASP ASVS 2.4.1).
 ///
 /// # Errors
 ///
-/// [`NOT_ON`] for an account without a second factor; `423` without sudo.
+/// [`NOT_ON`] for an account without a second factor; too many sets [`THROTTLED`](crate::sessions::THROTTLED) on
+/// `code` (a JSON client gets `429`); `423` without sudo.
 pub async fn regenerate<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
@@ -647,8 +650,12 @@ pub async fn regenerate<U: AuthenticationUser>(
     let Some(_sudo) = Sudo::current(&session, &*user) else {
         return sudo::required(&request);
     };
-    if !has_second_factor(user.auth_id()).await? {
+    let user_id = user.auth_id();
+    if !has_second_factor(user_id).await? {
         invalid!(code => NOT_ON);
+    }
+    if let Some(throttled) = throttle::client(&request, "recovery-codes", &user_id.to_string()).await? {
+        return throttle::refuse(&request, "code", throttled);
     }
     let recovery_codes = new_set(&*user, &Origin::of(&request)).await?;
 
@@ -663,13 +670,14 @@ pub async fn regenerate<U: AuthenticationUser>(
 /// Eight new recovery codes in place of the account's old ones; logged, the owner mailed without them.
 async fn new_set<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<RecoveryCodes> {
     let user_id = user.auth_id();
+    let new_codes = codes::NewCodes::hashed().await?;
     let recovery_codes = db::transaction(async |_| {
         // New codes are a new authenticator: their count starts anew...
         db::table(TABLE)
             .filter(col("user_id").eq(user_id))
             .update(values! { recovery_failures: 0, recovery_spent_at: None::<Timestamp> })
             .await?;
-        codes::replace(user_id).await
+        new_codes.store(user_id).await
     })
     .await?;
     changed(

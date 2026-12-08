@@ -151,7 +151,7 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   account over every IP, or per known device, so whoever took the session guesses no faster by changing addresses.
   While new devices are locked out, a new device's right password is refused as at the sign-in. `Sudo` is bound to the account it was confirmed
   for. `PUT /password` sets a new password after it, signs out every other session and keeps this browser signed in and
-  known (`423` without sudo, as in Laravel). The 15 minutes are the price of not asking for the current password in
+  known (`423` without sudo, as in Laravel), six times a minute per account and client (`429` after). The 15 minutes are the price of not asking for the current password in
   every form: whoever takes over the session within them can change the password without knowing it. They count from the
   confirmation and don't grow with use. The application's own changes that a stranger at an open screen must not make
   ask for the same `Sudo`: `Sudo::current` before the change, `sudo::required` as the answer without it, and with the
@@ -183,7 +183,8 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   An account whose second factor is on without any recovery codes, such as one whose secret came over from an
   earlier sign-in and whose codes couldn't, gets eight on its next sign-in with the app, shown once the same way
   (`recovery_codes` for a JSON client, `two_factor::new_recovery_codes` for a browser), logged and mailed about.
-  `POST /two-factor/recovery-codes` gives eight new ones, `DELETE /two-factor` switches it off and ends every other
+  `POST /two-factor/recovery-codes` gives eight new ones, six sets a minute per account and client (each costs eight
+  bcrypt hashes and a mail), `DELETE /two-factor` switches it off and ends every other
   session, both after sudo; an account that has to have a second factor (the setting `Required`, or `manages_accounts`
   while `managers_need_second_factor` is on) can't switch it off. Every change mails the owner (`TwoFactorNotice`) and
   fires an event.

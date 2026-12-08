@@ -168,7 +168,7 @@ einem Link per Mail und Passkeys. [English](README.md)
   Wechseln der Adresse nicht schneller. Solange neue Geräte gesperrt sind, wird das richtige Passwort eines neuen Geräts
   abgelehnt wie bei der Anmeldung. `Sudo` gilt nur für das Konto, für das es bestätigt wurde. `PUT /password` setzt
   danach ein neues Passwort, meldet jede andere Sitzung ab und lässt diesen Browser angemeldet und bekannt (`423` ohne
-  Sudo, wie in Laravel). Die 15 Minuten sind der Preis dafür, nicht in jedem Formular das aktuelle Passwort zu
+  Sudo, wie in Laravel), sechsmal pro Minute je Konto und Client (danach `429`). Die 15 Minuten sind der Preis dafür, nicht in jedem Formular das aktuelle Passwort zu
   verlangen: Wer die Sitzung in dieser Spanne übernimmt, ändert das Passwort, ohne es zu kennen. Sie zählen ab der
   Bestätigung und wachsen nicht mit der Nutzung. Die eigenen Änderungen der Anwendung, die ein Fremder an einem offenen
   Bildschirm nicht machen darf, verlangen dasselbe `Sudo`: `Sudo::current` vor der Änderung, `sudo::required` als
@@ -203,7 +203,8 @@ einem Link per Mail und Passkeys. [English](README.md)
   Geheimnis aus einer früheren Anmeldung übernommen wurde und dessen Codes nicht, bekommt bei seiner nächsten Anmeldung
   mit der App acht, auf dieselbe Weise einmal gezeigt (`recovery_codes` für einen JSON-Client,
   `two_factor::new_recovery_codes` für einen Browser), protokolliert und per Mail gemeldet.
-  `POST /two-factor/recovery-codes` gibt acht neue, `DELETE /two-factor` schaltet ab und beendet jede andere Sitzung,
+  `POST /two-factor/recovery-codes` gibt acht neue, sechs Sätze pro Minute je Konto und Client (jeder kostet acht
+  bcrypt-Hashes und eine Mail), `DELETE /two-factor` schaltet ab und beendet jede andere Sitzung,
   beides nach Sudo; ein Konto, das einen zweiten Faktor haben muss (die Einstellung `Required`, oder
   `manages_accounts`, solange `managers_need_second_factor` an ist), kann ihn nicht abschalten. Jede Änderung schickt
   dem Besitzer eine Mail (`TwoFactorNotice`) und löst ein Ereignis aus.

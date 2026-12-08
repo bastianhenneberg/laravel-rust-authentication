@@ -174,6 +174,13 @@ describe.each(['de', 'en'])('the security page (%s)', (locale) => {
         ).toBe('AAAAAA-BBBBBB-CCCCCC');
     });
 
+    it('says why the server refused new recovery codes', () => {
+        onPage(locale, '/', { code: 'Too many tries. Please try again in 42 seconds.' });
+        render(<Security {...props(true)} />, { wrapper: Ui });
+
+        expect(screen.getByText('Too many tries. Please try again in 42 seconds.')).toBeTruthy();
+    });
+
     it('leaves the section out while the installation offers no second factor', () => {
         render(<Security {...props(true, { two_factor: null })} />, { wrapper: Ui });
 

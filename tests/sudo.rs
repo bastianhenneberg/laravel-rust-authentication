@@ -10,6 +10,7 @@ use laravel::{event, mail};
 use laravel_rust_authentication::events::{PasswordChanged, SignedIn};
 use laravel_rust_authentication::passwords::INVALID_LINK;
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::sessions::THROTTLED;
 use laravel_rust_authentication::sudo::{REQUIRED, WRONG_PASSWORD};
 use laravel_rust_authentication::{PasswordChangedNotice, ResetPasswordLink};
 use serde_json::json;
@@ -245,6 +246,51 @@ async fn a_new_password_signs_out_everywhere_else_and_keeps_this_browser_known(
             .assert_no_content();
         events.assert_dispatched_where::<SignedIn>(move |event| event.new_device == new_device);
     }
+
+    Ok(())
+}
+
+// OWASP ASVS 2.4.1: each try costs a hash, a question to the breach service and a mail.
+#[laravel::test(app = common::create)]
+async fn six_new_passwords_a_minute_from_one_client(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
+    User::named("Ada").await?;
+    let mut session = confirm(&app, &signed_in(&app, "ada@example.com", 1).await, PASSWORD).await;
+    for _ in 0..6 {
+        // A new password renews the session, so the next request carries this answer's cookie...
+        session = change(&app, &session, NEW_PASSWORD).await;
+        session.assert_no_content();
+    }
+    let mail = mail::fake();
+
+    let held = change(&app, &session, "yet another long enough password").await;
+
+    held.assert_status(429);
+    let seconds: u64 = held
+        .header("retry-after")
+        .unwrap_or_default()
+        .parse()
+        .unwrap_or_default();
+    assert!((1..=60).contains(&seconds), "{seconds}");
+    assert_eq!(
+        held.json()["message"],
+        THROTTLED.replace(":seconds", &seconds.to_string())
+    );
+    mail.assert_queued_times::<PasswordChangedNotice>(0);
+    app.put("/profile/password")
+        .with_cookies_from(&session)
+        .form([
+            ("password", "yet another long enough password"),
+            ("password_confirmation", "yet another long enough password"),
+        ])
+        .await
+        .assert_invalid_messages(&[("password", "Too many login attempts. Please try again in ")]);
+    app.post("/login")
+        .with_ip([198, 51, 100, 2])
+        .json(json!({ "email": "ada@example.com", "password": NEW_PASSWORD }))
+        .await
+        .assert_no_content();
 
     Ok(())
 }

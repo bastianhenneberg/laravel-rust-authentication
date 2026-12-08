@@ -83,11 +83,13 @@ pub struct ChangedPassword {
 /// password in the last 15 minutes.
 ///
 /// Signs out every other session and makes every other device new; this browser stays signed in and known. Mails the
-/// owner. A JSON client gets `204`, a browser goes back.
+/// owner. A JSON client gets `204`, a browser goes back. Each try costs a hash, a question to the breach service and a
+/// mail, so one client gets six a minute for an account (OWASP ASVS 2.4.1).
 ///
 /// # Errors
 ///
-/// Without a confirmation, `423` for a JSON client, or [`sudo::REQUIRED`] on `password`.
+/// Without a confirmation, `423` for a JSON client, or [`sudo::REQUIRED`] on `password`; too many tries
+/// [`THROTTLED`](crate::sessions::THROTTLED) on `password` (a JSON client gets `429`).
 pub async fn change<U: AuthenticationUser>(
     auth: Auth<U>,
     session: Session,
@@ -101,6 +103,9 @@ pub async fn change<U: AuthenticationUser>(
     let Some(sudo) = Sudo::current(&session, &user) else {
         return sudo::required(request);
     };
+    if let Some(throttled) = throttle::client(request, "password-change", &user.auth_id().to_string()).await? {
+        return throttle::refuse(request, "password", throttled);
+    }
 
     let origin = Origin::of(request);
     if let Some(refusal) = refusal(&chosen.password, &context_of(&user), Some(user.auth_id()), &origin).await? {
