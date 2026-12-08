@@ -513,8 +513,8 @@ pub struct Confirmed {
 ///
 /// [`NOT_PENDING`] without a waiting setup, [`WRONG_CODE`] for a code that doesn't fit it, too many tries
 /// [`CONFIRMATIONS_THROTTLED`](crate::sessions::CONFIRMATIONS_THROTTLED) on `code`; after the right code, more than
-/// the sets of recovery codes [`new_set_budget`] allows [`REQUESTS_THROTTLED`](crate::sessions::REQUESTS_THROTTLED)
-/// on `code`;
+/// more sets of recovery codes than the account's budget allows (six a minute from one client, ten an hour)
+/// [`REQUESTS_THROTTLED`](crate::sessions::REQUESTS_THROTTLED) on `code`;
 /// `423` without sudo.
 pub async fn update<U: AuthenticationUser>(
     user: Authenticated<U>,
@@ -597,7 +597,7 @@ pub async fn update<U: AuthenticationUser>(
 ///
 /// [`NOT_ON`] while it is off; [`REQUIRED_HERE`] for an account that has to have a second factor and has no passkey;
 /// as the last second factor, whose recovery codes go with it, more than the sets of recovery codes
-/// [`new_set_budget`] allows [`REQUESTS_THROTTLED`](crate::sessions::REQUESTS_THROTTLED) on `code`; `423` without
+/// the account's budget allows [`REQUESTS_THROTTLED`](crate::sessions::REQUESTS_THROTTLED) on `code`; `423` without
 /// sudo.
 pub async fn destroy<U: AuthenticationUser>(
     user: Authenticated<U>,
@@ -657,7 +657,8 @@ pub async fn destroy<U: AuthenticationUser>(
 /// `POST /two-factor/recovery-codes`: eight new recovery codes in place of the old ones, after sudo.
 ///
 /// The sudo held a code or a passkey for this account. In plain text only in this answer; the owner gets a mail.
-/// Each set costs eight bcrypt hashes and a mail, so it counts toward [`new_set_budget`] (OWASP ASVS 2.4.1).
+/// Each set costs eight bcrypt hashes and a mail, so the account gets six a minute from one client and ten an hour,
+/// shared with switching the app on and removing the last second factor (OWASP ASVS 2.4.1).
 ///
 /// # Errors
 ///
