@@ -166,22 +166,15 @@ fn client_of(request: &Request) -> String {
 }
 
 /// The answer to a request that has to wait after `too_many`: a JSON client gets `429` with `Retry-After`, a browser
-/// the message on `field`.
-///
-/// Both read it in the request's language, under its name among the validation messages as for invalid input, or in
-/// English where the application has no translation for it.
+/// the message on `field`, both in the request's language.
 pub(crate) fn refuse(
     request: &Request,
     field: &'static str,
     throttled: Throttled,
     too_many: TooMany,
 ) -> laravel::Result<Response> {
-    let (name, english) = too_many.message(throttled.seconds);
-    let message = english.replace(":seconds", &throttled.seconds.to_string());
+    let message = in_language(too_many, throttled.seconds);
     if request.wants_json() {
-        let key = format!("validation.{name}");
-        let translated = trans_with(&key, [("seconds", throttled.seconds)]);
-        let message = if translated == key { message } else { translated };
         return Ok((
             StatusCode::TOO_MANY_REQUESTS,
             [("retry-after", throttled.seconds.to_string())],
@@ -192,6 +185,24 @@ pub(crate) fn refuse(
 
     Err(InvalidInput::new().with(field, message).into())
 }
+
+/// The message after `too_many`, under its name among the validation messages. An application that doesn't translate
+/// the names 0.5.5 added yet gets its translation of the message every limit had before, so it keeps speaking its
+/// language; English where neither is translated.
+fn in_language(too_many: TooMany, seconds: u64) -> String {
+    let (name, english) = too_many.message(seconds);
+    [name, BEFORE_0_5_5]
+        .iter()
+        .map(|name| format!("validation.{name}"))
+        .find_map(|key| {
+            let translated = trans_with(&key, [("seconds", seconds)]);
+            (translated != key).then_some(translated)
+        })
+        .unwrap_or_else(|| english.replace(":seconds", &seconds.to_string()))
+}
+
+/// The name of the message for signing in, which was the message of every limit up to 0.5.4.
+const BEFORE_0_5_5: &str = "authentication_throttled";
 
 pub(crate) async fn take(key: &str, limit: Limit) -> laravel::Result<Option<Throttled>> {
     Ok(rate_limit::attempt(key, limit).await?.err().map(|throttled| Throttled {

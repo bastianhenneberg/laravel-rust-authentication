@@ -31,6 +31,7 @@ use crate::events::{PasskeyAdded, PasskeyRemoved, PasskeyRenamed};
 use crate::mail::TwoFactorNews;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
+use crate::throttle::{self, TooMany};
 use crate::two_factor::{self, RecoveryCodes};
 use crate::{AuthenticationUser, Methods, remember, revoke, toast};
 use ceremony::Ceremony;
@@ -298,7 +299,9 @@ struct Added {
 /// # Errors
 ///
 /// `404` while passkeys are off; `423` without sudo; [`INVALID_NAME`] on `name`; [`EXPIRED`] on `passkey` when no
-/// request waits, [`FAILED`] for an answer that doesn't fit it; [`TOO_MANY`] on `name`.
+/// request waits, [`FAILED`] for an answer that doesn't fit it; [`TOO_MANY`] on `name`; a passkey that would make the
+/// seventh set of recovery codes in a minute [`REQUESTS_THROTTLED`](crate::sessions::REQUESTS_THROTTLED) on
+/// `passkey` (a JSON client gets `429`).
 pub async fn store<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
@@ -317,6 +320,11 @@ pub async fn store<U: AuthenticationUser>(
         invalid!(name => INVALID_NAME);
     };
     let user_id = user.auth_id();
+    // Removing the only passkey takes its recovery codes along, so adding one again made a new set each time. Counted
+    // before the request is taken, so the device's passkey still fits once the wait is over...
+    if let Some(throttled) = two_factor::passkey_budget(request, user_id).await? {
+        return throttle::refuse(request, "passkey", throttled, TooMany::Requests);
+    }
     let state = match Ceremony::take(&session) {
         Some(Ceremony::Register { user, state }) if user == user_id => state,
         _ => invalid!(passkey => EXPIRED),

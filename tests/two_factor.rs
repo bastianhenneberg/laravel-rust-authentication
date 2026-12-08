@@ -1554,3 +1554,100 @@ async fn a_failing_listener_leaves_the_second_factor_and_the_sessions(app: Appli
 
     Ok(())
 }
+
+// OWASP ASVS 2.4.1: switching off and on again with a right code makes eight new recovery codes and mails each time,
+// and a right code clears the budget of codes; switching on shares the budget of new sets, which success leaves alone.
+#[laravel::test(app = common::create)]
+async fn switching_off_and_on_again_runs_out_after_six_sets_a_minute(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let session = enabled(&app, "ada@example.com").await?.session;
+    // The budgets refill as time goes by: a slow run would get a set back before the last one.
+    app.freeze_second();
+    let off_and_on = async || {
+        app.delete("/profile/two-factor")
+            .with_cookies_from(&session)
+            .json(json!({}))
+            .await
+            .assert_no_content();
+        app.post("/profile/two-factor")
+            .with_cookies_from(&session)
+            .json(json!({}))
+            .await
+            .assert_created();
+        let url = status(&app, &session).await["setup"]["otpauth_url"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        app.put("/profile/two-factor")
+            .with_cookies_from(&session)
+            .json(json!({ "code": code_now(&url) }))
+            .await
+    };
+    for _ in 0..6 {
+        off_and_on().await.assert_ok();
+    }
+    let mail = mail::fake();
+
+    let held = off_and_on().await;
+
+    held.assert_status(429);
+    let seconds = held.header("retry-after").unwrap_or_default();
+    assert_eq!(held.json()["message"], REQUESTS_THROTTLED.replace(":seconds", seconds));
+    assert_eq!(recovery_codes_left(&ada).await?, 0);
+    let on = db::table(TABLE)
+        .filter(col("user_id").eq(ada.id))
+        .filter(col("confirmed_at").is_not_null())
+        .exists()
+        .await?;
+    assert!(!on, "still waiting for its first code");
+    mail.assert_queued_times::<TwoFactorNotice>(1);
+
+    Ok(())
+}
+
+/// The test application of an installation that speaks German and translates only the message every limit had up to
+/// 0.5.4, as one that hasn't translated the newer ones yet.
+fn in_german_as_before() -> Application {
+    common::configure()
+        .with_localization()
+        .with_envs([
+            ("FEATURE_STORE", "database"),
+            ("APP_LOCALE", "de"),
+            ("LANG_PATH", "tests/lang"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = in_german_as_before)]
+async fn a_newer_message_falls_back_to_the_translation_every_limit_had_before(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let session = enabled(&app, "ada@example.com").await?.session;
+    app.freeze_second();
+    for _ in 0..6 {
+        app.post("/profile/two-factor/recovery-codes")
+            .with_cookies_from(&session)
+            .json(json!({}))
+            .await
+            .assert_ok();
+    }
+
+    let held = app
+        .post("/profile/two-factor/recovery-codes")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await;
+
+    held.assert_status(429);
+    let seconds = held.header("retry-after").unwrap_or_default();
+    assert_eq!(
+        held.json()["message"],
+        format!("Zu viele Anmeldeversuche. Versuche es in {seconds} Sekunden noch einmal.")
+    );
+    app.post("/profile/two-factor/recovery-codes")
+        .with_cookies_from(&session)
+        .form(json!({}))
+        .await
+        .assert_invalid_messages(&[("code", "Zu viele Anmeldeversuche. Versuche es in ")]);
+
+    Ok(())
+}

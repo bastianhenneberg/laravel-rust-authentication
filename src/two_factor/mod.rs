@@ -200,6 +200,16 @@ fn second_factors(user_ids: &[i64]) -> db::Builder {
     apps
 }
 
+/// Counts a passkey for the account `user_id` that will bring a set of recovery codes, because the account has none,
+/// toward [`new_set_budget`]; any other passkey costs nothing of it.
+#[cfg(feature = "passkeys")]
+pub(crate) async fn passkey_budget(request: &Request, user_id: i64) -> laravel::Result<Option<Throttled>> {
+    if codes::left(user_id).await? > 0 {
+        return Ok(None);
+    }
+    new_set_budget(request, user_id).await
+}
+
 /// What the account's first passkey brings, as the app does when it is set up: eight recovery codes if it has none,
 /// and the count of wrong ones, which spends them for new devices at 100. `None` when it had codes already.
 #[cfg(feature = "passkeys")]
@@ -510,7 +520,10 @@ pub struct Confirmed {
 ///
 /// # Errors
 ///
-/// [`NOT_PENDING`] without a waiting setup, [`WRONG_CODE`] for a code that doesn't fit it; `423` without sudo.
+/// [`NOT_PENDING`] without a waiting setup, [`WRONG_CODE`] for a code that doesn't fit it, too many tries
+/// [`CONFIRMATIONS_THROTTLED`](crate::sessions::CONFIRMATIONS_THROTTLED) on `code`; after the right code, more than
+/// six new sets of recovery codes a minute [`REQUESTS_THROTTLED`](crate::sessions::REQUESTS_THROTTLED) on `code`;
+/// `423` without sudo.
 pub async fn update<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
@@ -535,6 +548,11 @@ pub async fn update<U: AuthenticationUser>(
     let Some(step) = step_of(&*user, &crypt::decrypt_string(&pending)?, &digits)? else {
         invalid!(code => WRONG_CODE);
     };
+    // A right code clears the budget of codes, so switching off and on again would make new recovery codes without
+    // end: they count toward the budget of new sets, which success leaves alone...
+    if let Some(throttled) = new_set_budget(request, user_id).await? {
+        return throttle::refuse(request, "code", throttled, TooMany::Requests);
+    }
 
     let new_codes = codes::NewCodes::hashed().await?;
     let recovery_codes = db::transaction(async |_| {
@@ -636,7 +654,8 @@ pub async fn destroy<U: AuthenticationUser>(
 /// `POST /two-factor/recovery-codes`: eight new recovery codes in place of the old ones, after sudo.
 ///
 /// The sudo held a code or a passkey for this account. In plain text only in this answer; the owner gets a mail.
-/// Each set costs eight bcrypt hashes and a mail, so one client gets six a minute for an account (OWASP ASVS 2.4.1).
+/// Each set costs eight bcrypt hashes and a mail, so one client gets six a minute for an account, shared with switching
+/// the app on and a first passkey (OWASP ASVS 2.4.1).
 ///
 /// # Errors
 ///
@@ -655,7 +674,7 @@ pub async fn regenerate<U: AuthenticationUser>(
     if !has_second_factor(user_id).await? {
         invalid!(code => NOT_ON);
     }
-    if let Some(throttled) = throttle::client(&request, "recovery-codes", &user_id.to_string()).await? {
+    if let Some(throttled) = new_set_budget(&request, user_id).await? {
         return throttle::refuse(&request, "code", throttled, TooMany::Requests);
     }
     let recovery_codes = new_set(&*user, &Origin::of(&request)).await?;
@@ -666,6 +685,13 @@ pub async fn regenerate<U: AuthenticationUser>(
         &request,
         "authentication.toasts.recovery_codes_new",
     )
+}
+
+/// Counts a new set of recovery codes for the account `user_id` from the client of `request`: six a minute, shared by
+/// every way that makes one (new codes, switching the app on, a first passkey), so going round between them gains
+/// nothing (OWASP ASVS 2.4.1).
+pub(crate) async fn new_set_budget(request: &Request, user_id: i64) -> laravel::Result<Option<Throttled>> {
+    throttle::client(request, "recovery-codes", &user_id.to_string()).await
 }
 
 /// Eight new recovery codes in place of the account's old ones; logged, the owner mailed without them.

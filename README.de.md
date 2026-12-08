@@ -163,17 +163,17 @@ einem Link per Mail und Passkeys. [English](README.md)
   Passwort ändert nichts.
 - **Sudo und ein neues Passwort.** Unter `account_routes` fragt `POST /confirm-password` vor einer Änderung an dem, was
   das Konto schützt, das Passwort noch einmal ab, bei einem Konto mit zweitem Faktor auch einen Code; das gilt 15
-  Minuten, gibt der Sitzung eine neue ID und zählt das Passwort wie die Anmeldung: 5 Versuche je Minute je Client und
-  20 je Stunde für das Konto über alle IPs oder je bekanntem Gerät, so rät wer die Sitzung übernommen hat durch
-  Wechseln der Adresse nicht schneller. Solange neue Geräte gesperrt sind, wird das richtige Passwort eines neuen Geräts
+  Minuten, gibt der Sitzung eine neue ID und zählt das Passwort wie die Anmeldung: 5 Versuche je Minute je Client und 20
+  je Stunde für das Konto über alle IPs oder je bekanntem Gerät, so rät wer die Sitzung übernommen hat durch Wechseln
+  der Adresse nicht schneller. Solange neue Geräte gesperrt sind, wird das richtige Passwort eines neuen Geräts
   abgelehnt wie bei der Anmeldung. `Sudo` gilt nur für das Konto, für das es bestätigt wurde. `PUT /password` setzt
   danach ein neues Passwort, meldet jede andere Sitzung ab und lässt diesen Browser angemeldet und bekannt (`423` ohne
-  Sudo, wie in Laravel), sechsmal pro Minute je Konto und Client (danach `429`). Die 15 Minuten sind der Preis dafür, nicht in jedem Formular das aktuelle Passwort zu
-  verlangen: Wer die Sitzung in dieser Spanne übernimmt, ändert das Passwort, ohne es zu kennen. Sie zählen ab der
-  Bestätigung und wachsen nicht mit der Nutzung. Die eigenen Änderungen der Anwendung, die ein Fremder an einem offenen
-  Bildschirm nicht machen darf, verlangen dasselbe `Sudo`: `Sudo::current` vor der Änderung, `sudo::required` als
-  Antwort ohne es und mit dem Feature `ui` die Prop `security::Confirmation` für die Komponente `ConfirmAccess` auf
-  ihrer Seite.
+  Sudo, wie in Laravel), sechsmal pro Minute je Konto und Client (danach `429`). Die 15 Minuten sind der Preis dafür,
+  nicht in jedem Formular das aktuelle Passwort zu verlangen: Wer die Sitzung in dieser Spanne übernimmt, ändert das
+  Passwort, ohne es zu kennen. Sie zählen ab der Bestätigung und wachsen nicht mit der Nutzung. Die eigenen Änderungen
+  der Anwendung, die ein Fremder an einem offenen Bildschirm nicht machen darf, verlangen dasselbe `Sudo`:
+  `Sudo::current` vor der Änderung, `sudo::required` als Antwort ohne es und mit dem Feature `ui` die Prop
+  `security::Confirmation` für die Komponente `ConfirmAccess` auf ihrer Seite.
 - **Das Passwort für eine einzelne Änderung.** `passwords::check` fragt nur das Passwort ab, für eine Änderung der
   Anwendung, die ein Fremder an einem offenen Bildschirm nicht machen darf, etwa ein API-Token anlegen. Es zählt und
   lehnt ab wie das Bestätigen und teilt dessen Budgets. Eine Änderung an dem, was das Konto schützt, verlangt
@@ -195,19 +195,19 @@ einem Link per Mail und Passkeys. [English](README.md)
   Zählung zurück; ein neues Passwort nicht. Falsche Codes von einem bekannten Gerät verbrauchen nichts: Sie zählen mit
   seinen falschen Passwörtern, und zehn in Folge machen es zu einem neuen Gerät, mit Mail an den Besitzer.
 - **Ersatzcodes** als `XXXXXX-XXXXXX-XXXXXX` in Crockfords Base32: Groß- und Kleinschreibung, Leerzeichen und Striche
-  sind egal, `O` gilt als `0`, `I` und `L` als `1`. Die ersten vier Zeichen finden den Code, die übrigen vierzehn
-  liegen als bcrypt-Hash, und ein unbekannter Code kostet trotzdem einen Hash. Ein Ersatzcode gilt einmal; an seine
-  Stelle tritt ein neuer, einmal gezeigt: einem JSON-Client in der Antwort, einem Browser auf der nächsten Seite über
+  sind egal, `O` gilt als `0`, `I` und `L` als `1`. Die ersten vier Zeichen finden den Code, die übrigen vierzehn liegen
+  als bcrypt-Hash, und ein unbekannter Code kostet trotzdem einen Hash. Ein Ersatzcode gilt einmal; an seine Stelle
+  tritt ein neuer, einmal gezeigt: einem JSON-Client in der Antwort, einem Browser auf der nächsten Seite über
   `two_factor::challenge::new_recovery_code`, bis dahin mit `APP_KEY` verschlüsselt aufbewahrt. Der Besitzer bekommt
-  eine Mail ohne ihn. Ein Konto mit eingeschaltetem zweitem Faktor ohne jeden Ersatzcode, etwa eines, dessen
-  Geheimnis aus einer früheren Anmeldung übernommen wurde und dessen Codes nicht, bekommt bei seiner nächsten Anmeldung
-  mit der App acht, auf dieselbe Weise einmal gezeigt (`recovery_codes` für einen JSON-Client,
-  `two_factor::new_recovery_codes` für einen Browser), protokolliert und per Mail gemeldet.
-  `POST /two-factor/recovery-codes` gibt acht neue, sechs Sätze pro Minute je Konto und Client (jeder kostet acht
-  bcrypt-Hashes und eine Mail), `DELETE /two-factor` schaltet ab und beendet jede andere Sitzung,
-  beides nach Sudo; ein Konto, das einen zweiten Faktor haben muss (die Einstellung `Required`, oder
-  `manages_accounts`, solange `managers_need_second_factor` an ist), kann ihn nicht abschalten. Jede Änderung schickt
-  dem Besitzer eine Mail (`TwoFactorNotice`) und löst ein Ereignis aus.
+  eine Mail ohne ihn. Ein Konto mit eingeschaltetem zweitem Faktor ohne jeden Ersatzcode, etwa eines, dessen Geheimnis
+  aus einer früheren Anmeldung übernommen wurde und dessen Codes nicht, bekommt bei seiner nächsten Anmeldung mit der
+  App acht, auf dieselbe Weise einmal gezeigt (`recovery_codes` für einen JSON-Client, `two_factor::new_recovery_codes`
+  für einen Browser), protokolliert und per Mail gemeldet. `POST /two-factor/recovery-codes` gibt acht neue, sechs Sätze
+  pro Minute je Konto und Client (jeder kostet acht bcrypt-Hashes und eine Mail; die App einschalten und ein Passkey,
+  der Codes mitbringt, zählen zu denselben sechs, ein Kreislauf zwischen ihnen bringt also nichts), `DELETE /two-factor`
+  schaltet ab und beendet jede andere Sitzung, beides nach Sudo; ein Konto, das einen zweiten Faktor haben muss (die
+  Einstellung `Required`, oder `manages_accounts`, solange `managers_need_second_factor` an ist), kann ihn nicht
+  abschalten. Jede Änderung schickt dem Besitzer eine Mail (`TwoFactorNotice`) und löst ein Ereignis aus.
 - **Ein zweiter Faktor, der da sein muss.** Steht die Einstellung auf `Required`, muss jedes Konto einen einrichten; ist
   `managers_need_second_factor` an (die Vorgabe), jedes Konto, dessen `manages_accounts` es sagt, auch wenn ein zweiter
   Faktor für die übrigen nur freiwillig ist (NIST SP 800-63B §3.1.7). Bis es einen hat, erreicht ein angemeldetes Konto
@@ -398,7 +398,7 @@ Die Seiten zeigen diese Meldungen so, wie der Server sie schickt, eine Sprache o
 JSON-Client, der warten muss, bekommt `429` mit der Meldung zu dem, was er zu oft getan hat, ebenfalls in der Sprache
 der Anfrage: anmelden (`authentication_throttled`), bestätigen (`authentication_confirmations_throttled`) oder Arbeit
 bzw. eine Mail anfordern (`authentication_requests_throttled`), jeweils mit einer Form `_one_second` für die letzte
-Sekunde.
+Sekunde. Übersetzt die Anwendung nur `authentication_throttled`, wie vor 0.5.5, nimmt jede Drossel diese Übersetzung.
 
 ## Was die Anwendung selbst richtig machen muss
 

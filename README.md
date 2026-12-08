@@ -148,14 +148,15 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
 - **Sudo and a new password.** Among `account_routes`, `POST /confirm-password` asks for the password again before a
   change to what protects the account, and for an account with a second factor a code too; it lasts 15 minutes, gives
   the session a new ID, and counts the password as signing in does: 5 tries a minute per client and 20 an hour for the
-  account over every IP, or per known device, so whoever took the session guesses no faster by changing addresses.
-  While new devices are locked out, a new device's right password is refused as at the sign-in. `Sudo` is bound to the account it was confirmed
-  for. `PUT /password` sets a new password after it, signs out every other session and keeps this browser signed in and
-  known (`423` without sudo, as in Laravel), six times a minute per account and client (`429` after). The 15 minutes are the price of not asking for the current password in
-  every form: whoever takes over the session within them can change the password without knowing it. They count from the
-  confirmation and don't grow with use. The application's own changes that a stranger at an open screen must not make
-  ask for the same `Sudo`: `Sudo::current` before the change, `sudo::required` as the answer without it, and with the
-  `ui` feature the prop `security::Confirmation` for the `ConfirmAccess` component on its page.
+  account over every IP, or per known device, so whoever took the session guesses no faster by changing addresses. While
+  new devices are locked out, a new device's right password is refused as at the sign-in. `Sudo` is bound to the account
+  it was confirmed for. `PUT /password` sets a new password after it, signs out every other session and keeps this
+  browser signed in and known (`423` without sudo, as in Laravel), six times a minute per account and client (`429`
+  after). The 15 minutes are the price of not asking for the current password in every form: whoever takes over the
+  session within them can change the password without knowing it. They count from the confirmation and don't grow with
+  use. The application's own changes that a stranger at an open screen must not make ask for the same `Sudo`:
+  `Sudo::current` before the change, `sudo::required` as the answer without it, and with the `ui` feature the prop
+  `security::Confirmation` for the `ConfirmAccess` component on its page.
 - **The password for a single change.** `passwords::check` asks the password alone, for one change of the application
   that a stranger at an open screen must not make, such as creating an API token. It counts and refuses as confirming
   does, and shares its budgets. A change to what protects the account asks for a
@@ -179,15 +180,16 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   reads as `0`, `I` and `L` as `1`. The first four characters find the code, the other fourteen are kept as a bcrypt
   hash, and an unknown code costs a hash all the same. A recovery code works once; a new one takes its place, shown
   once: in the answer to a JSON client, and to a browser on the next page through
-  `two_factor::challenge::new_recovery_code`, kept for it encrypted with `APP_KEY`. The owner gets a mail without it.
-  An account whose second factor is on without any recovery codes, such as one whose secret came over from an
-  earlier sign-in and whose codes couldn't, gets eight on its next sign-in with the app, shown once the same way
+  `two_factor::challenge::new_recovery_code`, kept for it encrypted with `APP_KEY`. The owner gets a mail without it. An
+  account whose second factor is on without any recovery codes, such as one whose secret came over from an earlier
+  sign-in and whose codes couldn't, gets eight on its next sign-in with the app, shown once the same way
   (`recovery_codes` for a JSON client, `two_factor::new_recovery_codes` for a browser), logged and mailed about.
-  `POST /two-factor/recovery-codes` gives eight new ones, six sets a minute per account and client (each costs eight
-  bcrypt hashes and a mail), `DELETE /two-factor` switches it off and ends every other
-  session, both after sudo; an account that has to have a second factor (the setting `Required`, or `manages_accounts`
-  while `managers_need_second_factor` is on) can't switch it off. Every change mails the owner (`TwoFactorNotice`) and
-  fires an event.
+  `POST /two-factor/recovery-codes` gives eight new ones, six sets a minute per account and client (each costs eight bcrypt
+  hashes and a mail; switching the app on and a passkey that brings codes count toward the same six, so going round
+  between them gains nothing), `DELETE /two-factor` switches it off and ends every other session, both after sudo; an
+  account that has to have a second factor (the setting `Required`, or `manages_accounts` while
+  `managers_need_second_factor` is on) can't switch it off. Every change mails the owner (`TwoFactorNotice`) and fires
+  an event.
 - **A second factor that has to be there.** While the setting is `Required`, every account has to set one up; while
   `managers_need_second_factor` is on (the default), every account whose `manages_accounts` says so, also when a second
   factor is only optional for the rest (NIST SP 800-63B §3.1.7). Until it has one, a signed-in account reaches only the
@@ -372,7 +374,8 @@ In German, for `lang/de/validation.json`:
 The pages show these messages as the server sends them, so a language without them shows English. A JSON client
 that has to wait gets `429` with the message of what it did too often in the request's language too: signing in
 (`authentication_throttled`), confirming (`authentication_confirmations_throttled`) or asking for work or a mail
-(`authentication_requests_throttled`), each with a `_one_second` form for the last second.
+(`authentication_requests_throttled`), each with a `_one_second` form for the last second. Where the application
+translates only `authentication_throttled`, as before 0.5.5, every limit falls back to that translation.
 
 ## What the application must do itself
 

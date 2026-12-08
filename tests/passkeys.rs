@@ -1684,3 +1684,52 @@ async fn a_reset_signs_out_whoever_signed_in_with_the_lost_passkey(app: Applicat
 
     Ok(())
 }
+
+// OWASP ASVS 2.4.1: removing the only passkey and adding one again makes it the first again, with eight new recovery
+// codes and mails each time; adding shares the budget of new sets of recovery codes, which success leaves alone.
+#[laravel::test(app = common::create)]
+async fn adding_and_removing_the_only_passkey_runs_out_after_six_rounds_a_minute(
+    app: Application,
+) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a round back before the last one.
+    app.freeze_second();
+    passkeys_on(&app).await?;
+    let ada = User::named("Ada").await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    for round in 1..=6 {
+        let added = add(&app, &session, &mut Authenticator::new(round), "Key").await;
+        added.assert_created();
+        assert!(added.json()["recovery_codes"].is_array(), "round {round}");
+        app.delete(format!("/profile/passkeys/{}", added.json()["id"]))
+            .with_cookies_from(&session)
+            .json(json!({}))
+            .await
+            .assert_no_content();
+    }
+    let mail = mail::fake();
+
+    let held = add(&app, &session, &mut Authenticator::new(7), "Key").await;
+
+    held.assert_status(429);
+    assert!(held.header("retry-after").is_some());
+    assert!(
+        held.json()["message"]
+            .as_str()
+            .is_some_and(|message| message.starts_with("Too many requests. Please try again in ")),
+        "{}",
+        held.text()
+    );
+    let passkeys = db::table("authentication_passkeys")
+        .filter(col("user_id").eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(passkeys, 0);
+    let codes = db::table("authentication_recovery_codes")
+        .filter(col("user_id").eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(codes, 0);
+    mail.assert_queued_times::<TwoFactorNotice>(0);
+
+    Ok(())
+}

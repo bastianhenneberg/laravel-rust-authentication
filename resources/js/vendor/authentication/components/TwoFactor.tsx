@@ -23,7 +23,8 @@ export function TwoFactor({ section, confirmed }: { section: AuthenticationTwoFa
     const { t } = useTranslation();
     const { status } = section;
     const form = useForm({ code: '' });
-    // The buttons below come back with their message on `code`, as too many new recovery codes do: not the form's...
+    // The buttons below are requests of their own: their message, such as too many new recovery codes, lands in the
+    // page's errors, not in the form's...
     const { errors } = usePage<{ errors: Record<string, string | undefined> }>().props;
     const options = { preserveScroll: true };
 
