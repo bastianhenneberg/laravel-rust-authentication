@@ -213,12 +213,7 @@ pub(super) async fn owns(user_id: i64, id: i64) -> laravel::Result<bool> {
 /// The account's handle is what's locked, as every account with passkeys has one: a lock on the passkeys alone
 /// wouldn't hold back one being added.
 pub(crate) async fn held(user_id: i64) -> laravel::Result<Vec<i64>> {
-    db::table(HANDLES)
-        .filter(col("user_id").eq(user_id))
-        .select(["user_id"])
-        .lock_for_update()
-        .get::<(i64,)>()
-        .await?;
+    hold_handle(user_id).await?;
     let rows = db::table(TABLE)
         .filter(col("user_id").eq(user_id))
         .select(["id"])
@@ -226,6 +221,19 @@ pub(crate) async fn held(user_id: i64) -> laravel::Result<Vec<i64>> {
         .await?;
 
     Ok(rows.into_iter().map(|(id,)| id).collect())
+}
+
+/// Holds the account's user handle until the transaction ends, and says whether it has one: a reset that held it
+/// first and deleted it leaves nothing to hold once it ends.
+pub(super) async fn hold_handle(user_id: i64) -> laravel::Result<bool> {
+    let held = db::table(HANDLES)
+        .filter(col("user_id").eq(user_id))
+        .select(["user_id"])
+        .lock_for_update()
+        .get::<(i64,)>()
+        .await?;
+
+    Ok(!held.is_empty())
 }
 
 /// Deletes the account's passkey `id`.

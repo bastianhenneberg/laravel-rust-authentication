@@ -1590,20 +1590,50 @@ async fn two_passkeys_added_at_once_never_make_twenty_one(_server: Application) 
     database.drop_now().await
 }
 
-// A manager resets the second factor while its owner removes the last passkey: the two hold the account's rows in the
-// same order, so neither waits on the other and Postgres has no deadlock to end with a 500.
-#[laravel::test(app = database_server)]
-async fn a_reset_and_removing_the_last_passkey_at_once_never_deadlock(_server: Application) -> laravel::Result<()> {
-    let (app, database) = on_own_database("passkey_race_reset").await?;
-    store_methods(&app, Methods::default().with_passkeys(true)).await?;
+/// Root, a manager signed in with a passkey, on an application that offers passkeys.
+async fn signed_in_manager(app: &Application) -> laravel::Result<TestResponse> {
+    store_methods(app, Methods::default().with_passkeys(true)).await?;
     let mut root = app.scope(async || User::named("Root").await).await?;
-    let ada = app.scope(async || User::named("Ada").await).await?;
     app.scope(async || {
         update!(root { is_admin: true }).await?;
         Ok::<(), laravel::Error>(())
     })
     .await?;
-    let (root_session, _) = with_passkey(&app, "root@example.com", &mut Authenticator::new(1)).await;
+
+    Ok(with_passkey(app, "root@example.com", &mut Authenticator::new(1))
+        .await
+        .0)
+}
+
+fn reset_by(app: &Application, manager: &TestResponse, user: &User) -> TestRequest {
+    app.delete(format!("/admin/users/{}/two-factor", user.id))
+        .with_cookies_from(manager)
+        .json(json!({}))
+}
+
+/// Whether anything of a second factor is left: an app, passkeys, their handle or recovery codes.
+async fn anything_left(user: &User) -> laravel::Result<bool> {
+    for table in [
+        "authentication_two_factor",
+        TABLE,
+        "authentication_passkey_handles",
+        "authentication_recovery_codes",
+    ] {
+        if db::table(table).filter(col("user_id").eq(user.id)).exists().await? {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
+
+// A manager resets the second factor while its owner removes the last passkey: the two hold the account's rows in the
+// same order, so one waits for the other instead of each for the other, and Postgres has no deadlock to end with a 500.
+#[laravel::test(app = database_server)]
+async fn a_reset_and_removing_the_last_passkey_at_once_never_deadlock(_server: Application) -> laravel::Result<()> {
+    let (app, database) = on_own_database("passkey_race_reset").await?;
+    let root_session = signed_in_manager(&app).await?;
+    let ada = app.scope(async || User::named("Ada").await).await?;
     let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
 
     for seed in 2..6 {
@@ -1614,9 +1644,7 @@ async fn a_reset_and_removing_the_last_passkey_at_once_never_deadlock(_server: A
         let (reset, removed) = at_once(
             &app,
             ada.id,
-            app.delete(format!("/admin/users/{}/two-factor", ada.id))
-                .with_cookies_from(&root_session)
-                .json(json!({})),
+            reset_by(&app, &root_session, &ada),
             app.delete(format!("/profile/passkeys/{only}"))
                 .with_cookies_from(&session)
                 .json(json!({})),
@@ -1634,6 +1662,82 @@ async fn a_reset_and_removing_the_last_passkey_at_once_never_deadlock(_server: A
             !app.scope(async || two_factor::has_second_factor(ada.id).await).await?,
             "round {seed}"
         );
+    }
+
+    database.drop_now().await
+}
+
+// As with removing the last passkey, switching the app off holds the account's passkeys first, as the reset does.
+#[laravel::test(app = database_server)]
+async fn a_reset_and_switching_the_app_off_at_once_never_deadlock(_server: Application) -> laravel::Result<()> {
+    let (app, database) = on_own_database("passkey_race_reset_app").await?;
+    let root_session = signed_in_manager(&app).await?;
+
+    // An account each round, as each sets the app up anew, and the hour's budget for new codes is the account's.
+    for round in 2..6 {
+        let ada = app.scope(async || User::named(&format!("Ada{round}")).await).await?;
+        let session = with_sudo(&app, &signed_in(&app, &format!("ada{round}@example.com")).await).await;
+        add(&app, &session, &mut Authenticator::new(round), "Only")
+            .await
+            .assert_created();
+        app_on(&app, &session).await;
+
+        let (reset, app_off) = at_once(
+            &app,
+            ada.id,
+            reset_by(&app, &root_session, &ada),
+            app.delete("/profile/two-factor")
+                .with_cookies_from(&session)
+                .json(json!({})),
+        )
+        .await?;
+
+        reset.assert_no_content();
+        if app_off.status() != 204 {
+            assert_refused(&app_off, "code", two_factor::NOT_ON);
+        }
+        assert!(!app.scope(async || anything_left(&ada).await).await?, "round {round}");
+    }
+
+    database.drop_now().await
+}
+
+// A passkey whose owner finishes adding it while a manager resets the account either comes first, and goes with the
+// reset, or comes after it, and is refused: never one left behind as a second factor without its handle, or recovery
+// codes without a factor.
+#[laravel::test(app = database_server)]
+async fn a_passkey_added_during_a_reset_never_outlives_it(_server: Application) -> laravel::Result<()> {
+    let (app, database) = on_own_database("passkey_race_reset_add").await?;
+    let root_session = signed_in_manager(&app).await?;
+
+    for round in 2..26 {
+        let ada = app.scope(async || User::named(&format!("Ada{round}")).await).await?;
+        let session = with_sudo(&app, &signed_in(&app, &format!("ada{round}@example.com")).await).await;
+        add(&app, &session, &mut Authenticator::new(round), "First")
+            .await
+            .assert_created();
+        let options = app
+            .post("/profile/passkeys/options")
+            .with_cookies_from(&session)
+            .json(json!({}))
+            .await;
+        let credential = Authenticator::new(round + 100).register(&options.json());
+
+        let (reset, added) = at_once(
+            &app,
+            ada.id,
+            reset_by(&app, &root_session, &ada),
+            app.post("/profile/passkeys")
+                .with_cookies_from(&session)
+                .json(json!({ "name": "Second", "credential": credential })),
+        )
+        .await?;
+
+        reset.assert_no_content();
+        if added.status() != 201 {
+            assert_refused(&added, "passkey", EXPIRED);
+        }
+        assert!(!app.scope(async || anything_left(&ada).await).await?, "round {round}");
     }
 
     database.drop_now().await

@@ -312,7 +312,8 @@ struct Added {
 /// # Errors
 ///
 /// `404` while passkeys are off; `423` without sudo; [`INVALID_NAME`] on `name`; [`EXPIRED`] on `passkey` when no
-/// request waits, [`FAILED`] for an answer that doesn't fit it; [`TOO_MANY`] on `name`.
+/// request waits, or a reset of the account's second factor took the passkeys since, [`FAILED`] for an answer that
+/// doesn't fit it; [`TOO_MANY`] on `name`.
 pub async fn store<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
@@ -351,14 +352,21 @@ pub async fn store<U: AuthenticationUser>(
     }
 
     let first_factor = !two_factor::has_second_factor(user_id).await?;
-    let id = laravel::db::transaction(async |_| {
-        if records::held(user_id).await?.len() >= MOST {
+    let codes = two_factor::CodesForPasskey::made_for(user_id).await?;
+    let (id, recovery_codes) = laravel::db::transaction(async |_| {
+        // The options made the handle this passkey was made for; a reset since took it along with every passkey, and
+        // a passkey stored now would be the account's second factor again, without a handle to sign in by.
+        if !records::hold_handle(user_id).await? {
+            invalid!(passkey => EXPIRED);
+        }
+        if records::count(user_id).await? >= MOST as u64 {
             invalid!(name => TOO_MANY);
         }
-        records::insert(user_id, &passkey, &described(&name, &credential, &passkey)).await
+        let id = records::insert(user_id, &passkey, &described(&name, &credential, &passkey)).await?;
+
+        Ok((id, codes.store(user_id).await?))
     })
     .await?;
-    let recovery_codes = two_factor::codes_for_passkeys(user_id).await?;
     if first_factor {
         revoke::end_other_sessions(user_id, &session).await?;
         // A browser that stays signed in signed in without the new factor...

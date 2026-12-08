@@ -213,23 +213,45 @@ fn second_factors(user_ids: &[i64]) -> db::Builder {
     apps
 }
 
-/// What the account's first passkey brings, as the app does when it is set up: eight recovery codes if it has none,
-/// and the count of wrong ones, which spends them for new devices at 100. `None` when it had codes already.
+/// The recovery codes a new passkey brings, hashed before the transaction that adds it, so that no transaction holds
+/// its connection while bcrypt works.
 #[cfg(feature = "passkeys")]
-pub(crate) async fn codes_for_passkeys(user_id: i64) -> laravel::Result<Option<RecoveryCodes>> {
-    let now = Timestamp::from(laravel::now());
-    db::table(TABLE)
-        .upsert(
-            values! { user_id: user_id, created_at: now, updated_at: now },
-            ["user_id"],
-            values! { user_id: user_id },
-        )
-        .await?;
-    if codes::left(user_id).await? > 0 {
-        return Ok(None);
+pub(crate) struct CodesForPasskey(Option<codes::NewCodes>);
+
+#[cfg(feature = "passkeys")]
+impl CodesForPasskey {
+    /// Eight new codes for an account that has none left, as its first passkey brings them; none for one that has.
+    pub(crate) async fn made_for(user_id: i64) -> laravel::Result<Self> {
+        if codes::left(user_id).await? > 0 {
+            return Ok(Self(None));
+        }
+
+        Ok(Self(Some(codes::NewCodes::hashed().await?)))
     }
 
-    Ok(Some(codes::NewCodes::hashed().await?.store(user_id).await?))
+    /// Stores what the account's first passkey brings, as the app does when it is set up: the codes if it still has
+    /// none, and the count of wrong ones, which spends them for new devices at 100. `None` when it had codes.
+    ///
+    /// Called in the transaction that adds the passkey, so a reset takes the codes with the passkey or neither. An
+    /// account that spent its last code meanwhile keeps none, as when it spends it at any other time.
+    pub(crate) async fn store(self, user_id: i64) -> laravel::Result<Option<RecoveryCodes>> {
+        let now = Timestamp::from(laravel::now());
+        db::table(TABLE)
+            .upsert(
+                values! { user_id: user_id, created_at: now, updated_at: now },
+                ["user_id"],
+                values! { user_id: user_id },
+            )
+            .await?;
+        let Some(codes) = self.0 else {
+            return Ok(None);
+        };
+        if codes::left(user_id).await? > 0 {
+            return Ok(None);
+        }
+
+        Ok(Some(codes.store(user_id).await?))
+    }
 }
 
 /// When each of the accounts `user_ids` switched its second factor on, for those that did.
