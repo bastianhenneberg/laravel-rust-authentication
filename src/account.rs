@@ -113,6 +113,221 @@ pub struct SignUp {
 ///     }
 /// }
 /// ```
+///
+/// Who manages accounts and who changes how everyone signs in are always the application's answers: an account type
+/// without [`manages_accounts`](AuthenticationUser::manages_accounts) and
+/// [`may_change_sign_in_settings`](AuthenticationUser::may_change_sign_in_settings) doesn't compile.
+///
+/// ```
+/// # use std::collections::HashMap;
+/// #
+/// # use laravel::auth::Authenticatable;
+/// # use laravel::hash::PasswordHash;
+/// # use laravel_rust_authentication::{AuthenticationUser, EmailAddress, Locale, SignUp};
+/// #
+/// # #[derive(Clone)]
+/// # struct Robot;
+/// #
+/// # impl Authenticatable for Robot {
+/// #     type Id = i64;
+/// #
+/// #     fn auth_id(&self) -> i64 {
+/// #         1
+/// #     }
+/// #
+/// #     fn auth_password(&self) -> Option<&PasswordHash> {
+/// #         None
+/// #     }
+/// #
+/// #     fn remember_token(&self) -> Option<&str> {
+/// #         None
+/// #     }
+/// # }
+/// #
+/// impl AuthenticationUser for Robot {
+/// #     fn email(&self) -> &str {
+/// #         "robot@example.com"
+/// #     }
+/// #
+/// #     fn name(&self) -> &str {
+/// #         "Robot"
+/// #     }
+/// #
+/// #     fn may_sign_in(&self) -> bool {
+/// #         false
+/// #     }
+/// #
+///     async fn manages_accounts(&self) -> laravel::Result<bool> {
+///         Ok(false)
+///     }
+///
+///     async fn may_change_sign_in_settings(&self) -> laravel::Result<bool> {
+///         Ok(false)
+///     }
+/// #
+/// #     fn mail_locale(&self) -> Locale {
+/// #         Locale::English
+/// #     }
+/// #
+/// #     async fn find_by_email(_email: &EmailAddress) -> laravel::Result<Option<Self>> {
+/// #         Ok(None)
+/// #     }
+/// #
+/// #     async fn find_by_id(_id: i64) -> laravel::Result<Option<Self>> {
+/// #         Ok(None)
+/// #     }
+/// #
+/// #     async fn emails_of(_ids: &[i64]) -> laravel::Result<HashMap<i64, String>> {
+/// #         Ok(HashMap::new())
+/// #     }
+/// #
+/// #     fn hidden_accounts(&self) -> Option<laravel::db::Builder> {
+/// #         None
+/// #     }
+/// #
+/// #     async fn register(_sign_up: SignUp) -> laravel::Result<Self> {
+/// #         Err(laravel::abort_with(403, "Robots don't sign up."))
+/// #     }
+/// }
+/// ```
+///
+/// ```compile_fail,E0046
+/// # use std::collections::HashMap;
+/// #
+/// # use laravel::auth::Authenticatable;
+/// # use laravel::hash::PasswordHash;
+/// # use laravel_rust_authentication::{AuthenticationUser, EmailAddress, Locale, SignUp};
+/// #
+/// # #[derive(Clone)]
+/// # struct Robot;
+/// #
+/// # impl Authenticatable for Robot {
+/// #     type Id = i64;
+/// #
+/// #     fn auth_id(&self) -> i64 {
+/// #         1
+/// #     }
+/// #
+/// #     fn auth_password(&self) -> Option<&PasswordHash> {
+/// #         None
+/// #     }
+/// #
+/// #     fn remember_token(&self) -> Option<&str> {
+/// #         None
+/// #     }
+/// # }
+/// #
+/// impl AuthenticationUser for Robot {
+/// #     fn email(&self) -> &str {
+/// #         "robot@example.com"
+/// #     }
+/// #
+/// #     fn name(&self) -> &str {
+/// #         "Robot"
+/// #     }
+/// #
+/// #     fn may_sign_in(&self) -> bool {
+/// #         false
+/// #     }
+/// #
+///     async fn may_change_sign_in_settings(&self) -> laravel::Result<bool> {
+///         Ok(false)
+///     }
+/// #
+/// #     fn mail_locale(&self) -> Locale {
+/// #         Locale::English
+/// #     }
+/// #
+/// #     async fn find_by_email(_email: &EmailAddress) -> laravel::Result<Option<Self>> {
+/// #         Ok(None)
+/// #     }
+/// #
+/// #     async fn find_by_id(_id: i64) -> laravel::Result<Option<Self>> {
+/// #         Ok(None)
+/// #     }
+/// #
+/// #     async fn emails_of(_ids: &[i64]) -> laravel::Result<HashMap<i64, String>> {
+/// #         Ok(HashMap::new())
+/// #     }
+/// #
+/// #     fn hidden_accounts(&self) -> Option<laravel::db::Builder> {
+/// #         None
+/// #     }
+/// #
+/// #     async fn register(_sign_up: SignUp) -> laravel::Result<Self> {
+/// #         Err(laravel::abort_with(403, "Robots don't sign up."))
+/// #     }
+/// }
+/// ```
+///
+/// ```compile_fail,E0046
+/// # use std::collections::HashMap;
+/// #
+/// # use laravel::auth::Authenticatable;
+/// # use laravel::hash::PasswordHash;
+/// # use laravel_rust_authentication::{AuthenticationUser, EmailAddress, Locale, SignUp};
+/// #
+/// # #[derive(Clone)]
+/// # struct Robot;
+/// #
+/// # impl Authenticatable for Robot {
+/// #     type Id = i64;
+/// #
+/// #     fn auth_id(&self) -> i64 {
+/// #         1
+/// #     }
+/// #
+/// #     fn auth_password(&self) -> Option<&PasswordHash> {
+/// #         None
+/// #     }
+/// #
+/// #     fn remember_token(&self) -> Option<&str> {
+/// #         None
+/// #     }
+/// # }
+/// #
+/// impl AuthenticationUser for Robot {
+/// #     fn email(&self) -> &str {
+/// #         "robot@example.com"
+/// #     }
+/// #
+/// #     fn name(&self) -> &str {
+/// #         "Robot"
+/// #     }
+/// #
+/// #     fn may_sign_in(&self) -> bool {
+/// #         false
+/// #     }
+/// #
+///     async fn manages_accounts(&self) -> laravel::Result<bool> {
+///         Ok(false)
+///     }
+/// #
+/// #     fn mail_locale(&self) -> Locale {
+/// #         Locale::English
+/// #     }
+/// #
+/// #     async fn find_by_email(_email: &EmailAddress) -> laravel::Result<Option<Self>> {
+/// #         Ok(None)
+/// #     }
+/// #
+/// #     async fn find_by_id(_id: i64) -> laravel::Result<Option<Self>> {
+/// #         Ok(None)
+/// #     }
+/// #
+/// #     async fn emails_of(_ids: &[i64]) -> laravel::Result<HashMap<i64, String>> {
+/// #         Ok(HashMap::new())
+/// #     }
+/// #
+/// #     fn hidden_accounts(&self) -> Option<laravel::db::Builder> {
+/// #         None
+/// #     }
+/// #
+/// #     async fn register(_sign_up: SignUp) -> laravel::Result<Self> {
+/// #         Err(laravel::abort_with(403, "Robots don't sign up."))
+/// #     }
+/// }
+/// ```
 pub trait AuthenticationUser: Authenticatable<Id = i64> {
     /// The address the account signs in with and gets the package's mails at, in lower case.
     fn email(&self) -> &str;
