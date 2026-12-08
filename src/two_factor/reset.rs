@@ -82,6 +82,10 @@ pub(crate) async fn reset_unchecked<U: AuthenticationUser>(
 ) -> laravel::Result<()> {
     let user_id = user.auth_id();
     db::transaction(async |_| {
+        // Held first, as adding or removing a passkey and switching the app off hold them first: in another order the
+        // owner removing the last passkey meanwhile would wait for the reset while the reset waits for the owner...
+        #[cfg(feature = "passkeys")]
+        crate::passkeys::held(user_id).await?;
         let authenticator_app = is_on(user_id).await?;
         forget(user_id).await?;
         // A lost phone usually takes its passkeys along, and one left behind would sign the stranger in...

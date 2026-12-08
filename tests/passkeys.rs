@@ -1590,6 +1590,55 @@ async fn two_passkeys_added_at_once_never_make_twenty_one(_server: Application) 
     database.drop_now().await
 }
 
+// A manager resets the second factor while its owner removes the last passkey: the two hold the account's rows in the
+// same order, so neither waits on the other and Postgres has no deadlock to end with a 500.
+#[laravel::test(app = database_server)]
+async fn a_reset_and_removing_the_last_passkey_at_once_never_deadlock(_server: Application) -> laravel::Result<()> {
+    let (app, database) = on_own_database("passkey_race_reset").await?;
+    store_methods(&app, Methods::default().with_passkeys(true)).await?;
+    let mut root = app.scope(async || User::named("Root").await).await?;
+    let ada = app.scope(async || User::named("Ada").await).await?;
+    app.scope(async || {
+        update!(root { is_admin: true }).await?;
+        Ok::<(), laravel::Error>(())
+    })
+    .await?;
+    let (root_session, _) = with_passkey(&app, "root@example.com", &mut Authenticator::new(1)).await;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+
+    for seed in 2..6 {
+        let added = add(&app, &session, &mut Authenticator::new(seed), "Only").await;
+        added.assert_created();
+        let only = added.json()["id"].as_i64().unwrap_or_default();
+
+        let (reset, removed) = at_once(
+            &app,
+            ada.id,
+            app.delete(format!("/admin/users/{}/two-factor", ada.id))
+                .with_cookies_from(&root_session)
+                .json(json!({})),
+            app.delete(format!("/profile/passkeys/{only}"))
+                .with_cookies_from(&session)
+                .json(json!({})),
+        )
+        .await?;
+
+        reset.assert_no_content();
+        assert!(
+            matches!(removed.status().as_u16(), 204 | 404),
+            "round {seed}: {}",
+            removed.status()
+        );
+        assert_eq!(app.scope(async || stored(&ada).await).await?, 0, "round {seed}");
+        assert!(
+            !app.scope(async || two_factor::has_second_factor(ada.id).await).await?,
+            "round {seed}"
+        );
+    }
+
+    database.drop_now().await
+}
+
 #[laravel::test(app = common::create)]
 async fn switching_the_app_off_keeps_passkeys_and_recovery_codes(app: Application) -> laravel::Result<()> {
     store_methods(
