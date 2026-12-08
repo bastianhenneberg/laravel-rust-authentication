@@ -4,6 +4,43 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.5.5] - 2026-12-08
+
+Updating from 0.5.4: run `authentication:ui` again, and translate the five new messages under their names (the
+README has them in German); until then they show in the application's translation of `authentication_throttled`,
+the message every limit had before.
+
+### Security
+
+- New sets of recovery codes and new passwords are rate-limited: one client gets six a minute for an account, and 30
+  a minute in all, as the other routes of the account that ask for work. A set costs eight bcrypt hashes and a mail,
+  a new password a hash, a question to the breach service and a mail, so a signed-in session could keep the server
+  busy before (OWASP ASVS 2.4.1). Every way to a new set shares the budget of sets, which also allows ten an hour for
+  the account over every address: `POST /two-factor/recovery-codes`, switching the app on with `PUT /two-factor` (off
+  and on again made a set each time, and a right code cleared the budget of codes), and removing the last second
+  factor with `DELETE /two-factor` or `DELETE /passkeys/{passkey}`, whose recovery codes go with it so that the next
+  factor brings a set (removing the only passkey and adding one again made a set each time, also when both requests
+  ran at once). `PUT /password` has six of its own. Too many get `429` with `Retry-After`, a browser the message
+  `authentication_requests_throttled`.
+
+### Added
+
+- Messages for a client that has to wait, by what it did too often: `authentication_confirmations_throttled` for
+  confirming (sudo, a passkey's confirmation, the first code of an app, a sign-up),
+  `authentication_requests_throttled` for asking for work or a mail (a link, a sign-up, a password set with a link,
+  a new password, new recovery codes), and `authentication_throttled_one_second`,
+  `authentication_confirmations_throttled_one_second` and `authentication_requests_throttled_one_second` for the last
+  second. `authentication_throttled` stays the message for signing in.
+
+### Fixed
+
+- Every limit named signing in, also after too many recovery codes, reset links or confirmations, and said "1
+  seconds". The message now names what was done too often and says "1 second".
+- The security page shows why new recovery codes were refused, such as too many in a minute. Before, the message of
+  the button's request stayed hidden.
+- Switching two-factor sign-in on and getting new recovery codes hash the codes before the transaction that stores
+  them, so it holds its database connection and the account's row only as long as the statements take.
+
 ## [0.5.4] - 2026-12-08
 
 Updating from 0.5.3 needs no change in the application.
