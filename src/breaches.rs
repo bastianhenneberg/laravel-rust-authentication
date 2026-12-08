@@ -2,8 +2,8 @@
 //!
 //! Only the first five hex characters of the password's SHA-1 leave the server (k-anonymity), and the answer is padded
 //! to a fixed size, so not even its length tells which suffix was asked for. When the service doesn't answer in 1.5
-//! seconds, the check lets the password through: an outage never stops anyone from setting one, and the local list of
-//! common passwords still applies.
+//! seconds, the check lets a new password through, unless the application refuses unchecked ones: by default an
+//! outage never stops anyone from setting one, and the local list of common passwords still applies.
 
 use laravel::http::client;
 use laravel::prelude::*;
@@ -15,16 +15,20 @@ const RANGE: &str = "https://api.pwnedpasswords.com/range/";
 
 const USER_AGENT: &str = concat!("laravel-rust-authentication/", env!("CARGO_PKG_VERSION"));
 
-/// Whether the application asks the service: off for one without internet access.
+/// Whether the application asks the service, off for one without internet access, and whether a new password waits for
+/// its answer.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct BreachCheck(pub(crate) bool);
+pub(crate) struct BreachCheck {
+    pub(crate) asks: bool,
+    pub(crate) refuses_unchecked: bool,
+}
 
 /// What the service said about a password.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Breached {
     Yes,
     No,
-    /// It didn't answer, or isn't asked.
+    /// It didn't answer.
     Unknown,
 }
 

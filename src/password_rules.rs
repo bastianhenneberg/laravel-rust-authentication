@@ -56,6 +56,10 @@ pub const CONTEXT: &str = "Without the name of this application, your name and y
 pub const BREACHED: &str =
     "This password appeared in a data breach, so attackers try it first. Use a sentence of several words instead.";
 
+/// The message for a new password while the breach service doesn't answer, when the application refuses unchecked
+/// ones.
+pub const UNCHECKED: &str = "This password can't be checked against data breaches right now. Try again in a moment.";
+
 /// Common passwords of 15 characters or more, in lower case: from the million most common in the `SecLists`
 /// collection (MIT).
 static COMMON_PASSWORDS: LazyLock<HashSet<&'static str>> =
@@ -64,7 +68,8 @@ static COMMON_PASSWORDS: LazyLock<HashSet<&'static str>> =
 /// Why `password` may not be set, if it may not: the message for the `password` field. `context` names the
 /// application's, the person's and the address's words, which don't count toward the 15 characters.
 ///
-/// A breach service that doesn't answer lets the password through; that is logged for `user`, if there is one.
+/// A breach service that doesn't answer lets the password through, logged for `user` if there is one, unless the
+/// application refuses unchecked passwords.
 pub(crate) async fn refusal(
     password: &Password,
     context: &Context,
@@ -80,11 +85,8 @@ pub(crate) async fn refusal(
     if context.left_of(&lower) < MIN_LENGTH {
         return Ok(Some(CONTEXT));
     }
-    if breached(&password, user, origin).await? {
-        return Ok(Some(BREACHED));
-    }
 
-    Ok(None)
+    breach_refusal(&password, user, origin).await
 }
 
 /// Whether the password someone just signed in with is among the most common ones, which attackers try first.
@@ -94,29 +96,38 @@ pub(crate) fn is_common_password(password: &Password) -> bool {
 
 /// The SHA-1 to ask Have I Been Pwned about `password` with, or `None` when the application doesn't ask it.
 pub(crate) async fn breach_digest(password: &Password) -> laravel::Result<Option<String>> {
-    if !laravel::resolve::<BreachCheck>().await?.0 {
+    if !laravel::resolve::<BreachCheck>().await?.asks {
         return Ok(None);
     }
 
     Ok(Some(breaches::digest(normalized(password).as_str())))
 }
 
-/// Whether Have I Been Pwned knows `password` from a data breach, if the application asks it.
-async fn breached(password: &Password, user: Option<i64>, origin: &Origin) -> laravel::Result<bool> {
-    let breach = match breach_digest(password).await? {
-        Some(digest) => Some(breaches::check_digest(&digest).await),
-        None => None,
+/// Why Have I Been Pwned's answer refuses `password`, if it does.
+async fn breach_refusal(
+    password: &Password,
+    user: Option<i64>,
+    origin: &Origin,
+) -> laravel::Result<Option<&'static str>> {
+    let Some(digest) = breach_digest(password).await? else {
+        return Ok(None);
     };
+    let answer = breaches::check_digest(&digest).await;
 
-    judge(breach, user, origin).await
+    if answer == Breached::Unknown && laravel::resolve::<BreachCheck>().await?.refuses_unchecked {
+        tracing::warn!(user, "Have I Been Pwned didn't answer; the new password was refused.");
+        return Ok(Some(UNCHECKED));
+    }
+
+    Ok(judge(answer, user, origin).await?.then_some(BREACHED))
 }
 
 /// Whether the service's answer counts a password as breached; an outage lets it through and is logged.
-pub(crate) async fn judge(breach: Option<Breached>, user: Option<i64>, origin: &Origin) -> laravel::Result<bool> {
+pub(crate) async fn judge(breach: Breached, user: Option<i64>, origin: &Origin) -> laravel::Result<bool> {
     match breach {
-        None | Some(Breached::No) => Ok(false),
-        Some(Breached::Yes) => Ok(true),
-        Some(Breached::Unknown) => {
+        Breached::No => Ok(false),
+        Breached::Yes => Ok(true),
+        Breached::Unknown => {
             tracing::warn!(user, "Have I Been Pwned didn't answer; the password was let through.");
             if let Some(user) = user {
                 security_log::record(user, Kind::BreachCheckFailed, origin).await?;

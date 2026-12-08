@@ -39,7 +39,7 @@ pub(crate) fn check_later<U: AuthenticationUser>(user: &U, digest: String, origi
 
     laravel::task::background(async move {
         let answer = breaches::check_digest(&digest).await;
-        if password_rules::judge(Some(answer), Some(user_id), &origin).await? {
+        if password_rules::judge(answer, Some(user_id), &origin).await? {
             tracing::warn!(user = user_id, "A password that appeared in a data breach signed in.");
             security_log::record(user_id, Kind::KnownPassword, &origin).await?;
             // A later sign-in with the same password is checked anew anyway...

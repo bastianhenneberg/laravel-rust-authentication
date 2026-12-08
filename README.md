@@ -241,6 +241,9 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   migrations and signing in with a link were also tried on MySQL 8, MariaDB 11 and SQLite. For MariaDB the connection
   URL starts with `mariadb://`: with `mysql://` the framework writes MySQL 8's syntax, which MariaDB refuses as soon as
   a setting is saved.
+- The accounts in a table `users`, with their ID in `id` and their password hash in `password`: the package's tables
+  refer to it, and a password hashed anew as it signs in is written there directly, so nothing that follows the
+  account's changes, such as an audit log, takes it for a new one.
 - With `ui`: `laravel-rust-wayfinder` 0.2 in the application, for the pages' types, and `react` 19 and
   `@inertiajs/react` 3.
 
@@ -344,6 +347,7 @@ In German, for `lang/de/validation.json`:
     "authentication_common_password": "Dieses Passwort gehört zu den häufigsten. Nimm stattdessen einen Satz aus mehreren Wörtern.",
     "authentication_context_password": "Ohne den Namen dieser Anwendung, deinen Namen und deine Adresse ist dieses Passwort zu kurz. Nimm stattdessen einen Satz aus mehreren Wörtern.",
     "authentication_breached_password": "Dieses Passwort stand in einem Datenleck, deshalb probieren Angreifer es zuerst. Nimm stattdessen einen Satz aus mehreren Wörtern.",
+    "authentication_unchecked_password": "Dieses Passwort lässt sich gerade nicht gegen Datenlecks prüfen. Versuch es gleich noch einmal.",
     "authentication_wrong_code": "Der Code stimmt nicht.",
     "authentication_code_required": "Gib einen Code aus deiner Authenticator-App oder einen Ersatzcode ein.",
     "authentication_two_factor_on": "Die Zwei-Faktor-Anmeldung ist schon an.",
@@ -482,6 +486,9 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   after another. Two answers to it at the same moment can both find it; the stored counter, which only goes up in one
   update, still lets only one of them through for a passkey that counts. One that counts nothing, as synced passkeys
   do, relies on the challenge alone.
+- The switch holds `true` or `false`. The framework counts any other value stored for `authentication` in the `features`
+  table as on, and replaces one that isn't JSON with the default, on. Change the switch only through the package or
+  `laravel::feature`, never by hand in the table.
 
 ## Developing
 
@@ -510,8 +517,10 @@ multi-factor authentication) only with `TwoFactor::Required`, or for those who m
 To check a new password against data breaches, the server asks Have I Been Pwned's range API
 (`api.pwnedpasswords.com`) for the first five hex characters of the password's SHA-1, with `Add-Padding: true` and a
 `User-Agent` naming the package. The password, its full hash and the person stay on the server. When the service
-doesn't answer within 1.5 seconds, the password is let through and the security log says so. Switch it off with
-`check_breached_passwords(false)` for an application without internet access; the local list applies either way.
+doesn't answer within 1.5 seconds, the password is let through and the security log says so; with
+`refuse_unchecked_passwords(true)` a new password is refused instead, with a message to try again in a moment. Switch
+the check off with `check_breached_passwords(false)` for an application without internet access; the local list
+applies either way.
 
 Setting a password waits for the answer. Signing in doesn't: a task of the running process asks after the response,
 with the hash kept in memory, never in a queue, the cache or the database, since the SHA-1 of a password gives it away

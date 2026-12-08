@@ -128,6 +128,7 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_common_password", password_rules::COMMON),
     ("authentication_context_password", password_rules::CONTEXT),
     ("authentication_breached_password", password_rules::BREACHED),
+    ("authentication_unchecked_password", password_rules::UNCHECKED),
     ("authentication_wrong_code", two_factor::WRONG_CODE),
     ("authentication_code_required", two_factor::CODE_REQUIRED),
     ("authentication_two_factor_on", two_factor::ALREADY_ON),
@@ -267,7 +268,10 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
             two_factor_setup: TwoFactorSetup(None),
             longest_session: 12.hours(),
             contact: SecurityContact::default(),
-            breach_check: BreachCheck(true),
+            breach_check: BreachCheck {
+                asks: true,
+                refuses_unchecked: false,
+            },
             mail_works: MailWorks::default(),
             prune_at: "03:05".to_owned(),
             #[cfg(feature = "testing")]
@@ -319,7 +323,17 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
     /// server; the local list of common passwords applies either way.
     #[must_use]
     pub fn check_breached_passwords(mut self, on: bool) -> Self {
-        self.breach_check = BreachCheck(on);
+        self.breach_check.asks = on;
+        self
+    }
+
+    /// Whether a new password is refused while Have I Been Pwned doesn't answer, with a message to try again in a
+    /// moment: off unless switched on, so an outage lets it through and the security log says so. For an installation
+    /// that would rather stop password changes for a while than take one unchecked. Signing in never waits for the
+    /// service, and nothing is asked while [`check_breached_passwords`](Self::check_breached_passwords) is off.
+    #[must_use]
+    pub fn refuse_unchecked_passwords(mut self, refuse: bool) -> Self {
+        self.breach_check.refuses_unchecked = refuse;
         self
     }
 

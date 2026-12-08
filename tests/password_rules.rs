@@ -9,7 +9,7 @@ use laravel::mail;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel_rust_authentication::password_rules::{BREACHED, COMMON, CONTEXT};
+use laravel_rust_authentication::password_rules::{BREACHED, COMMON, CONTEXT, UNCHECKED};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::sessions::FAILED;
 use laravel_rust_authentication::{ConfirmSignUp, KnownPasswordLink, Methods, ResetPasswordLink};
@@ -282,6 +282,13 @@ fn checking_breaches() -> Application {
         .create()
 }
 
+fn refusing_unchecked_passwords() -> Application {
+    common::application_with(common::provider().refuse_unchecked_passwords(true))
+        .refresh_database()
+        .with_envs([("FEATURE_STORE", "database")])
+        .create()
+}
+
 fn not_checking_breaches() -> Application {
     common::application_with(common::provider().check_breached_passwords(false))
         .refresh_database()
@@ -371,6 +378,44 @@ async fn hibp_down_lets_it_through_and_logs(app: Application) -> laravel::Result
         .count()
         .await?;
     assert_eq!(logged, 2, "at the sign-in and at the new password");
+
+    Ok(())
+}
+
+#[laravel::test(app = refusing_unchecked_passwords)]
+async fn hibp_down_refuses_a_new_password_when_asked_to(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let before = ada.password.as_str().to_owned();
+    let _http = client::fake().with("api.pwnedpasswords.com/*", client::failed_connection());
+
+    let refused = change_to(&app, "a sentence nobody has ever leaked").await;
+
+    refused.assert_invalid(&["password"]);
+    assert_eq!(refused.json()["errors"]["password"][0], UNCHECKED);
+    let after = User::find(ada.id)
+        .await?
+        .map_or_default(|user| user.password.as_str().to_owned());
+    assert_eq!(after, before, "the password stays");
+    assert_eq!(
+        SecurityEvent::query()
+            .filter(SecurityEvent::kind.eq(Kind::BreachCheckFailed))
+            .count()
+            .await?,
+        1,
+        "only the sign-in let a password through unchecked"
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = refusing_unchecked_passwords)]
+async fn hibp_answering_refuses_nothing_it_doesnt_know(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let _http = client::fake().with("api.pwnedpasswords.com/range/*", listing(BREACHED_ONE, 0));
+
+    change_to(&app, "a sentence nobody has ever leaked")
+        .await
+        .assert_no_content();
 
     Ok(())
 }

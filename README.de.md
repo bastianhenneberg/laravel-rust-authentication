@@ -265,6 +265,9 @@ einem Link per Mail und Passkeys. [English](README.md)
   PostgreSQL; Migrationen und die Anmeldung per Link wurden auch auf MySQL 8, MariaDB 11 und SQLite ausprobiert. Für
   MariaDB beginnt die Verbindungs-URL mit `mariadb://`: mit `mysql://` schreibt das Framework die Syntax von MySQL 8,
   die MariaDB ablehnt, sobald eine Einstellung gespeichert wird.
+- Die Konten in einer Tabelle `users`, mit ihrer ID in `id` und ihrem Passwort-Hash in `password`: Die Tabellen des
+  Pakets verweisen darauf, und ein beim Anmelden neu gehashtes Passwort wird direkt dorthin geschrieben, so hält nichts,
+  was den Änderungen des Kontos folgt, etwa ein Audit-Log, es für ein neues.
 - Mit `ui`: `laravel-rust-wayfinder` 0.2 in der Anwendung, für die Typen der Seiten, sowie `react` 19 und
   `@inertiajs/react` 3.
 
@@ -368,6 +371,7 @@ Auf Deutsch, für `lang/de/validation.json`:
     "authentication_common_password": "Dieses Passwort gehört zu den häufigsten. Nimm stattdessen einen Satz aus mehreren Wörtern.",
     "authentication_context_password": "Ohne den Namen dieser Anwendung, deinen Namen und deine Adresse ist dieses Passwort zu kurz. Nimm stattdessen einen Satz aus mehreren Wörtern.",
     "authentication_breached_password": "Dieses Passwort stand in einem Datenleck, deshalb probieren Angreifer es zuerst. Nimm stattdessen einen Satz aus mehreren Wörtern.",
+    "authentication_unchecked_password": "Dieses Passwort lässt sich gerade nicht gegen Datenlecks prüfen. Versuch es gleich noch einmal.",
     "authentication_wrong_code": "Der Code stimmt nicht.",
     "authentication_code_required": "Gib einen Code aus deiner Authenticator-App oder einen Ersatzcode ein.",
     "authentication_two_factor_on": "Die Zwei-Faktor-Anmeldung ist schon an.",
@@ -516,6 +520,9 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
   unter Anfragen nacheinander. Zwei Antworten im selben Moment können sie beide finden; der gespeicherte Zähler, der
   nur in einem Update steigt, lässt bei einem zählenden Passkey trotzdem nur eine durch. Einer, der nichts zählt, wie
   synchronisierte Passkeys, verlässt sich allein auf die Challenge.
+- Der Schalter hält `true` oder `false`. Jeden anderen Wert, der für `authentication` in der Tabelle `features` steht,
+  zählt das Framework als an, und einen, der kein JSON ist, ersetzt es durch die Vorgabe, an. Ändere den Schalter nur
+  über das Paket oder `laravel::feature`, nie von Hand in der Tabelle.
 
 ## Entwickeln
 
@@ -544,8 +551,9 @@ Mehr-Faktor-Anmeldung) nur mit `TwoFactor::Required`, oder für die Verwalter vo
 Für den Abgleich mit Datenlecks fragt der Server die Range-API von Have I Been Pwned (`api.pwnedpasswords.com`) nach
 den ersten fünf Hex-Zeichen des SHA-1 des Passworts, mit `Add-Padding: true` und einem `User-Agent`, der das Paket
 nennt. Passwort, vollständiger Hash und Person bleiben auf dem Server. Antwortet der Dienst nicht binnen 1,5 Sekunden,
-geht das Passwort durch und das Sicherheitsprotokoll vermerkt es. Für eine Anwendung ohne Internet schaltet
-`check_breached_passwords(false)` den Abgleich ab; die lokale Liste gilt immer.
+geht das Passwort durch und das Sicherheitsprotokoll vermerkt es; mit `refuse_unchecked_passwords(true)` wird ein
+neues Passwort stattdessen abgelehnt, mit der Bitte, es gleich noch einmal zu versuchen. Für eine Anwendung ohne
+Internet schaltet `check_breached_passwords(false)` den Abgleich ab; die lokale Liste gilt immer.
 
 Das Setzen eines Passworts wartet auf die Antwort. Das Anmelden nicht: Eine Aufgabe des laufenden Prozesses fragt nach
 der Antwort, mit dem Hash im Speicher, nie in einer Queue, im Cache oder in der Datenbank, denn der SHA-1 eines
