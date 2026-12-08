@@ -4,7 +4,7 @@
 mod common;
 
 use common::{PASSWORD, User};
-use laravel::model::update;
+use laravel::model::{Updated, update};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::{event, mail};
@@ -636,6 +636,28 @@ async fn a_stronger_hash_keeps_every_device_known(app: Application) -> laravel::
 
     events.assert_dispatched_times::<SignedIn>(2);
     events.assert_not_dispatched_where::<SignedIn>(|event| event.new_device);
+
+    Ok(())
+}
+
+#[laravel::test(app = stronger_hashing)]
+async fn a_stronger_hash_is_stored_without_telling_of_a_changed_account(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada {
+        password: laravel::hash::PasswordHash::from(WEAKER_HASH.to_owned())
+    })
+    .await?;
+    let device = known_since_before(&ada, "browser").await?;
+    let events = event::fake();
+
+    log_in_on(&app, &device, 1, PASSWORD).await.assert_no_content();
+
+    let rehashed = User::find(ada.id)
+        .await?
+        .map_or_default(|user| user.password.as_str().to_owned());
+    assert!(rehashed.starts_with("$2y$05$"), "hashed anew: {rehashed}");
+    events.assert_not_dispatched::<Updated<User>>();
+    events.assert_dispatched_times::<SignedIn>(1);
 
     Ok(())
 }

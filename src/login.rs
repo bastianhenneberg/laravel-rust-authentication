@@ -3,6 +3,7 @@
 
 use laravel::auth::Auth;
 use laravel::cookie::Cookie;
+use laravel::db::{self, col, values};
 use laravel::hash::{self, Password};
 use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -123,8 +124,9 @@ pub struct LoggedIn<U> {
 /// # Errors
 ///
 /// Fails when the account can't be looked up, or the counters can't be read or written.
+// `_auth` stays until the next breaking release; a stronger hash no longer goes through the guard's provider...
 pub async fn attempt<U: AuthenticationUser>(
-    auth: &Auth<U>,
+    _auth: &Auth<U>,
     request: &Request,
     email: &EmailAddress,
     password: &Password,
@@ -173,7 +175,7 @@ pub async fn attempt<U: AuthenticationUser>(
     }
     attempt.succeeded().await?;
     lockout::succeeded(user.auth_id()).await?;
-    let user = rehashed(auth, email, password, user).await?;
+    let user = rehashed(password, user).await?;
     // Have I Been Pwned answers after the response, so an outage never slows a sign-in down; a password it knows ends
     // the session on its next request...
     if let Some(digest) = password_rules::breach_digest(password).await? {
@@ -263,19 +265,23 @@ pub(crate) async fn forgot_device<U: AuthenticationUser>(user: &U, origin: &Orig
 }
 
 /// The account with its password hashed anew, when hashing got stronger since it was set, as the framework's
-/// `Auth::validate` does it.
-async fn rehashed<U: AuthenticationUser>(
-    auth: &Auth<U>,
-    email: &EmailAddress,
-    password: &Password,
-    user: U,
-) -> laravel::Result<U> {
-    if !user.auth_password().is_some_and(hash::needs_rehash) {
+/// `Auth::validate` does it, but stored in `users.password` without a model event: the password stays the same, so
+/// nothing that follows the account's changes, such as an audit log, takes it for a new one.
+async fn rehashed<U: AuthenticationUser>(password: &Password, user: U) -> laravel::Result<U> {
+    let Some(stored) = user.auth_password().filter(|stored| hash::needs_rehash(stored)) else {
+        return Ok(user);
+    };
+    if password.as_str().len() > hash::MAX_PASSWORD_BYTES || !hash::check(password, stored).await {
         return Ok(user);
     }
 
     let before = device::digest(&user);
-    let rehashed = auth.validate(email.as_str(), password).await?.unwrap_or(user);
+    let stronger = hash::make(password).await?;
+    db::table("users")
+        .filter(col("id").eq(user.auth_id()))
+        .update(values! { password: stronger.as_str() })
+        .await?;
+    let rehashed = U::find_by_id(user.auth_id()).await?.unwrap_or(user);
     device::rehashed(&rehashed, &before).await?;
 
     Ok(rehashed)
