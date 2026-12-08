@@ -7,6 +7,7 @@
 
 use laravel::db::{self, col, values};
 use laravel::hash;
+use laravel::task;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
@@ -36,15 +37,43 @@ impl std::fmt::Debug for RecoveryCodes {
     }
 }
 
-/// Replaces the account's recovery codes with eight new ones.
+/// Replaces the account's recovery codes with eight new ones, stored in one statement.
 pub(super) async fn replace(user_id: i64) -> laravel::Result<RecoveryCodes> {
+    let codes = eight_codes()?;
+    // Each hash takes bcrypt's time on a blocking thread of its own, so the eight take about as long as one...
+    let secrets: Vec<String> = codes.iter().map(|code| code[SELECTOR..].to_owned()).collect();
+    let verifiers = task::map(secrets, PER_ACCOUNT, hash::make).await?;
+    let now = Timestamp::from(laravel::now());
+    let rows: Vec<_> = codes
+        .iter()
+        .zip(&verifiers)
+        .map(|(code, verifier)| {
+            values! {
+                user_id: user_id,
+                selector: &code[..SELECTOR],
+                verifier: verifier.as_str(),
+                created_at: now,
+                updated_at: now,
+            }
+        })
+        .collect();
     forget(user_id).await?;
-    let mut codes = Vec::with_capacity(PER_ACCOUNT);
+    db::table(TABLE).insert(rows).await?;
+
+    Ok(RecoveryCodes(codes.iter().map(|code| readable(code)).collect()))
+}
+
+/// Eight new codes, each with a selector of its own.
+fn eight_codes() -> laravel::Result<Vec<String>> {
+    let mut codes: Vec<String> = Vec::with_capacity(PER_ACCOUNT);
     while codes.len() < PER_ACCOUNT {
-        codes.push(issue(user_id).await?);
+        let code = random_code()?;
+        if codes.iter().all(|taken| taken[..SELECTOR] != code[..SELECTOR]) {
+            codes.push(code);
+        }
     }
 
-    Ok(RecoveryCodes(codes))
+    Ok(codes)
 }
 
 /// Stores one new recovery code for the account, with a selector it doesn't have yet, and returns it.
@@ -71,8 +100,13 @@ pub(crate) async fn issue(user_id: i64) -> laravel::Result<String> {
             })
             .await?;
 
-        return Ok(format!("{}-{}-{}", &code[..6], &code[6..12], &code[12..]));
+        return Ok(readable(&code));
     }
+}
+
+/// `code` as handed out: three groups of six, joined by dashes.
+fn readable(code: &str) -> String {
+    format!("{}-{}-{}", &code[..6], &code[6..12], &code[12..])
 }
 
 /// Uses up the recovery code `typed`, if it is one of the account's; only one of two requests at the same time does.

@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::sync::{Arc, Mutex};
+
 use common::{PASSWORD, User};
 use laravel::db::{self, col, values};
 use laravel::event::{self, Event};
@@ -761,6 +763,35 @@ async fn new_recovery_codes_replace_the_old_ones(app: Application) -> laravel::R
     challenge(&app, &password_step(&app, "ada@example.com").await, &new)
         .await
         .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_eight_recovery_codes_are_stored_in_one_statement(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let writes = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&writes);
+    db::listen(move |query| {
+        let sql = query.sql.to_lowercase();
+        if sql.contains("authentication_recovery_codes") && !sql.starts_with("select") {
+            recorded
+                .lock()
+                .unwrap()
+                .push(sql.split(' ').next().unwrap_or_default().to_owned());
+        }
+    });
+
+    let enabled = enabled(&app, "ada@example.com").await?;
+    assert_eq!(enabled.recovery_codes.len(), 8);
+    assert_eq!(std::mem::take(&mut *writes.lock().unwrap()), ["delete", "insert"]);
+
+    app.post("/profile/two-factor/recovery-codes")
+        .with_cookies_from(&enabled.session)
+        .json(json!({}))
+        .await
+        .assert_ok();
+    assert_eq!(std::mem::take(&mut *writes.lock().unwrap()), ["delete", "insert"]);
 
     Ok(())
 }
