@@ -2240,7 +2240,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-authentication"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "base64 0.23.1",
  "email_address",

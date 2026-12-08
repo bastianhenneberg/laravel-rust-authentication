@@ -4,6 +4,30 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.6.2] - 2026-12-09
+
+### Added
+
+- `AuthenticationServiceProvider::refuse_unchecked_passwords`: while Have I Been Pwned doesn't answer, a new password
+  is refused with `UNCHECKED` (`authentication_unchecked_password`), a message to try again in a moment, instead of
+  being let through. Off unless switched on, so nothing changes for an application that doesn't ask for it; an
+  application that switches it on adds the message to its `lang/*/validation.json`.
+
+### Fixed
+
+- A password hashed anew as it signs in, because hashing got stronger since it was set, is written to `users.password`
+  directly, without a model event. Before, it went through the guard's provider, which saves the model and dispatches
+  `Updated`, so an audit log showed a guest changing the account's password at every first sign-in after a stronger
+  hashing or a move from another system.
+- A sign-in with the old password no longer undoes a password set while it signs in. Its stronger hash is written only
+  over the hash it checked; before, it replaced whatever was stored, so the old password counted again and the devices
+  stayed known.
+
+### Documentation
+
+- The README says that the switch holds `true` or `false`: the framework counts any other stored value as on.
+- The README names the `users` table and its `id` and `password` columns among the requirements.
+
 ## [0.6.1] - 2026-12-08
 
 ### Fixed
