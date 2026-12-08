@@ -34,7 +34,7 @@ use crate::mail::{SecurityContact, TwoFactorNews, TwoFactorNotice};
 use crate::passkeys;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
-use crate::throttle::{self, Attempt, Throttled};
+use crate::throttle::{self, Attempt, Throttled, TooMany};
 use crate::{AuthenticationUser, Methods, TwoFactor};
 use crate::{device, remember, revoke, toast};
 
@@ -527,7 +527,7 @@ pub async fn update<U: AuthenticationUser>(
     let device = device::known(request, Some(&*user)).await?;
     let attempt = Attempt::code(request, user_id, device.as_ref());
     if let Some(throttled) = attempt.count().await? {
-        return throttle::refuse(request, "code", throttled);
+        return throttle::refuse(request, "code", throttled, TooMany::Confirmations);
     }
     let Some(digits) = app_code(&input.code) else {
         invalid!(code => WRONG_CODE);
@@ -640,8 +640,9 @@ pub async fn destroy<U: AuthenticationUser>(
 ///
 /// # Errors
 ///
-/// [`NOT_ON`] for an account without a second factor; too many sets [`THROTTLED`](crate::sessions::THROTTLED) on
-/// `code` (a JSON client gets `429`); `423` without sudo.
+/// [`NOT_ON`] for an account without a second factor; too many sets
+/// [`REQUESTS_THROTTLED`](crate::sessions::REQUESTS_THROTTLED) on `code` (a JSON client gets `429`); `423` without
+/// sudo.
 pub async fn regenerate<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
@@ -655,7 +656,7 @@ pub async fn regenerate<U: AuthenticationUser>(
         invalid!(code => NOT_ON);
     }
     if let Some(throttled) = throttle::client(&request, "recovery-codes", &user_id.to_string()).await? {
-        return throttle::refuse(&request, "code", throttled);
+        return throttle::refuse(&request, "code", throttled, TooMany::Requests);
     }
     let recovery_codes = new_set(&*user, &Origin::of(&request)).await?;
 

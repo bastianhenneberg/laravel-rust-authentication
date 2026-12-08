@@ -24,6 +24,7 @@ use crate::login::{Factor, Verified};
 use crate::mail::{MagicLinkMail, SecurityContact};
 use crate::passwords::on_app_url;
 use crate::security_log::{self, Kind, Origin};
+use crate::throttle::TooMany;
 use crate::two_factor::{self, challenge::SecondFactor};
 use crate::{AuthenticationUser, EmailAddress, Home, MagicLink, Methods, cookies, sessions, throttle, toast};
 
@@ -79,7 +80,7 @@ pub async fn store<U: AuthenticationUser>(
     switched_on().await?;
     let request = input.request();
     if let Some(throttled) = throttle::client(request, "magic-link", input.email.as_str()).await? {
-        return throttle::refuse(request, "email", throttled);
+        return throttle::refuse(request, "email", throttled, TooMany::Requests);
     }
 
     // Asking again in the same browser keeps its cookie, so the link of the first mail still works there...
@@ -123,7 +124,7 @@ pub async fn update<U: AuthenticationUser>(
     let request = input.request();
     // A link names no address, and its 256 bits can't be guessed: six tries a minute per client are for typing...
     if let Some(throttled) = throttle::client(request, "magic-link-redeem", "").await? {
-        return throttle::refuse(request, "token", throttled);
+        return throttle::refuse(request, "token", throttled, TooMany::SignIns);
     }
     let Some(link) = OpenLink::find(&input.token).await? else {
         invalid!(token => INVALID_LINK);

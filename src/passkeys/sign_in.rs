@@ -18,6 +18,7 @@ use crate::events::PasskeyCloneSuspected;
 use crate::login::{Factor, Verified};
 use crate::mail::TwoFactorNews;
 use crate::security_log::{self, Kind, Origin};
+use crate::throttle::TooMany;
 use crate::two_factor::{self, challenge};
 use crate::{AuthenticationUser, Home, Methods, device, login, sessions, throttle};
 
@@ -115,7 +116,7 @@ pub async fn store<U: AuthenticationUser>(
     let webauthn = signing_in().await?;
     let request = input.request();
     if let Some(throttled) = throttle::client(request, "passkey-sign-in", &input.named()).await? {
-        return throttle::refuse(request, "passkey", throttled);
+        return throttle::refuse(request, "passkey", throttled, TooMany::SignIns);
     }
     let Some(Ceremony::SignIn(state)) = Ceremony::take(&session) else {
         invalid!(passkey => EXPIRED);
@@ -265,7 +266,7 @@ pub async fn challenge<U: AuthenticationUser>(
     };
     let user_id = waiting.user.auth_id();
     if let Some(throttled) = throttle::client(request, "passkey-second-factor", &user_id.to_string()).await? {
-        return throttle::refuse(request, "passkey", throttled);
+        return throttle::refuse(request, "passkey", throttled, TooMany::SignIns);
     }
     let state = match Ceremony::take(&session) {
         Some(Ceremony::SecondFactor { user, state }) if user == user_id => state,

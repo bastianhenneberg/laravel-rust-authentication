@@ -26,6 +26,7 @@ use crate::mail::{AlreadyRegistered, ConfirmSignUp};
 use crate::password_rules::{self, Context, hex, normalized, refusal};
 use crate::passwords::on_app_url;
 use crate::security_log::{self, Kind, Origin};
+use crate::throttle::TooMany;
 use crate::{AuthenticationUser, EmailAddress, Locale, Methods, SecurityContact, SignUp, throttle, toast};
 
 /// The message for a confirmation that doesn't work: a wrong password, or a sign-up that is gone.
@@ -141,7 +142,7 @@ pub async fn store<U: AuthenticationUser>(
     open().await?;
     let request = registration.request();
     if let Some(throttled) = throttle::client(request, "register", registration.email.as_str()).await? {
-        return throttle::refuse(request, "email", throttled);
+        return throttle::refuse(request, "email", throttled, TooMany::Requests);
     }
 
     let email = &registration.email;
@@ -199,7 +200,7 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
     let request = confirmation.request();
     // The link names no address, and its 256 bits can't be guessed: six tries a minute per client are for typing...
     if let Some(throttled) = throttle::client(request, "register-confirmation", "").await? {
-        return throttle::refuse(request, "password", throttled);
+        return throttle::refuse(request, "password", throttled, TooMany::Confirmations);
     }
 
     let Some((sign_up, name, address, password, locale)) = db::table(TABLE)

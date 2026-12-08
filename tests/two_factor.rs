@@ -16,7 +16,7 @@ use laravel_rust_authentication::events::{
     TwoFactorEnabled, TwoFactorReset,
 };
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
-use laravel_rust_authentication::sessions::THROTTLED;
+use laravel_rust_authentication::sessions::{REQUESTS_THROTTLED, REQUESTS_THROTTLED_ONE_SECOND};
 use laravel_rust_authentication::two_factor::challenge::EXPIRED;
 use laravel_rust_authentication::two_factor::{CODE_REQUIRED, NOT_PENDING, REQUIRED_HERE, SET_UP_FIRST, WRONG_CODE};
 use laravel_rust_authentication::{ForgottenDevice, TwoFactorNotice};
@@ -803,7 +803,7 @@ async fn six_new_sets_of_recovery_codes_a_minute_from_one_client(app: Applicatio
     assert!((1..=60).contains(&seconds), "{seconds}");
     assert_eq!(
         held.json()["message"],
-        THROTTLED.replace(":seconds", &seconds.to_string())
+        REQUESTS_THROTTLED.replace(":seconds", &seconds.to_string())
     );
     assert_eq!(selectors().await?, kept);
     mail.assert_queued_times::<TwoFactorNotice>(0);
@@ -811,8 +811,10 @@ async fn six_new_sets_of_recovery_codes_a_minute_from_one_client(app: Applicatio
         .with_cookies_from(&enabled.session)
         .form(json!({}))
         .await
-        .assert_invalid_messages(&[("code", "Too many login attempts. Please try again in ")]);
+        .assert_invalid_messages(&[("code", "Too many requests. Please try again in ")]);
     assert_eq!(logged(Kind::RecoveryCodesRegenerated).await?, 6);
+    app.travel((i64::try_from(seconds).unwrap_or_default() - 1).seconds());
+    assert_eq!(renew().await.json()["message"], REQUESTS_THROTTLED_ONE_SECOND);
 
     Ok(())
 }

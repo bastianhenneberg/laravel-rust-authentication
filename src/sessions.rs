@@ -10,15 +10,33 @@ use crate::events::SignedOut;
 use crate::login::{self, Attempted};
 use crate::mail::KnownPasswordLink;
 use crate::security_log::{self, Kind, Origin};
-use crate::throttle::{self, Throttled};
+use crate::throttle::{self, Throttled, TooMany};
 use crate::two_factor::challenge::ShowOnce;
 use crate::{AuthenticationUser, EmailAddress, Home, SecurityContact, passwords, remember, two_factor};
 
 /// The message for every failed sign-in, whatever the reason.
 pub const FAILED: &str = "These credentials do not match our records.";
 
-/// The message after too many tries, with the seconds to wait for `:seconds`.
+/// The message after too many tries to sign in, with the seconds to wait for `:seconds`: a password, a code or a
+/// passkey at the login, or a link that signs in.
 pub const THROTTLED: &str = "Too many login attempts. Please try again in :seconds seconds.";
+
+/// [`THROTTLED`] when one second is left.
+pub const THROTTLED_ONE_SECOND: &str = "Too many login attempts. Please try again in 1 second.";
+
+/// The message after too many tries to confirm, with the seconds to wait for `:seconds`: the password or a passkey for
+/// sudo, the first code of an authenticator app, the password that confirms a sign-up.
+pub const CONFIRMATIONS_THROTTLED: &str = "Too many tries to confirm. Please try again in :seconds seconds.";
+
+/// [`CONFIRMATIONS_THROTTLED`] when one second is left.
+pub const CONFIRMATIONS_THROTTLED_ONE_SECOND: &str = "Too many tries to confirm. Please try again in 1 second.";
+
+/// The message after too many requests that cost work or send a mail, with the seconds to wait for `:seconds`: a link
+/// by mail, a sign-up, a password set with a link, a new password, new recovery codes.
+pub const REQUESTS_THROTTLED: &str = "Too many requests. Please try again in :seconds seconds.";
+
+/// [`REQUESTS_THROTTLED`] when one second is left.
+pub const REQUESTS_THROTTLED_ONE_SECOND: &str = "Too many requests. Please try again in 1 second.";
 
 /// Where the framework keeps the page a guest was sent to the login from. Private in laravel-rust 0.2.
 const INTENDED: &str = "url.intended";
@@ -140,7 +158,9 @@ pub async fn store<U: AuthenticationUser>(
             }
             return Ok(Redirect::to(two_factor::challenge::page()?).into_response());
         }
-        Attempted::Throttled { seconds } => return throttle::refuse(request, "email", Throttled { seconds }),
+        Attempted::Throttled { seconds } => {
+            return throttle::refuse(request, "email", Throttled { seconds }, TooMany::SignIns);
+        }
     };
 
     signed_in(

@@ -359,6 +359,11 @@ Auf Deutsch, für `lang/de/validation.json`:
 {
     "authentication_failed": "Diese Zugangsdaten passen zu keinem Konto.",
     "authentication_throttled": "Zu viele Anmeldeversuche. Versuche es in :seconds Sekunden noch einmal.",
+    "authentication_throttled_one_second": "Zu viele Anmeldeversuche. Versuche es in 1 Sekunde noch einmal.",
+    "authentication_confirmations_throttled": "Zu viele Bestätigungsversuche. Versuche es in :seconds Sekunden noch einmal.",
+    "authentication_confirmations_throttled_one_second": "Zu viele Bestätigungsversuche. Versuche es in 1 Sekunde noch einmal.",
+    "authentication_requests_throttled": "Zu viele Anfragen. Versuche es in :seconds Sekunden noch einmal.",
+    "authentication_requests_throttled_one_second": "Zu viele Anfragen. Versuche es in 1 Sekunde noch einmal.",
     "authentication_invalid_link": "Dieser Link zum Wählen eines neuen Passworts gilt nicht mehr. Fordere einen neuen an.",
     "authentication_invalid_first_password_link": "Dieser Link zum ersten Passwort gilt nicht mehr. Bitte um einen neuen Link.",
     "authentication_invalid_magic_link": "Dieser Link zum Anmelden gilt nicht mehr. Fordere einen neuen an.",
@@ -390,7 +395,10 @@ Auf Deutsch, für `lang/de/validation.json`:
 ```
 
 Die Seiten zeigen diese Meldungen so, wie der Server sie schickt, eine Sprache ohne sie zeigt also Englisch. Ein
-JSON-Client, der warten muss, bekommt `429` mit `authentication_throttled` ebenfalls in der Sprache der Anfrage.
+JSON-Client, der warten muss, bekommt `429` mit der Meldung zu dem, was er zu oft getan hat, ebenfalls in der Sprache
+der Anfrage: anmelden (`authentication_throttled`), bestätigen (`authentication_confirmations_throttled`) oder Arbeit
+bzw. eine Mail anfordern (`authentication_requests_throttled`), jeweils mit einer Form `_one_second` für die letzte
+Sekunde.
 
 ## Was die Anwendung selbst richtig machen muss
 

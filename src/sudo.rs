@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::passwords::{self, PasswordCheck};
 use crate::security_log::Origin;
+use crate::throttle::TooMany;
 use crate::two_factor::{self, CODE_REQUIRED, Checked, WRONG_CODE};
 use crate::{AuthenticationUser, throttle};
 
@@ -78,8 +79,9 @@ pub struct Confirm {
 /// # Errors
 ///
 /// [`WRONG_PASSWORD`] on `password`, counted as [`passwords::check`] says, also for the right password of a new device
-/// while new devices are locked out; too many tries [`THROTTLED`](crate::sessions::THROTTLED). For an
-/// account with a second factor, [`CODE_REQUIRED`] or [`WRONG_CODE`] on `code`, counted as on the sign-in.
+/// while new devices are locked out; too many tries
+/// [`CONFIRMATIONS_THROTTLED`](crate::sessions::CONFIRMATIONS_THROTTLED). For an account with a second factor,
+/// [`CODE_REQUIRED`] or [`WRONG_CODE`] on `code`, counted as on the sign-in.
 pub async fn store<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
@@ -90,7 +92,12 @@ pub async fn store<U: AuthenticationUser>(
         PasswordCheck::Right => {}
         PasswordCheck::Wrong => invalid!(password => WRONG_PASSWORD),
         PasswordCheck::Throttled { seconds } => {
-            return throttle::refuse(request, "password", throttle::Throttled { seconds });
+            return throttle::refuse(
+                request,
+                "password",
+                throttle::Throttled { seconds },
+                TooMany::Confirmations,
+            );
         }
     }
     let origin = Origin::of(request);
@@ -105,7 +112,9 @@ pub async fn store<U: AuthenticationUser>(
                 new_recovery_code = Some(two_factor::challenge::replace_recovery_code(&*user, &origin).await?);
             }
             Checked::Wrong => invalid!(code => WRONG_CODE),
-            Checked::Throttled(throttled) => return throttle::refuse(request, "code", throttled),
+            Checked::Throttled(throttled) => {
+                return throttle::refuse(request, "code", throttled, TooMany::Confirmations);
+            }
         }
     }
 

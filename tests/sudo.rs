@@ -10,7 +10,7 @@ use laravel::{event, mail};
 use laravel_rust_authentication::events::{PasswordChanged, SignedIn};
 use laravel_rust_authentication::passwords::INVALID_LINK;
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
-use laravel_rust_authentication::sessions::THROTTLED;
+use laravel_rust_authentication::sessions::{CONFIRMATIONS_THROTTLED, REQUESTS_THROTTLED};
 use laravel_rust_authentication::sudo::{REQUIRED, WRONG_PASSWORD};
 use laravel_rust_authentication::{PasswordChangedNotice, ResetPasswordLink};
 use serde_json::json;
@@ -155,7 +155,14 @@ async fn five_confirmations_a_minute_from_one_client(app: Application) -> larave
     for _ in 0..5 {
         confirm(&app, &session, "a wrong password").await.assert_status(422);
     }
-    confirm(&app, &session, PASSWORD).await.assert_status(429);
+    let held = confirm(&app, &session, PASSWORD).await;
+    held.assert_status(429);
+    let seconds = held.header("retry-after").unwrap_or_default();
+    // The message names what was tried too often: a confirmation, not a sign-in...
+    assert_eq!(
+        held.json()["message"],
+        CONFIRMATIONS_THROTTLED.replace(":seconds", seconds)
+    );
 
     Ok(())
 }
@@ -275,7 +282,7 @@ async fn six_new_passwords_a_minute_from_one_client(app: Application) -> laravel
     assert!((1..=60).contains(&seconds), "{seconds}");
     assert_eq!(
         held.json()["message"],
-        THROTTLED.replace(":seconds", &seconds.to_string())
+        REQUESTS_THROTTLED.replace(":seconds", &seconds.to_string())
     );
     mail.assert_queued_times::<PasswordChangedNotice>(0);
     app.put("/profile/password")
@@ -285,7 +292,7 @@ async fn six_new_passwords_a_minute_from_one_client(app: Application) -> laravel
             ("password_confirmation", "yet another long enough password"),
         ])
         .await
-        .assert_invalid_messages(&[("password", "Too many login attempts. Please try again in ")]);
+        .assert_invalid_messages(&[("password", "Too many requests. Please try again in ")]);
     app.post("/login")
         .with_ip([198, 51, 100, 2])
         .json(json!({ "email": "ada@example.com", "password": NEW_PASSWORD }))

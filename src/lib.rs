@@ -99,6 +99,20 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_failed", sessions::FAILED),
     ("authentication_throttled", sessions::THROTTLED),
+    ("authentication_throttled_one_second", sessions::THROTTLED_ONE_SECOND),
+    (
+        "authentication_confirmations_throttled",
+        sessions::CONFIRMATIONS_THROTTLED,
+    ),
+    (
+        "authentication_confirmations_throttled_one_second",
+        sessions::CONFIRMATIONS_THROTTLED_ONE_SECOND,
+    ),
+    ("authentication_requests_throttled", sessions::REQUESTS_THROTTLED),
+    (
+        "authentication_requests_throttled_one_second",
+        sessions::REQUESTS_THROTTLED_ONE_SECOND,
+    ),
     ("authentication_invalid_link", passwords::INVALID_LINK),
     (
         "authentication_invalid_first_password_link",

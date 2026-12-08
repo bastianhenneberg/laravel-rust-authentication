@@ -17,6 +17,7 @@ use crate::events::RecoveryCodeUsed;
 use crate::login::{Factor, Verified};
 use crate::mail::TwoFactorNews;
 use crate::security_log::{self, Kind, Origin};
+use crate::throttle::TooMany;
 use crate::{AuthenticationUser, EmailAddress, Home, device, sessions, throttle};
 
 /// The message when no sign-in waits for a code: none started, or it is older than five minutes.
@@ -278,7 +279,7 @@ pub async fn store<U: AuthenticationUser>(
         Checked::App => Factor::AuthenticatorApp,
         Checked::Recovery => Factor::RecoveryCode,
         Checked::Wrong => invalid!(code => WRONG_CODE),
-        Checked::Throttled(throttled) => return throttle::refuse(request, "code", throttled),
+        Checked::Throttled(throttled) => return throttle::refuse(request, "code", throttled, TooMany::SignIns),
     };
     give_up(&session);
 

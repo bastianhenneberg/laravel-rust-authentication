@@ -16,7 +16,7 @@ use laravel_rust_localization::trans_with;
 
 use crate::EmailAddress;
 use crate::device::KnownDevice;
-use crate::sessions::THROTTLED;
+use crate::sessions;
 
 const PER_CLIENT: Limit = Limit::per_minute(5);
 
@@ -25,6 +25,40 @@ const PER_ADDRESS: Limit = Limit::per_hour(20);
 
 /// As many as a new device gets, so a stolen device cookie buys a guesser no more than a new device.
 const PER_DEVICE: Limit = Limit::per_hour(20);
+
+/// What a client did too often, which the message after it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TooMany {
+    /// Tries to sign in.
+    SignIns,
+    /// Tries to confirm who one is or what one set up.
+    Confirmations,
+    /// Requests that cost work or send a mail.
+    Requests,
+}
+
+impl TooMany {
+    /// The message's name among the validation messages and its English text, in the singular for one second.
+    const fn message(self, seconds: u64) -> (&'static str, &'static str) {
+        match (self, seconds) {
+            (Self::SignIns, 1) => ("authentication_throttled_one_second", sessions::THROTTLED_ONE_SECOND),
+            (Self::SignIns, _) => ("authentication_throttled", sessions::THROTTLED),
+            (Self::Confirmations, 1) => (
+                "authentication_confirmations_throttled_one_second",
+                sessions::CONFIRMATIONS_THROTTLED_ONE_SECOND,
+            ),
+            (Self::Confirmations, _) => (
+                "authentication_confirmations_throttled",
+                sessions::CONFIRMATIONS_THROTTLED,
+            ),
+            (Self::Requests, 1) => (
+                "authentication_requests_throttled_one_second",
+                sessions::REQUESTS_THROTTLED_ONE_SECOND,
+            ),
+            (Self::Requests, _) => ("authentication_requests_throttled", sessions::REQUESTS_THROTTLED),
+        }
+    }
+}
 
 /// A budget ran out: how long until the next try.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,20 +165,23 @@ fn client_of(request: &Request) -> String {
     }
 }
 
-/// The answer to a request that has to wait: a JSON client gets `429` with `Retry-After`, a browser [`THROTTLED`] on
-/// `field`.
+/// The answer to a request that has to wait after `too_many`: a JSON client gets `429` with `Retry-After`, a browser
+/// the message on `field`.
 ///
-/// Both read it in the request's language, under `validation.authentication_throttled` as for invalid input, or in
+/// Both read it in the request's language, under its name among the validation messages as for invalid input, or in
 /// English where the application has no translation for it.
-pub(crate) fn refuse(request: &Request, field: &'static str, throttled: Throttled) -> laravel::Result<Response> {
-    let message = THROTTLED.replace(":seconds", &throttled.seconds.to_string());
+pub(crate) fn refuse(
+    request: &Request,
+    field: &'static str,
+    throttled: Throttled,
+    too_many: TooMany,
+) -> laravel::Result<Response> {
+    let (name, english) = too_many.message(throttled.seconds);
+    let message = english.replace(":seconds", &throttled.seconds.to_string());
     if request.wants_json() {
-        let translated = trans_with(TRANSLATED_AS, [("seconds", throttled.seconds)]);
-        let message = if translated == TRANSLATED_AS {
-            message
-        } else {
-            translated
-        };
+        let key = format!("validation.{name}");
+        let translated = trans_with(&key, [("seconds", throttled.seconds)]);
+        let message = if translated == key { message } else { translated };
         return Ok((
             StatusCode::TOO_MANY_REQUESTS,
             [("retry-after", throttled.seconds.to_string())],
@@ -155,9 +192,6 @@ pub(crate) fn refuse(request: &Request, field: &'static str, throttled: Throttle
 
     Err(InvalidInput::new().with(field, message).into())
 }
-
-/// The name [`MESSAGES`](crate::MESSAGES) gives [`THROTTLED`], among the validation messages.
-const TRANSLATED_AS: &str = "validation.authentication_throttled";
 
 pub(crate) async fn take(key: &str, limit: Limit) -> laravel::Result<Option<Throttled>> {
     Ok(rate_limit::attempt(key, limit).await?.err().map(|throttled| Throttled {
@@ -177,7 +211,8 @@ fn whole_seconds(wait: impl Into<Duration>) -> u64 {
 mod tests {
     use std::time::Duration;
 
-    use super::whole_seconds;
+    use super::{TooMany, whole_seconds};
+    use crate::sessions;
 
     #[test]
     fn the_wait_is_rounded_up_so_the_next_try_is_allowed() {
@@ -185,5 +220,27 @@ mod tests {
         assert_eq!(whole_seconds(Duration::from_millis(1_001)), 2);
         assert_eq!(whole_seconds(Duration::ZERO), 1);
         assert_eq!(whole_seconds(Duration::from_secs(60)), 60);
+    }
+
+    #[test]
+    fn one_second_is_said_in_the_singular() {
+        assert_eq!(
+            TooMany::Requests.message(1),
+            (
+                "authentication_requests_throttled_one_second",
+                sessions::REQUESTS_THROTTLED_ONE_SECOND
+            )
+        );
+        assert_eq!(
+            TooMany::Requests.message(2),
+            ("authentication_requests_throttled", sessions::REQUESTS_THROTTLED)
+        );
+        assert_eq!(TooMany::SignIns.message(1).1, sessions::THROTTLED_ONE_SECOND);
+        assert_eq!(TooMany::SignIns.message(59).1, sessions::THROTTLED);
+        assert_eq!(
+            TooMany::Confirmations.message(1).1,
+            sessions::CONFIRMATIONS_THROTTLED_ONE_SECOND
+        );
+        assert_eq!(TooMany::Confirmations.message(0).1, sessions::CONFIRMATIONS_THROTTLED);
     }
 }

@@ -23,6 +23,7 @@ use crate::mail::{PasswordChangedNotice, ResetPasswordLink};
 use crate::password_rules::{Context, normalized, refusal};
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
+use crate::throttle::TooMany;
 use crate::{AuthenticationUser, EmailAddress, ManageProof, Methods, SecurityContact, device, throttle, toast};
 
 /// How long a reset link waits at least before a new one replaces it.
@@ -89,7 +90,7 @@ pub struct ChangedPassword {
 /// # Errors
 ///
 /// Without a confirmation, `423` for a JSON client, or [`sudo::REQUIRED`] on `password`; too many tries
-/// [`THROTTLED`](crate::sessions::THROTTLED) on `password` (a JSON client gets `429`).
+/// [`REQUESTS_THROTTLED`](crate::sessions::REQUESTS_THROTTLED) on `password` (a JSON client gets `429`).
 pub async fn change<U: AuthenticationUser>(
     auth: Auth<U>,
     session: Session,
@@ -104,7 +105,7 @@ pub async fn change<U: AuthenticationUser>(
         return sudo::required(request);
     };
     if let Some(throttled) = throttle::client(request, "password-change", &user.auth_id().to_string()).await? {
-        return throttle::refuse(request, "password", throttled);
+        return throttle::refuse(request, "password", throttled, TooMany::Requests);
     }
 
     let origin = Origin::of(request);
@@ -230,7 +231,7 @@ pub async fn store<U: AuthenticationUser>(
     switched_on().await?;
     let request = forgotten.request();
     if let Some(throttled) = throttle::client(request, "forgot-password", forgotten.email.as_str()).await? {
-        return throttle::refuse(request, "email", throttled);
+        return throttle::refuse(request, "email", throttled, TooMany::Requests);
     }
 
     // Not a queued job: the framework makes the token only in a request, and keeps it out of plain job payloads...
@@ -271,7 +272,7 @@ pub async fn update<U: AuthenticationUser>(
     let resetting = Methods::current().await?.password_reset();
     let request = chosen.request();
     if let Some(throttled) = throttle::client(request, "reset-password", chosen.email.as_str()).await? {
-        return throttle::refuse(request, "email", throttled);
+        return throttle::refuse(request, "email", throttled, TooMany::Requests);
     }
     let email = chosen.email.as_str();
     let mailed = passwords

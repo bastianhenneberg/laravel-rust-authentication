@@ -334,6 +334,11 @@ In German, for `lang/de/validation.json`:
 {
     "authentication_failed": "Diese Zugangsdaten passen zu keinem Konto.",
     "authentication_throttled": "Zu viele Anmeldeversuche. Versuche es in :seconds Sekunden noch einmal.",
+    "authentication_throttled_one_second": "Zu viele Anmeldeversuche. Versuche es in 1 Sekunde noch einmal.",
+    "authentication_confirmations_throttled": "Zu viele Bestätigungsversuche. Versuche es in :seconds Sekunden noch einmal.",
+    "authentication_confirmations_throttled_one_second": "Zu viele Bestätigungsversuche. Versuche es in 1 Sekunde noch einmal.",
+    "authentication_requests_throttled": "Zu viele Anfragen. Versuche es in :seconds Sekunden noch einmal.",
+    "authentication_requests_throttled_one_second": "Zu viele Anfragen. Versuche es in 1 Sekunde noch einmal.",
     "authentication_invalid_link": "Dieser Link zum Wählen eines neuen Passworts gilt nicht mehr. Fordere einen neuen an.",
     "authentication_invalid_first_password_link": "Dieser Link zum ersten Passwort gilt nicht mehr. Bitte um einen neuen Link.",
     "authentication_invalid_magic_link": "Dieser Link zum Anmelden gilt nicht mehr. Fordere einen neuen an.",
@@ -365,7 +370,9 @@ In German, for `lang/de/validation.json`:
 ```
 
 The pages show these messages as the server sends them, so a language without them shows English. A JSON client
-that has to wait gets `429` with `authentication_throttled` in the request's language too.
+that has to wait gets `429` with the message of what it did too often in the request's language too: signing in
+(`authentication_throttled`), confirming (`authentication_confirmations_throttled`) or asking for work or a mail
+(`authentication_requests_throttled`), each with a `_one_second` form for the last second.
 
 ## What the application must do itself
 

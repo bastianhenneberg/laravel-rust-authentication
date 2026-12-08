@@ -8,6 +8,7 @@ use super::ceremony::Ceremony;
 use super::sign_in::{Assertion, checked, own_passkey};
 use super::{EXPIRED, FAILED, party, records};
 use crate::security_log::Origin;
+use crate::throttle::TooMany;
 use crate::{AuthenticationUser, sudo, throttle};
 
 /// `POST /confirm-password/passkey/options`, among the account's routes: what the browser needs to confirm who the
@@ -46,7 +47,8 @@ pub async fn confirm_options<U: AuthenticationUser>(
 /// # Errors
 ///
 /// [`EXPIRED`] on `passkey` when no request waits; [`FAILED`] for a passkey that doesn't confirm, also one of another
-/// account; too many tries [`THROTTLED`](crate::sessions::THROTTLED); `404` when `APP_URL` can't have passkeys.
+/// account; too many tries [`CONFIRMATIONS_THROTTLED`](crate::sessions::CONFIRMATIONS_THROTTLED); `404` when `APP_URL`
+/// can't have passkeys.
 pub async fn confirm<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
@@ -58,7 +60,7 @@ pub async fn confirm<U: AuthenticationUser>(
     let request = input.request();
     let user_id = user.auth_id();
     if let Some(throttled) = throttle::client(request, "passkey-confirm", &user_id.to_string()).await? {
-        return throttle::refuse(request, "passkey", throttled);
+        return throttle::refuse(request, "passkey", throttled, TooMany::Confirmations);
     }
     let state = match Ceremony::take(&session) {
         Some(Ceremony::Confirm { user, state }) if user == user_id => state,
