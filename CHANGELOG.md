@@ -4,6 +4,16 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.6.1] - 2026-12-08
+
+### Fixed
+
+- A passkey whose owner finishes adding it while a manager or the console resets the account's second factor no
+  longer outlives the reset. Before, it stayed without the account's user handle, so signing in with it found no
+  account, and made the account's second factor again; or the recovery codes it brings were stored after the reset
+  had taken everything else. Now the passkey and its codes are stored together, either before the reset, which takes
+  them along, or not at all: the owner gets `EXPIRED` and starts over.
+
 ## [0.6.0] - 2026-12-08
 
 The administration's routes and the account's routes bring their guard with them. An application that mounted
