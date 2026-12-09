@@ -182,4 +182,3 @@ print_stderr = "warn"
 multiple_crate_versions = "allow"
 # The guidelines allow it because structured `tracing` fields look like format arguments.
 literal_string_with_formatting_args = "allow"
-
