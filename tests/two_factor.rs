@@ -1299,6 +1299,66 @@ async fn codes_for_many_accounts_share_thirty_tries_a_minute_per_client(app: App
     Ok(())
 }
 
+// The password, the code and the confirmation of the password each give one client a budget of its own: a client that
+// spent one can still take the other steps.
+#[laravel::test(app = common::create)]
+async fn each_step_of_the_sign_in_counts_a_client_on_its_own(app: Application) -> laravel::Result<()> {
+    let mut waiting = Vec::new();
+    for number in 1..=7 {
+        let email = format!("person{number}@example.com");
+        User::named(&format!("Person{number}")).await?;
+        enabled(&app, &email).await?;
+        waiting.push(password_step(&app, &email).await);
+    }
+    User::named("Ada").await?;
+    let ada = signed_in(&app, "ada@example.com").await;
+    let ip = [203, 0, 113, 1];
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
+    let guess_code = |waiting: &TestResponse| {
+        app.post("/two-factor-challenge")
+            .with_cookies_from(waiting)
+            .with_ip(ip)
+            .json(json!({ "code": "000000" }))
+    };
+    let guess_password = |email: String| {
+        app.post("/login")
+            .with_ip(ip)
+            .json(json!({ "email": email, "password": "a leaked password" }))
+    };
+    // Ada's session without her browser's device cookie, as a thief has it: a known device spends no client budget.
+    let cookie = laravel::config().session.cookie.clone();
+    let confirm_as_thief = || {
+        app.post("/profile/confirm-password")
+            .with_ip(ip)
+            .cookie(&cookie, ada.cookie(&cookie).unwrap_or_default())
+            .json(json!({ "password": "a wrong password" }))
+    };
+
+    for account in &waiting[..6] {
+        for _ in 0..5 {
+            assert_refused(&guess_code(account).await, WRONG_CODE);
+        }
+    }
+    guess_code(&waiting[6]).await.assert_status(429);
+    guess_password("stranger@example.com".to_owned())
+        .await
+        .assert_unprocessable();
+    confirm_as_thief().await.assert_unprocessable();
+
+    for number in 1..30 {
+        guess_password(format!("stranger{number}@example.com"))
+            .await
+            .assert_unprocessable();
+    }
+    guess_password("one-more@example.com".to_owned())
+        .await
+        .assert_status(429);
+    confirm_as_thief().await.assert_unprocessable();
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn a_stranger_with_the_password_cant_hold_the_owner_back(app: Application) -> laravel::Result<()> {
     app.freeze_second();

@@ -962,6 +962,39 @@ async fn a_known_device_signs_in_behind_a_client_that_ran_out(app: Application) 
     Ok(())
 }
 
+// A client that ran out no longer spends the budget of the addresses it goes on trying: their owners need it on a new
+// device.
+#[laravel::test(app = common::create)]
+async fn a_client_that_ran_out_spends_no_address_budget(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    // Five clients, each past its 30, then five tries each at Ada's address: 25, more than its 20 an hour...
+    for client in 1..=5 {
+        for number in 0..30 {
+            log_in(
+                &app,
+                client,
+                &format!("person{client}-{number}@example.com"),
+                "a leaked password",
+            )
+            .await;
+        }
+        for _ in 0..5 {
+            assert!(held_up(
+                &log_in(&app, client, "ada@example.com", "a leaked password").await
+            ));
+        }
+    }
+
+    log_in(&app, 9, "ada@example.com", PASSWORD)
+        .await
+        .assert_no_content()
+        .assert_authenticated_as(&ada);
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn a_login_from_a_sibling_subdomain_is_refused(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
