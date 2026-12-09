@@ -12,9 +12,7 @@ use laravel::cookie::Cookie;
 use laravel::db::{self, col, values};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
-use sha2::{Digest, Sha256};
 
-use crate::password_rules::hex;
 use crate::{AuthenticationUser, cookies, lockout};
 
 /// Encrypted and signed like every cookie of the `web` group, so nobody makes one up for an account of their choice.
@@ -176,5 +174,5 @@ pub(crate) fn digest<U: AuthenticationUser>(user: &U) -> String {
 
 /// The SHA-256 of `text` in hex.
 pub(crate) fn hex_of(text: &str) -> String {
-    hex(&Sha256::digest(text.as_bytes()))
+    laravel_rust_support::sha256_hex(text)
 }

@@ -7,9 +7,9 @@
 
 use laravel::http::client;
 use laravel::prelude::*;
-use sha1::{Digest, Sha1};
+use std::fmt::Write as _;
 
-use crate::password_rules::hex;
+use sha1::{Digest, Sha1};
 
 const RANGE: &str = "https://api.pwnedpasswords.com/range/";
 
@@ -35,7 +35,12 @@ pub(crate) enum Breached {
 /// The SHA-1 of `password` in upper-case hex, as the service lists it; kept in memory only, since it gives the password
 /// away to anyone who tries the common ones.
 pub(crate) fn digest(password: &str) -> String {
-    hex(&Sha1::digest(password.as_bytes())).to_ascii_uppercase()
+    Sha1::digest(password.as_bytes())
+        .iter()
+        .fold(String::with_capacity(40), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02X}");
+            hex
+        })
 }
 
 /// Asks whether the password of the SHA-1 `digest` appeared in a breach.

@@ -4,11 +4,9 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use laravel::db::{self, col, values};
 use laravel::time::Timestamp;
-use sha2::{Digest, Sha256};
 use webauthn_rs::prelude::{AuthenticationResult, Passkey, Uuid};
 
 use super::PasskeyEntry;
-use crate::password_rules::hex;
 
 const TABLE: &str = "authentication_passkeys";
 const HANDLES: &str = "authentication_passkey_handles";
@@ -22,7 +20,7 @@ pub(super) struct Stored {
 
 /// The key a credential ID is found by.
 fn hash_of(credential_id: &[u8]) -> String {
-    hex(&Sha256::digest(credential_id))
+    laravel_rust_support::sha256_hex(credential_id)
 }
 
 /// The account's user handle, made with its first passkey.

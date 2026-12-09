@@ -18,12 +18,11 @@ use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
-use sha2::{Digest, Sha256};
 
 use crate::events::Registered;
 use crate::full_page::full_page;
 use crate::mail::{AlreadyRegistered, ConfirmSignUp};
-use crate::password_rules::{self, Context, hex, normalized, refusal};
+use crate::password_rules::{self, Context, normalized, refusal};
 use crate::passwords::on_app_url;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
@@ -325,7 +324,7 @@ async fn keep(
 }
 
 fn digest(token: &str) -> String {
-    hex(&Sha256::digest(token.as_bytes()))
+    laravel_rust_support::sha256_hex(token)
 }
 
 async fn open() -> laravel::Result<()> {

@@ -52,9 +52,11 @@ unicode-properties = "0.1"
 # keyboard (NIST SP 800-63B §3.1.1.2); std has none. It came with the framework through sqlx until laravel-rust 0.3, and
 # is one crate more since, except with the `mcp` feature, whose MCP SDK brings it too.
 unicode-normalization = "0.1"
-# SHA-256 (MIT/Apache-2.0, RustCrypto) for the digest of a password hash a device cookie holds; the framework uses it
-# already, but doesn't export a digest function.
-sha2 = "0.11"
+# What the Laravel for Rust packages share (MIT, laravel-rust-support, with no dependency the framework doesn't bring):
+# the SHA-256 in hex of a password hash a device cookie holds, of a registration link and of a passkey's credential
+# ID; whom the sign-in limits count, an IPv6 client by its /64; and `laravel authentication:ui` with
+# `assert_ui_current`.
+laravel-rust-support = "0.1"
 # SHA-1 (MIT/Apache-2.0, RustCrypto, in the framework's tree already), which Have I Been Pwned's range API is built on:
 # only the first five hex characters of a password's SHA-1 leave the server. Not used to protect anything.
 sha1 = "0.11"
@@ -117,6 +119,9 @@ serde_json = "1"
 # A P-256 key for the tests' own authenticator, which answers as a browser's would and, for the tests that must fail,
 # as a phishing page or a copied key would (MIT/Apache-2.0, RustCrypto, in the tree already through webauthn-rs).
 p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+# SHA-256 (MIT/Apache-2.0, RustCrypto, in the tree already through laravel-rust-support) for the tests' authenticator,
+# which signs as a browser does, and to compute a stored hash on their own rather than with the package's function.
+sha2 = "0.11"
 
 # Lint set of the Pragmatic Rust Guidelines (M-STATIC-VERIFICATION), plus the rules of AGENTS.md.
 [lints.rust]

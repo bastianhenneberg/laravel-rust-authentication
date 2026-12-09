@@ -6,7 +6,6 @@
 //! over every IP, so a guesser who changes addresses still runs out; and per known device, so a stranger who spends
 //! the address's or the IP's budget, even from the owner's own IP, holds up new devices only.
 
-use std::net::IpAddr;
 use std::time::Duration;
 
 use laravel::prelude::*;
@@ -14,6 +13,7 @@ use laravel::rate_limit::{self, Limit};
 
 use laravel::validation::InvalidInput;
 use laravel_rust_localization::trans_with;
+use laravel_rust_support::ClientKey;
 
 use crate::EmailAddress;
 use crate::device::KnownDevice;
@@ -107,7 +107,7 @@ impl Attempt {
             };
         }
 
-        let client = client_of(request);
+        let client = ClientKey::from(request.ip());
         Self {
             client: format!("authentication:{what}:{subject}|{client}"),
             budget: Budget::Address {
@@ -160,24 +160,12 @@ const CLIENT_ALL_PER_MINUTE: Limit = Limit::per_minute(30);
 /// Counts a request of `what` for `subject`, such as a reset link for an address, from the client of `request`: six a
 /// minute for one subject, so someone behind the same IP holds up nobody else, and 30 a minute for all of them.
 pub(crate) async fn client(request: &Request, what: &str, subject: &str) -> laravel::Result<Option<Throttled>> {
-    let client = client_of(request);
+    let client = ClientKey::from(request.ip());
     if let Some(throttled) = take(&format!("authentication:{what}:{subject}|{client}"), CLIENT_PER_MINUTE).await? {
         return Ok(Some(throttled));
     }
 
     take(&format!("authentication:{what}:{client}"), CLIENT_ALL_PER_MINUTE).await
-}
-
-/// The client of `request` as the budgets count it: an IPv6 address by its /64, which a single connection gets whole
-/// (RFC 6177), so changing the rest of the address changes nothing.
-fn client_of(request: &Request) -> String {
-    match request.ip() {
-        IpAddr::V6(ip) if ip.to_ipv4_mapped().is_none() => {
-            let [a, b, c, d, ..] = ip.segments();
-            format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
-        }
-        ip => ip.to_canonical().to_string(),
-    }
 }
 
 /// The answer to a request that has to wait after `too_many`: a JSON client gets `429` with `Retry-After`, a browser

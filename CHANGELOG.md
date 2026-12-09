@@ -23,6 +23,18 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
   laravel-rust-wayfinder 0.3.
 - `unicode-normalization` and `unicode-properties` no longer come with the framework, which brought them through
   sqlx; they are two crates more in your tree.
+- Whom the sign-in limits count, an IPv6 client by its /64, comes from `laravel-rust-support`, which all Laravel for
+  Rust packages share. Its key writes the /64 the shortest way (`2001:db8::/64` instead of `2001:db8:0:0::/64`), so
+  the limits of an IPv6 client running at the moment of the upgrade start again once.
+- The SHA-256 in hex of a device cookie's password digest, of a registration link and of a passkey's credential ID
+  comes from the same crate, with the same result: stored links, devices and passkeys keep working. `sha2` is no
+  longer a dependency of the package, only of its tests.
+- `laravel authentication:ui` and `assert_ui_current` come from the same crate, with the same messages in German and
+  English. Where they differ: a file the command can't write, read or remove is an error line in the installation's
+  language and exit code 1, as a missing component is, instead of failing the command; a file where the command needs
+  a folder is named as in the way, instead of failing with "Not a directory"; a package folder that can't be read
+  fails `assert_ui_current`, where it was passed over; a page reached through a symbolic link counts as outdated, as
+  the command won't write through it.
 
 ### Semver
 

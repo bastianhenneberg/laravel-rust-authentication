@@ -11,7 +11,6 @@
 //! `password password` or `p.e.p.p.e.r` don't slip through.
 
 use std::collections::HashSet;
-use std::fmt::Write;
 use std::sync::LazyLock;
 
 use laravel::hash::{self, Password};
@@ -183,13 +182,3 @@ impl Context {
 
 /// The shortest password: 15 characters (NIST SP 800-63B §3.1.1.2 for a password that may be the only factor).
 const MIN_LENGTH: usize = 15;
-
-/// Lower-case hex of `bytes`.
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut hex, byte| {
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        })
-}
