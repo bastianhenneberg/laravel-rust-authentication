@@ -2,11 +2,16 @@
 //! new devices after 100 wrong passwords in a row.
 
 mod common;
+mod own_database;
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use common::{PASSWORD, User};
+use laravel::db::{self, col, values};
+use laravel::hash::{Password, PasswordHash};
 use laravel::model::{Updated, update};
-use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use laravel::testing::{TestRequest, TestResponse};
 use laravel::{event, mail};
 use laravel_rust_authentication::events::{DeviceForgotten, SignInRefused, SignedIn};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
@@ -658,6 +663,99 @@ async fn a_stronger_hash_is_stored_without_telling_of_a_changed_account(app: App
     assert!(rehashed.starts_with("$2y$05$"), "hashed anew: {rehashed}");
     events.assert_not_dispatched::<Updated<User>>();
     events.assert_dispatched_times::<SignedIn>(1);
+
+    Ok(())
+}
+
+/// Holds the row of `user_id` until a request waits for it, then sets `password` and lets go; `request` starts once the
+/// row is held, so it reads the account before the new password and writes after it.
+async fn while_the_password_changes(
+    app: &Application,
+    user_id: i64,
+    password: &PasswordHash,
+    request: TestRequest,
+) -> laravel::Result<TestResponse> {
+    let locked = AtomicBool::new(false);
+    let held = app.scope(async || {
+        db::transaction(async |_| {
+            db::table("users")
+                .filter(col("id").eq(user_id))
+                .select(["id"])
+                .lock_for_update()
+                .get::<(i64,)>()
+                .await?;
+            locked.store(true, Ordering::SeqCst);
+            let watching = db::default_connection()?.outside_transaction();
+            for _ in 0..150 {
+                let waiting = watching
+                    .query(
+                        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() \
+                         AND wait_event_type = 'Lock'",
+                    )
+                    .scalar::<i64>()
+                    .await?;
+                if waiting == Some(1) {
+                    break;
+                }
+                laravel::task::sleep(20.milliseconds()).await;
+            }
+            db::table("users")
+                .filter(col("id").eq(user_id))
+                .update(values! { password: password.as_str() })
+                .await?;
+            Ok(())
+        })
+        .await
+    });
+    let once_locked = async || {
+        while !locked.load(Ordering::SeqCst) {
+            laravel::task::sleep(5.milliseconds()).await;
+        }
+        request.await
+    };
+    let (held, response) = laravel::task::join!(held, once_locked());
+    held?;
+
+    Ok(response)
+}
+
+#[laravel::test(app = own_database::database_server)]
+async fn a_password_set_while_the_old_one_signs_in_stays(_server: Application) -> laravel::Result<()> {
+    let (app, database) = own_database::on_own_database("login_rehash_race", &[("BCRYPT_ROUNDS", "5")]).await?;
+    let (ada, newer) = app
+        .scope(async || {
+            let mut ada = User::named("Ada").await?;
+            update!(ada {
+                password: PasswordHash::from(WEAKER_HASH.to_owned())
+            })
+            .await?;
+            let newer = laravel::hash::make(Password::from("a new password, set right now".to_owned())).await?;
+            Ok::<_, laravel::Error>((ada, newer))
+        })
+        .await?;
+
+    let signed_in = while_the_password_changes(
+        &app,
+        ada.id,
+        &newer,
+        app.post("/login")
+            .with_ip([203, 0, 113, 1])
+            .json(json!({ "email": "ada@example.com", "password": PASSWORD })),
+    )
+    .await?;
+
+    signed_in.assert_no_content();
+    let stored = app
+        .scope(async || {
+            Ok::<_, laravel::Error>(
+                User::find(ada.id)
+                    .await?
+                    .map_or_default(|user| user.password.as_str().to_owned()),
+            )
+        })
+        .await?;
+    database.drop_now().await?;
+    assert_eq!(stored, newer.as_str(), "the new password stays");
 
     Ok(())
 }

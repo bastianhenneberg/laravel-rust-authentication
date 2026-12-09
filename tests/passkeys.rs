@@ -5,6 +5,7 @@
 mod authenticator;
 mod common;
 mod mailed;
+mod own_database;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -12,7 +13,6 @@ use authenticator::Authenticator;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::{PASSWORD, User};
-use laravel::db::sqlx::AssertSqlSafe;
 use laravel::db::{self, col, values};
 use laravel::model::update;
 use laravel::testing::prelude::*;
@@ -1368,55 +1368,6 @@ async fn app_on(app: &Application, session: &TestResponse) {
         .assert_ok();
 }
 
-/// The test application without a copy of the database, whose connection makes and drops [`on_own_database`]'s.
-fn database_server() -> Application {
-    common::application().create()
-}
-
-/// The test application on a database of its own, made and migrated now and dropped with the returned guard.
-///
-/// A test's rows roll back on its one connection, where requests at the same moment take turns: these need rows that
-/// are committed, so each request runs on a connection of its own.
-async fn on_own_database(name: &str) -> laravel::Result<(Application, OwnDatabase)> {
-    let server = db::default_connection()?.outside_transaction();
-    server
-        .query(AssertSqlSafe(format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")))
-        .unprepared()
-        .await?;
-    server
-        .query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
-        .unprepared()
-        .await?;
-    let base = std::env::var("DATABASE_URL").unwrap_or_default();
-    let url = format!(
-        "{}/{name}",
-        base.rsplit_once('/').map_or(base.as_str(), |(server, _)| server)
-    );
-    let app = common::application()
-        .with_envs([("FEATURE_STORE", "database"), ("DATABASE_URL", url.as_str())])
-        .create();
-    app.command("migrate").await.assert_successful();
-
-    Ok((app, OwnDatabase(name.to_owned())))
-}
-
-/// Drops its database when the test ends, passed or not.
-struct OwnDatabase(String);
-
-impl OwnDatabase {
-    async fn drop_now(self) -> laravel::Result<()> {
-        db::default_connection()?
-            .outside_transaction()
-            .query(AssertSqlSafe(format!(
-                "DROP DATABASE IF EXISTS {} WITH (FORCE)",
-                self.0
-            )))
-            .unprepared()
-            .await?;
-        Ok(())
-    }
-}
-
 /// Runs `first` and `second` at once, while the test holds the rows of `user`'s account, passkeys, handle and app:
 /// whatever each reads before it waits, it reads before the other has written, as a new passkey waits for its account.
 /// The rows go once both wait, or after two seconds, when one didn't need to. The two start once the rows are held: a
@@ -1504,9 +1455,9 @@ async fn required_with_passkeys(
     Ok((ada, session, added))
 }
 
-#[laravel::test(app = database_server)]
+#[laravel::test(app = own_database::database_server)]
 async fn the_app_and_the_last_passkey_never_both_go_at_once(_server: Application) -> laravel::Result<()> {
-    let (app, database) = on_own_database("passkey_race_app_off").await?;
+    let (app, database) = own_database::on_own_database("passkey_race_app_off", &[]).await?;
     let (ada, session, added) = required_with_passkeys(&app, 1).await?;
     let session = confirm_with_passkey(&app, &session, 1).await;
     app_on(&app, &session).await;
@@ -1532,9 +1483,9 @@ async fn the_app_and_the_last_passkey_never_both_go_at_once(_server: Application
     database.drop_now().await
 }
 
-#[laravel::test(app = database_server)]
+#[laravel::test(app = own_database::database_server)]
 async fn the_last_two_passkeys_never_both_go_at_once(_server: Application) -> laravel::Result<()> {
-    let (app, database) = on_own_database("passkey_race_last_two").await?;
+    let (app, database) = own_database::on_own_database("passkey_race_last_two", &[]).await?;
     let (ada, session, added) = required_with_passkeys(&app, 2).await?;
 
     let (first, second) = at_once(
@@ -1555,9 +1506,9 @@ async fn the_last_two_passkeys_never_both_go_at_once(_server: Application) -> la
     database.drop_now().await
 }
 
-#[laravel::test(app = database_server)]
+#[laravel::test(app = own_database::database_server)]
 async fn two_passkeys_added_at_once_never_make_twenty_one(_server: Application) -> laravel::Result<()> {
-    let (app, database) = on_own_database("passkey_race_twenty").await?;
+    let (app, database) = own_database::on_own_database("passkey_race_twenty", &[]).await?;
     let (ada, session, mut added) = required_with_passkeys(&app, 19).await?;
     let other = sign_in_with(&app, &mut added[0].1).await;
     let other = confirm_with_passkey(&app, &other, 1).await;
@@ -1629,9 +1580,9 @@ async fn anything_left(user: &User) -> laravel::Result<bool> {
 
 // A manager resets the second factor while its owner removes the last passkey: the two hold the account's rows in the
 // same order, so one waits for the other instead of each for the other, and Postgres has no deadlock to end with a 500.
-#[laravel::test(app = database_server)]
+#[laravel::test(app = own_database::database_server)]
 async fn a_reset_and_removing_the_last_passkey_at_once_never_deadlock(_server: Application) -> laravel::Result<()> {
-    let (app, database) = on_own_database("passkey_race_reset").await?;
+    let (app, database) = own_database::on_own_database("passkey_race_reset", &[]).await?;
     let root_session = signed_in_manager(&app).await?;
     let ada = app.scope(async || User::named("Ada").await).await?;
     let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
@@ -1668,9 +1619,9 @@ async fn a_reset_and_removing_the_last_passkey_at_once_never_deadlock(_server: A
 }
 
 // As with removing the last passkey, switching the app off holds the account's passkeys first, as the reset does.
-#[laravel::test(app = database_server)]
+#[laravel::test(app = own_database::database_server)]
 async fn a_reset_and_switching_the_app_off_at_once_never_deadlock(_server: Application) -> laravel::Result<()> {
-    let (app, database) = on_own_database("passkey_race_reset_app").await?;
+    let (app, database) = own_database::on_own_database("passkey_race_reset_app", &[]).await?;
     let root_session = signed_in_manager(&app).await?;
 
     // An account each round, as each sets the app up anew, and the hour's budget for new codes is the account's.
@@ -1705,9 +1656,9 @@ async fn a_reset_and_switching_the_app_off_at_once_never_deadlock(_server: Appli
 // A passkey whose owner finishes adding it while a manager resets the account either comes first, and goes with the
 // reset, or comes after it, and is refused: never one left behind as a second factor without its handle, or recovery
 // codes without a factor.
-#[laravel::test(app = database_server)]
+#[laravel::test(app = own_database::database_server)]
 async fn a_passkey_added_during_a_reset_never_outlives_it(_server: Application) -> laravel::Result<()> {
-    let (app, database) = on_own_database("passkey_race_reset_add").await?;
+    let (app, database) = own_database::on_own_database("passkey_race_reset_add", &[]).await?;
     let root_session = signed_in_manager(&app).await?;
 
     for round in 2..26 {
@@ -1914,11 +1865,11 @@ async fn selectors(user_id: i64) -> laravel::Result<Vec<String>> {
 // Whether a passkey brings codes is decided after the ceremony, by the codes left then; removing the only other
 // passkey at the same time took them away uncounted. Removing the last factor spends the budget where the codes go,
 // so no order of the two brings a set once it is spent.
-#[laravel::test(app = database_server)]
+#[laravel::test(app = own_database::database_server)]
 async fn removing_the_only_passkey_while_adding_one_brings_no_set_once_the_budget_is_spent(
     _server: Application,
 ) -> laravel::Result<()> {
-    let (app, database) = on_own_database("passkey_race_new_set").await?;
+    let (app, database) = own_database::on_own_database("passkey_race_new_set", &[]).await?;
     app.freeze_second();
     store_methods(&app, Methods::default().with_passkeys(true)).await?;
     let ada = app.scope(async || User::named("Ada").await).await?;

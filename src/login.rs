@@ -271,16 +271,22 @@ async fn rehashed<U: AuthenticationUser>(password: &Password, user: U) -> larave
     let Some(stored) = user.auth_password().filter(|stored| hash::needs_rehash(stored)) else {
         return Ok(user);
     };
+    // The sign-in also takes the password in Unicode's normal form; only the password as typed is the one to hash...
     if password.as_str().len() > hash::MAX_PASSWORD_BYTES || !hash::check(password, stored).await {
         return Ok(user);
     }
 
     let before = device::digest(&user);
     let stronger = hash::make(password).await?;
-    db::table("users")
+    // Only over the hash that was checked: a password set meanwhile stays, and makes the devices new itself...
+    let written = db::table("users")
         .filter(col("id").eq(user.auth_id()))
+        .filter(col("password").eq(stored.as_str()))
         .update(values! { password: stronger.as_str() })
         .await?;
+    if written == 0 {
+        return Ok(user);
+    }
     let rehashed = U::find_by_id(user.auth_id()).await?.unwrap_or(user);
     device::rehashed(&rehashed, &before).await?;
 
