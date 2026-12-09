@@ -1,9 +1,10 @@
 //! How often a password or a code of the second factor may be guessed (OWASP ASVS 6.3.1, NIST SP 800-63B §3.2.2),
 //! counted before it is checked, so parallel guesses can't all slip through while the first one is still hashing.
 //!
-//! Three budgets: per address (for a code, per account) and IP, so one client can't hammer an account; per address
+//! Four budgets: per address (for a code, per account) and IP, so one client can't hammer an account; per IP over
+//! every address, so one client can't try leaked pairs on account after account (credential stuffing); per address
 //! over every IP, so a guesser who changes addresses still runs out; and per known device, so a stranger who spends
-//! the address's budget, even from the owner's own IP, holds up new devices only.
+//! the address's or the IP's budget, even from the owner's own IP, holds up new devices only.
 
 use std::net::IpAddr;
 use std::time::Duration;
@@ -75,7 +76,7 @@ pub(crate) struct Attempt {
 
 #[derive(Debug)]
 enum Budget {
-    Address(String),
+    Address { address: String, every_address: String },
     Device(String),
 }
 
@@ -97,16 +98,21 @@ impl Attempt {
     }
 
     fn of(what: &str, whose: &str, subject: &str, request: &Request, device: Option<&KnownDevice>) -> Self {
-        match device {
-            // Counted by the device alone, so a stranger behind the same IP (an office, a shared Wi-Fi) can't hold it
-            // up, and a thief with the cookie gains nothing by changing addresses...
-            Some(device) => Self {
+        // Counted by the device alone, so a stranger behind the same IP (an office, a shared Wi-Fi) can't hold it up,
+        // and a thief with the cookie gains nothing by changing addresses...
+        if let Some(device) = device {
+            return Self {
                 client: format!("authentication:{what}:{}", device.name()),
                 budget: Budget::Device(format!("authentication:{what}-device:{}", device.name())),
-            },
-            None => Self {
-                client: format!("authentication:{what}:{subject}|{}", client_of(request)),
-                budget: Budget::Address(format!("authentication:{what}-{whose}:{subject}")),
+            };
+        }
+
+        let client = client_of(request);
+        Self {
+            client: format!("authentication:{what}:{subject}|{client}"),
+            budget: Budget::Address {
+                address: format!("authentication:{what}-{whose}:{subject}"),
+                every_address: format!("authentication:{what}-client:{client}"),
             },
         }
     }
@@ -118,13 +124,21 @@ impl Attempt {
         }
 
         match &self.budget {
-            Budget::Address(key) => take(key, PER_ADDRESS).await,
+            // The client's budget first: once it ran out, its tries no longer spend the budgets of the addresses it
+            // goes through, which their owners need on a new device...
+            Budget::Address { address, every_address } => {
+                if let Some(throttled) = take(every_address, CLIENT_ALL_PER_MINUTE).await? {
+                    return Ok(Some(throttled));
+                }
+                take(address, PER_ADDRESS).await
+            }
             Budget::Device(key) => take(key, PER_DEVICE).await,
         }
     }
 
     /// Forgets this client's and this device's tries once the password was right. The address's budget stays spent:
-    /// a guesser shares it, and the owner signs in from here as a known device from now on.
+    /// a guesser shares it, and the owner signs in from here as a known device from now on. So does the client's over
+    /// every address: among leaked pairs some are right, and each of them would buy a guesser a fresh budget.
     pub(crate) async fn succeeded(&self) -> laravel::Result<()> {
         rate_limit::clear(&self.client).await?;
         if let Budget::Device(key) = &self.budget {
@@ -139,7 +153,8 @@ impl Attempt {
 /// guessing.
 const CLIENT_PER_MINUTE: Limit = Limit::per_minute(6);
 
-/// How often one client may ask for any address: an office or a shared network sends many people's requests from one.
+/// How often one client may ask for or sign in to any address: an office or a shared network sends many people's
+/// requests from one.
 const CLIENT_ALL_PER_MINUTE: Limit = Limit::per_minute(30);
 
 /// Counts a request of `what` for `subject`, such as a reset link for an address, from the client of `request`: six a

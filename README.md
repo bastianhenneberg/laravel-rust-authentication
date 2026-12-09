@@ -13,12 +13,13 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   failure gets one answer, so it tells a guesser nothing: an unknown address, a wrong password, an account that may
   not sign in, and a locked account alike, with the same work for an unknown address. In Rust: `login::attempt` gives
   a `Verified` only after every factor of the account, and only `Verified::login` signs in.
-- **Three budgets for guessing**, counted before the password is hashed: 5 a minute per address and IP, 20 an hour per
-  address over every IP, and 20 an hour per known device. A browser that signed in to the account keeps an encrypted
-  device cookie, bound to the account and its current password, and has budgets of its own, so a stranger can't hold
-  up the owner's browser (OWASP device cookies). A known device that types a wrong password ten times in a row is
-  forgotten and counts as new from then on, toward the 100 below: a stolen cookie can't guess without end. The owner
-  gets a mail, and the log an entry.
+- **Four budgets for guessing**, counted before the password is hashed: 5 a minute per address and IP, 30 a minute per
+  IP over every address (an IPv6 client by its /64), so one client can't try leaked pairs on account after account, 20
+  an hour per address over every IP, and 20 an hour per known device. A right password gives back only the first: some
+  leaked pairs are right. A browser that signed in to the account keeps an encrypted device cookie, bound to the account
+  and its current password, and has budgets of its own, so a stranger can't hold up the owner's browser (OWASP device
+  cookies). A known device that types a wrong password ten times in a row is forgotten and counts as new from then on,
+  toward the 100 below: a stolen cookie can't guess without end. The owner gets a mail, and the log an entry.
 - **At most 100 wrong passwords in a row** for an account from new devices (NIST SP 800-63B §3.2.2). Then the password
   signs in only on devices the account knows, until a new password is set from its mail; the owner gets a mail. The
   count is atomic, so parallel guesses each count. A right password that is refused, because new devices are locked
@@ -147,16 +148,16 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   password drops that link too; a password only hashed anew at sign-in changes nothing.
 - **Sudo and a new password.** Among `account_routes`, `POST /confirm-password` asks for the password again before a
   change to what protects the account, and for an account with a second factor a code too; it lasts 15 minutes, gives
-  the session a new ID, and counts the password as signing in does: 5 tries a minute per client and 20 an hour for the
-  account over every IP, or per known device, so whoever took the session guesses no faster by changing addresses. While
-  new devices are locked out, a new device's right password is refused as at the sign-in. `Sudo` is bound to the account
-  it was confirmed for. `PUT /password` sets a new password after it, signs out every other session and keeps this
-  browser signed in and known (`423` without sudo, as in Laravel), six times a minute per account and client (`429`
-  after). The 15 minutes are the price of not asking for the current password in every form: whoever takes over the
-  session within them can change the password without knowing it. They count from the confirmation and don't grow with
-  use. The application's own changes that a stranger at an open screen must not make ask for the same `Sudo`:
-  `Sudo::current` before the change, `sudo::required` as the answer without it, and with the `ui` feature the prop
-  `security::Confirmation` for the `ConfirmAccess` component on its page.
+  the session a new ID, and counts the password as signing in does: 5 tries a minute per client, 30 a minute per client
+  over every account and 20 an hour for the account over every IP, or per known device, so whoever took the session
+  guesses no faster by changing addresses. While new devices are locked out, a new device's right password is refused as
+  at the sign-in. `Sudo` is bound to the account it was confirmed for. `PUT /password` sets a new password after it,
+  signs out every other session and keeps this browser signed in and known (`423` without sudo, as in Laravel), six
+  times a minute per account and client (`429` after). The 15 minutes are the price of not asking for the current
+  password in every form: whoever takes over the session within them can change the password without knowing it. They
+  count from the confirmation and don't grow with use. The application's own changes that a stranger at an open screen
+  must not make ask for the same `Sudo`: `Sudo::current` before the change, `sudo::required` as the answer without it,
+  and with the `ui` feature the prop `security::Confirmation` for the `ConfirmAccess` component on its page.
 - **The password for a single change.** `passwords::check` asks the password alone, for one change of the application
   that a stranger at an open screen must not make, such as creating an API token. It counts and refuses as confirming
   does, and shares its budgets. A change to what protects the account asks for a
@@ -169,13 +170,13 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   `GET /two-factor-challenge`, and `POST /two-factor-challenge` signs in with a code within five minutes. A code
   counts for its 30-second step and the ones before and after, and each step only once, also when two requests race
   (RFC 6238). Codes are counted like passwords: 5 a minute and 20 an hour per known device of the account, and from
-  new devices 5 a minute per IP and 20 an hour over all of them, so someone who knows the password never holds the
-  owner back on their own browser. Wrong codes in a row from new devices: from five the owner gets a mail (at most one
-  an hour), and at 100 the app's secret or the recovery codes take no code from a new device any more (NIST SP 800-63B
-  §3.2.2), each counted apart; as with 100 wrong passwords, the owner's known devices go on using them, and a new setup
-  or new recovery codes bring them back for new devices. Only a code of the same kind that works starts its count anew; a new password doesn't.
-  Wrong codes from a known device spend nothing: they count with its wrong passwords, and ten in a row make it a new
-  device, with a mail to the owner.
+  new devices 5 a minute per IP, 30 a minute per IP over every account and 20 an hour over all IPs, so someone who knows
+  the password never holds the owner back on their own browser. Wrong codes in a row from new devices: from five the
+  owner gets a mail (at most one an hour), and at 100 the app's secret or the recovery codes take no code from a new
+  device any more (NIST SP 800-63B §3.2.2), each counted apart; as with 100 wrong passwords, the owner's known devices
+  go on using them, and a new setup or new recovery codes bring them back for new devices. Only a code of the same kind
+  that works starts its count anew; a new password doesn't. Wrong codes from a known device spend nothing: they count
+  with its wrong passwords, and ten in a row make it a new device, with a mail to the owner.
 - **Recovery codes** as `XXXXXX-XXXXXX-XXXXXX` in Crockford's base32: case, spaces and dashes don't matter, and `O`
   reads as `0`, `I` and `L` as `1`. The first four characters find the code, the other fourteen are kept as a bcrypt
   hash, and an unknown code costs a hash all the same. A recovery code works once; a new one takes its place, shown

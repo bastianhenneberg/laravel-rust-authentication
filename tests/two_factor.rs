@@ -1267,6 +1267,38 @@ async fn sign_in_with_code(app: &Application, device: Option<&str>, ip: [u8; 4],
     challenge.json(json!({ "code": code })).await
 }
 
+// Someone who holds the passwords of many accounts guesses their codes no faster from one IP than one at a time: 30
+// a minute over every account.
+#[laravel::test(app = common::create)]
+async fn codes_for_many_accounts_share_thirty_tries_a_minute_per_client(app: Application) -> laravel::Result<()> {
+    let mut waiting = Vec::new();
+    for number in 1..=7 {
+        let email = format!("person{number}@example.com");
+        User::named(&format!("Person{number}")).await?;
+        enabled(&app, &email).await?;
+        waiting.push(password_step(&app, &email).await);
+    }
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
+    let guess = |waiting: &TestResponse, ip: [u8; 4]| {
+        app.post("/two-factor-challenge")
+            .with_cookies_from(waiting)
+            .with_ip(ip)
+            .json(json!({ "code": "000000" }))
+    };
+
+    // Five each, as many as one account allows a client...
+    for account in &waiting[..6] {
+        for _ in 0..5 {
+            assert_refused(&guess(account, [203, 0, 113, 1]).await, WRONG_CODE);
+        }
+    }
+    guess(&waiting[6], [203, 0, 113, 1]).await.assert_status(429);
+    assert_refused(&guess(&waiting[6], [203, 0, 113, 2]).await, WRONG_CODE);
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn a_stranger_with_the_password_cant_hold_the_owner_back(app: Application) -> laravel::Result<()> {
     app.freeze_second();

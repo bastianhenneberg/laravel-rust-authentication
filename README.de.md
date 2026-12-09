@@ -14,8 +14,10 @@ einem Link per Mail und Passkeys. [English](README.md)
   Adresse, falsches Passwort, ein Konto, das sich nicht anmelden darf, und ein gesperrtes Konto gleich, mit gleicher
   Arbeit auch bei unbekannter Adresse. In Rust: `login::attempt` gibt erst nach jedem Faktor des Kontos ein
   `Verified`, und nur `Verified::login` meldet an.
-- **Drei Budgets fürs Raten**, gezählt vor dem Hashen: 5 pro Minute je Adresse und IP, 20 pro Stunde je Adresse über
-  alle IPs und 20 pro Stunde je bekanntem Gerät. Ein Browser, der sich beim Konto angemeldet hat, behält ein
+- **Vier Budgets fürs Raten**, gezählt vor dem Hashen: 5 pro Minute je Adresse und IP, 30 pro Minute je IP über alle
+  Adressen (ein IPv6-Client nach seinem /64), damit ein Client nicht Konto für Konto geleakte Paare durchprobiert, 20
+  pro Stunde je Adresse über alle IPs und 20 pro Stunde je bekanntem Gerät. Ein richtiges Passwort gibt nur das erste
+  zurück: Unter geleakten Paaren sind auch richtige. Ein Browser, der sich beim Konto angemeldet hat, behält ein
   verschlüsseltes Geräte-Cookie, gebunden an Konto und aktuelles Passwort, mit eigenen Budgets; so kann ein Fremder
   den Browser des Besitzers nicht aufhalten (OWASP Device Cookies). Ein bekanntes Gerät, das zehnmal in Folge ein
   falsches Passwort tippt, wird vergessen und zählt ab dann als neu, auf die 100 unten: Ein gestohlenes Cookie kann
@@ -163,17 +165,17 @@ einem Link per Mail und Passkeys. [English](README.md)
   Passwort ändert nichts.
 - **Sudo und ein neues Passwort.** Unter `account_routes` fragt `POST /confirm-password` vor einer Änderung an dem, was
   das Konto schützt, das Passwort noch einmal ab, bei einem Konto mit zweitem Faktor auch einen Code; das gilt 15
-  Minuten, gibt der Sitzung eine neue ID und zählt das Passwort wie die Anmeldung: 5 Versuche je Minute je Client und 20
-  je Stunde für das Konto über alle IPs oder je bekanntem Gerät, so rät wer die Sitzung übernommen hat durch Wechseln
-  der Adresse nicht schneller. Solange neue Geräte gesperrt sind, wird das richtige Passwort eines neuen Geräts
-  abgelehnt wie bei der Anmeldung. `Sudo` gilt nur für das Konto, für das es bestätigt wurde. `PUT /password` setzt
-  danach ein neues Passwort, meldet jede andere Sitzung ab und lässt diesen Browser angemeldet und bekannt (`423` ohne
-  Sudo, wie in Laravel), sechsmal pro Minute je Konto und Client (danach `429`). Die 15 Minuten sind der Preis dafür,
-  nicht in jedem Formular das aktuelle Passwort zu verlangen: Wer die Sitzung in dieser Spanne übernimmt, ändert das
-  Passwort, ohne es zu kennen. Sie zählen ab der Bestätigung und wachsen nicht mit der Nutzung. Die eigenen Änderungen
-  der Anwendung, die ein Fremder an einem offenen Bildschirm nicht machen darf, verlangen dasselbe `Sudo`:
-  `Sudo::current` vor der Änderung, `sudo::required` als Antwort ohne es und mit dem Feature `ui` die Prop
-  `security::Confirmation` für die Komponente `ConfirmAccess` auf ihrer Seite.
+  Minuten, gibt der Sitzung eine neue ID und zählt das Passwort wie die Anmeldung: 5 Versuche je Minute je Client, 30
+  je Minute je Client über alle Konten und 20 je Stunde für das Konto über alle IPs oder je bekanntem Gerät, so rät wer
+  die Sitzung übernommen hat durch Wechseln der Adresse nicht schneller. Solange neue Geräte gesperrt sind, wird das
+  richtige Passwort eines neuen Geräts abgelehnt wie bei der Anmeldung. `Sudo` gilt nur für das Konto, für das es
+  bestätigt wurde. `PUT /password` setzt danach ein neues Passwort, meldet jede andere Sitzung ab und lässt diesen
+  Browser angemeldet und bekannt (`423` ohne Sudo, wie in Laravel), sechsmal pro Minute je Konto und Client (danach
+  `429`). Die 15 Minuten sind der Preis dafür, nicht in jedem Formular das aktuelle Passwort zu verlangen: Wer die
+  Sitzung in dieser Spanne übernimmt, ändert das Passwort, ohne es zu kennen. Sie zählen ab der Bestätigung und wachsen
+  nicht mit der Nutzung. Die eigenen Änderungen der Anwendung, die ein Fremder an einem offenen Bildschirm nicht machen
+  darf, verlangen dasselbe `Sudo`: `Sudo::current` vor der Änderung, `sudo::required` als Antwort ohne es und mit dem
+  Feature `ui` die Prop `security::Confirmation` für die Komponente `ConfirmAccess` auf ihrer Seite.
 - **Das Passwort für eine einzelne Änderung.** `passwords::check` fragt nur das Passwort ab, für eine Änderung der
   Anwendung, die ein Fremder an einem offenen Bildschirm nicht machen darf, etwa ein API-Token anlegen. Es zählt und
   lehnt ab wie das Bestätigen und teilt dessen Budgets. Eine Änderung an dem, was das Konto schützt, verlangt
@@ -186,14 +188,15 @@ einem Link per Mail und Passkeys. [English](README.md)
   `{ "two_factor": true }`, ein Browser geht zu `GET /two-factor-challenge`, und `POST /two-factor-challenge` meldet
   innerhalb von fünf Minuten mit einem Code an. Ein Code gilt für seinen 30-Sekunden-Schritt und den davor und danach,
   jeder Schritt nur einmal, auch wenn zwei Anfragen gleichzeitig kommen (RFC 6238). Codes zählen wie Passwörter: 5 je
-  Minute und 20 je Stunde je bekanntem Gerät des Kontos, von neuen Geräten 5 je Minute je IP und 20 je Stunde über
-  alle; wer das Passwort kennt, hält den Besitzer auf dessen eigenem Browser also nie auf. Falsche Codes in Folge von
-  neuen Geräten: ab fünf bekommt der Besitzer eine Mail (höchstens eine je Stunde), und bei 100 nehmen das Geheimnis
-  der App oder die Ersatzcodes von einem neuen Gerät keinen Code mehr (NIST SP 800-63B §3.2.2), beide getrennt
-  gezählt; wie bei 100 falschen Passwörtern benutzen die bekannten Geräte des Besitzers sie weiter, und eine neue
-  Einrichtung oder neue Ersatzcodes geben sie neuen Geräten zurück. Nur ein Code derselben Art, der passt, setzt seine
-  Zählung zurück; ein neues Passwort nicht. Falsche Codes von einem bekannten Gerät verbrauchen nichts: Sie zählen mit
-  seinen falschen Passwörtern, und zehn in Folge machen es zu einem neuen Gerät, mit Mail an den Besitzer.
+  Minute und 20 je Stunde je bekanntem Gerät des Kontos, von neuen Geräten 5 je Minute je IP, 30 je
+  Minute je IP über alle Konten und 20 je Stunde über alle IPs; wer das Passwort kennt, hält den Besitzer auf dessen
+  eigenem Browser also nie auf. Falsche Codes in Folge von neuen Geräten: ab fünf bekommt der Besitzer eine Mail
+  (höchstens eine je Stunde), und bei 100 nehmen das Geheimnis der App oder die Ersatzcodes von einem neuen Gerät keinen
+  Code mehr (NIST SP 800-63B §3.2.2), beide getrennt gezählt; wie bei 100 falschen Passwörtern benutzen die bekannten
+  Geräte des Besitzers sie weiter, und eine neue Einrichtung oder neue Ersatzcodes geben sie neuen Geräten zurück. Nur
+  ein Code derselben Art, der passt, setzt seine Zählung zurück; ein neues Passwort nicht. Falsche Codes von einem
+  bekannten Gerät verbrauchen nichts: Sie zählen mit seinen falschen Passwörtern, und zehn in Folge machen es zu einem
+  neuen Gerät, mit Mail an den Besitzer.
 - **Ersatzcodes** als `XXXXXX-XXXXXX-XXXXXX` in Crockfords Base32: Groß- und Kleinschreibung, Leerzeichen und Striche
   sind egal, `O` gilt als `0`, `I` und `L` als `1`. Die ersten vier Zeichen finden den Code, die übrigen vierzehn liegen
   als bcrypt-Hash, und ein unbekannter Code kostet trotzdem einen Hash. Ein Ersatzcode gilt einmal; an seine Stelle

@@ -188,6 +188,40 @@ async fn a_thief_of_the_session_gets_twenty_tries_an_hour_over_every_address(app
     Ok(())
 }
 
+// Thieves of many sessions behind one IP guess no faster than one stranger trying account after account at the
+// sign-in: 30 a minute over every account.
+#[laravel::test(app = common::create)]
+async fn thieves_of_many_sessions_share_thirty_tries_a_minute_per_client(app: Application) -> laravel::Result<()> {
+    let mut sessions = Vec::new();
+    for number in 1..=7 {
+        User::named(&format!("Person{number}")).await?;
+        sessions.push(signed_in(&app, &format!("person{number}@example.com"), number).await);
+    }
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
+
+    // Five each, as many as one account allows a client...
+    for session in &sessions[..6] {
+        for _ in 0..5 {
+            confirm_as_thief(&app, session, 1, "a wrong password")
+                .await
+                .assert_status(422);
+        }
+    }
+    let held = confirm_as_thief(&app, &sessions[6], 1, PASSWORD).await;
+    held.assert_status(429);
+    let seconds = held.header("retry-after").unwrap_or_default();
+    assert_eq!(
+        held.json()["message"],
+        CONFIRMATIONS_THROTTLED.replace(":seconds", seconds)
+    );
+    confirm_as_thief(&app, &sessions[6], 2, PASSWORD)
+        .await
+        .assert_no_content();
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn while_new_devices_are_locked_out_sudo_takes_the_right_password_only_from_a_known_one(
     app: Application,

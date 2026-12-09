@@ -866,6 +866,102 @@ async fn colleagues_behind_one_address_slow_down_nobody_else(app: Application) -
     Ok(())
 }
 
+// Credential stuffing (OWASP Authentication Cheat Sheet): a client that tries leaked pairs on account after account
+// runs out after 30 a minute over every address, with one answer whether an address has an account or not.
+#[laravel::test(app = common::create)]
+async fn one_client_tries_thirty_addresses_a_minute_in_all(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
+    User::named("Ada").await?;
+    for number in 0..30 {
+        let email = format!("person{number}@example.com");
+        assert!(failed(&log_in(&app, 1, &email, "a leaked password").await));
+    }
+
+    let unknown = log_in(&app, 1, "nobody@example.com", "a leaked password").await;
+    let known = log_in(&app, 1, "ada@example.com", PASSWORD).await;
+    assert!(held_up(&unknown));
+    known.assert_status(429).assert_guest();
+    assert_eq!(known.json(), unknown.json());
+    assert_eq!(known.header("retry-after"), unknown.header("retry-after"));
+    app.post("/login")
+        .with_ip([198, 51, 100, 1])
+        .form([("email", "ada@example.com"), ("password", PASSWORD)])
+        .await
+        .assert_invalid_messages(&[("email", "Too many login attempts. Please try again in ")])
+        .assert_guest();
+
+    log_in(&app, 2, "ada@example.com", PASSWORD).await.assert_no_content();
+
+    Ok(())
+}
+
+// Among leaked pairs some are right: if each of them gave the client its tries back, it would never run out.
+#[laravel::test(app = common::create)]
+async fn a_right_password_gives_the_client_no_tries_back(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
+    User::named("Ada").await?;
+    for number in 0..29 {
+        log_in(&app, 1, &format!("person{number}@example.com"), "a leaked password").await;
+    }
+
+    log_in(&app, 1, "ada@example.com", PASSWORD).await.assert_no_content();
+
+    assert!(held_up(
+        &log_in(&app, 1, "person29@example.com", "a leaked password").await
+    ));
+
+    Ok(())
+}
+
+// A connection over IPv6 gets a whole /64 (RFC 6177): changing the rest of the address is no new client.
+#[laravel::test(app = common::create)]
+async fn the_addresses_of_one_ipv6_network_share_the_thirty(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
+    let from = |network: u16, host: u16| std::net::Ipv6Addr::new(0x2001, 0xdb8, 0x1, network, 0, 0, 0, host);
+    let log_in = |ip, email: String| {
+        app.post("/login")
+            .with_ip(ip)
+            .json(json!({ "email": email, "password": "a leaked password" }))
+    };
+    for host in 0..30 {
+        assert!(failed(
+            &log_in(from(2, host), format!("person{host}@example.com")).await
+        ));
+    }
+
+    assert!(held_up(&log_in(from(2, 99), "nobody@example.com".to_owned()).await));
+    assert!(failed(&log_in(from(3, 1), "nobody@example.com".to_owned()).await));
+
+    Ok(())
+}
+
+// The owner's own browser behind the same IP, an office or a shared network, is no new device: whoever spends the
+// IP's budget doesn't hold it up.
+#[laravel::test(app = common::create)]
+async fn a_known_device_signs_in_behind_a_client_that_ran_out(app: Application) -> laravel::Result<()> {
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let device = known_device(&app, "ada@example.com").await;
+    for number in 0..30 {
+        log_in(&app, 1, &format!("person{number}@example.com"), "a leaked password").await;
+    }
+    assert!(held_up(&log_in(&app, 1, "ada@example.com", PASSWORD).await));
+
+    app.post("/login")
+        .with_ip([198, 51, 100, 1])
+        .cookie(DEVICE, &device)
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await
+        .assert_no_content()
+        .assert_authenticated_as(&ada);
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn a_login_from_a_sibling_subdomain_is_refused(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
