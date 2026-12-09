@@ -4,7 +4,7 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
-## [0.7.0] - Unreleased
+## [0.7.0] - 2026-12-09
 
 The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 
