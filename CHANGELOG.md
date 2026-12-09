@@ -35,6 +35,14 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
   a folder is named as in the way, instead of failing with "Not a directory"; a package folder that can't be read
   fails `assert_ui_current`, where it was passed over; a page reached through a symbolic link counts as outdated, as
   the command won't write through it.
+- A message in the language of an account, such as the hold until a second factor is set up, is matched against the
+  languages the application offers through laravel-rust-localization's `in_locale_of`, and falls back to the
+  application's default where it doesn't offer the account's language.
+
+### Documentation
+
+- What the application must do itself shows the listener that revokes the API tokens on `PasswordChanged`, which also
+  ends the agents laravel-rust-oauth connected.
 
 ### Semver
 
