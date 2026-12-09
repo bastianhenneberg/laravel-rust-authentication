@@ -971,7 +971,8 @@ async fn a_login_from_a_sibling_subdomain_is_refused(app: Application) -> larave
             .header("sec-fetch-site", site)
             .form([("email", "ada@example.com"), ("password", PASSWORD)])
             .await
-            .assert_status(419)
+            .assert_status(403)
+            .assert_header("x-csrf-error", "token-mismatch")
             .assert_guest();
     }
 

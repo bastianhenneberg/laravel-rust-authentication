@@ -1,4 +1,4 @@
-use laravel::db::{self, sqlx::AssertSqlSafe};
+use laravel::db::{self, AssertSqlSafe};
 use laravel::testing::prelude::*;
 
 /// The test application without a copy of the database, whose connection makes and drops [`on_own_database`]'s.

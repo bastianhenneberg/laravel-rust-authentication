@@ -264,14 +264,14 @@ einem Link per Mail und Passkeys. [English](README.md)
 
 ## Voraussetzungen
 
-- laravel-rust 0.2, Rust 1.99, PostgreSQL (oder eine andere Datenbank, die das Framework kann). Die Tests laufen auf
+- laravel-rust 0.3, Rust 1.99, PostgreSQL (oder eine andere Datenbank, die das Framework kann). Die Tests laufen auf
   PostgreSQL; Migrationen und die Anmeldung per Link wurden auch auf MySQL 8, MariaDB 11 und SQLite ausprobiert. Für
   MariaDB beginnt die Verbindungs-URL mit `mariadb://`: mit `mysql://` schreibt das Framework die Syntax von MySQL 8,
   die MariaDB ablehnt, sobald eine Einstellung gespeichert wird.
 - Die Konten in einer Tabelle `users`, mit ihrer ID in `id` und ihrem Passwort-Hash in `password`: Die Tabellen des
   Pakets verweisen darauf, und ein beim Anmelden neu gehashtes Passwort wird direkt dorthin geschrieben, so hält nichts,
   was den Änderungen des Kontos folgt, etwa ein Audit-Log, es für ein neues.
-- Mit `ui`: `laravel-rust-wayfinder` 0.2 in der Anwendung, für die Typen der Seiten, sowie `react` 19 und
+- Mit `ui`: `laravel-rust-wayfinder` 0.3 in der Anwendung, für die Typen der Seiten, sowie `react` 19 und
   `@inertiajs/react` 3.
 
 | Feature | Vorgabe | Was es tut |
@@ -515,7 +515,7 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
 ## Grenzen
 
 - Die Prüfung der Sitzung läuft in der `web`-Gruppe. Eine Anwendung, die sie dort entfernt oder Benutzer mit Sitzung
-  auf Routen außerhalb der Gruppe anmeldet, ist durch sie nicht geschützt. laravel-rust 0.2 lässt einen Service
+  auf Routen außerhalb der Gruppe anmeldet, ist durch sie nicht geschützt. laravel-rust 0.3 lässt einen Service
   Provider die endgültige Middleware beim Start nicht lesen, darum lässt sich das beim Start nicht prüfen.
 - Eine von anderswo beendete Sitzung, durch `revoke_everything` oder ein gestohlenes Remember-Cookie, lässt den
   Schlüssel ihres Verlaufs in diesem Browser, bis der Tab geschlossen wird: Keine Antwort geht an diesen Browser, die

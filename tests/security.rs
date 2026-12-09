@@ -319,7 +319,8 @@ async fn a_cross_site_login_is_refused_also_as_json(app: Application) -> laravel
         .header("sec-fetch-site", "cross-site")
         .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
         .await
-        .assert_status(419)
+        .assert_status(403)
+        .assert_header("x-csrf-error", "token-mismatch")
         .assert_guest();
 
     Ok(())

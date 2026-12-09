@@ -238,14 +238,14 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
 
 ## Requirements
 
-- laravel-rust 0.2, Rust 1.99, PostgreSQL (or another database the framework supports). The tests run on PostgreSQL;
+- laravel-rust 0.3, Rust 1.99, PostgreSQL (or another database the framework supports). The tests run on PostgreSQL;
   migrations and signing in with a link were also tried on MySQL 8, MariaDB 11 and SQLite. For MariaDB the connection
   URL starts with `mariadb://`: with `mysql://` the framework writes MySQL 8's syntax, which MariaDB refuses as soon as
   a setting is saved.
 - The accounts in a table `users`, with their ID in `id` and their password hash in `password`: the package's tables
   refer to it, and a password hashed anew as it signs in is written there directly, so nothing that follows the
   account's changes, such as an audit log, takes it for a new one.
-- With `ui`: `laravel-rust-wayfinder` 0.2 in the application, for the pages' types, and `react` 19 and
+- With `ui`: `laravel-rust-wayfinder` 0.3 in the application, for the pages' types, and `react` 19 and
   `@inertiajs/react` 3.
 
 | Feature | Default | What it does |
@@ -480,7 +480,7 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
 ## Limitations
 
 - The session check runs in the `web` group. An application that removes it there, or signs users in with a session
-  on routes outside the group, isn't protected by it. laravel-rust 0.2 gives a service provider no way to read the
+  on routes outside the group, isn't protected by it. laravel-rust 0.3 gives a service provider no way to read the
   final middleware at startup, so this can't be checked when the application starts.
 - A session ended from elsewhere, by `revoke_everything` or a stolen remember cookie, leaves the key of its history in
   that browser until the tab is closed: no answer goes to that browser to drop it. Its next request signs it out.

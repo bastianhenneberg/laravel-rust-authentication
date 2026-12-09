@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-authentication"
-version = "0.6.4"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Sign-in for Laravel for Rust applications: login, registration, password reset, email verification, two-factor and magic links."
@@ -32,24 +32,25 @@ features = ["laravel-rust/database-postgres"]
 ignored-paths = ["database/migrations/*.rs", "tests/migrations/*.rs"]
 
 [dependencies]
-laravel-rust = { version = "0.2.0", default-features = false, features = ["database"] }
+laravel-rust = { version = "0.3.0", default-features = false, features = ["database"] }
 # The framework's translations (MIT, same maintainers): a JSON client reads the wait in its language, as a
 # browser does through the framework's validation messages.
-laravel-rust-localization = { version = "0.2.0", default-features = false }
+laravel-rust-localization = { version = "0.3.0", default-features = false }
 # Both come with the framework already: the stored settings and the session's marker.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The framework checks a mail's addresses with these before sending (idna, email_address: MIT/Apache-2.0, both in its
-# tree already); `EmailAddress` takes exactly what it sends to. Its check isn't public in laravel-rust 0.2.
+# tree already); `EmailAddress` takes exactly what it sends to. Its check isn't public in laravel-rust 0.3.
 email_address = "0.2"
 idna = "1"
 # Encodes the address in a reset link's fragment (MIT/Apache-2.0, part of rust-url, in the framework's tree already).
 form_urlencoded = "1"
-# Unicode's general category (MIT/Apache-2.0, in the framework's tree already), to refuse invisible characters in an
-# address; std has none.
+# Unicode's general category (MIT/Apache-2.0, the unicode-rs crate), to refuse invisible characters in an address; std
+# has none. It came with the framework through sqlx until laravel-rust 0.3, and is one crate more since.
 unicode-properties = "0.1"
-# Unicode normalisation (MIT/Apache-2.0, in the framework's tree already through sqlx): every password is set in NFC, so
-# it signs in from any keyboard (NIST SP 800-63B §3.1.1.2); std has none.
+# Unicode normalisation (MIT/Apache-2.0, the unicode-rs crate): every password is set in NFC, so it signs in from any
+# keyboard (NIST SP 800-63B §3.1.1.2); std has none. It came with the framework through sqlx until laravel-rust 0.3, and
+# is one crate more since, except with the `mcp` feature, whose MCP SDK brings it too.
 unicode-normalization = "0.1"
 # SHA-256 (MIT/Apache-2.0, RustCrypto) for the digest of a password hash a device cookie holds; the framework uses it
 # already, but doesn't export a digest function.
@@ -62,7 +63,7 @@ sha1 = "0.11"
 totp-rs = { version = "6", default-features = false, features = ["std", "otpauth", "zeroize"] }
 # With `mcp`: an MCP token that may write proves who acts, as sudo does in the browser. A package of the same
 # family (MIT); only an application that offers MCP pulls it in.
-laravel-rust-mcp-access = { version = "0.4.0", default-features = false, optional = true }
+laravel-rust-mcp-access = { version = "0.5.0", default-features = false, optional = true }
 # The QR code of the setup as an SVG path, without an image library (MIT, Project Nayuki's reference implementation).
 qrcodegen = "1.8"
 # Random bytes from the operating system (MIT/Apache-2.0, in the framework's tree already) for a TOTP secret and
@@ -87,7 +88,7 @@ tracing = "0.1"
 
 # The props of the pages as typed structs (MIT, ours, the companion of the framework's Inertia): `wayfinder:generate`
 # writes their TypeScript into the application, so a page reads exactly what its handler sends. Only with `ui`.
-laravel-rust-wayfinder = { version = "0.2.0", optional = true }
+laravel-rust-wayfinder = { version = "0.3.0", optional = true }
 # The TypeScript of the types the props use (MIT, the most used Rust-to-TypeScript crate); part of wayfinder's API.
 ts-rs = { version = "12", optional = true }
 
@@ -111,7 +112,7 @@ testing = []
 [dev-dependencies]
 # The package's own tests take the breach service from its fake, with or without the other features.
 laravel-rust-authentication = { path = ".", default-features = false, features = ["testing"] }
-laravel-rust = { version = "0.2.0", default-features = false, features = ["database", "database-postgres"] }
+laravel-rust = { version = "0.3.0", default-features = false, features = ["database", "database-postgres"] }
 serde_json = "1"
 # A P-256 key for the tests' own authenticator, which answers as a browser's would and, for the tests that must fail,
 # as a phishing page or a copied key would (MIT/Apache-2.0, RustCrypto, in the tree already through webauthn-rs).
@@ -171,7 +172,9 @@ dbg_macro = "deny"
 print_stdout = "warn"
 print_stderr = "warn"
 
-# Laravel for Rust pulls several versions of some crates (e.g. through sqlx and axum); we can't unify them.
+# Laravel for Rust pulls several versions of some crates (e.g. through its database drivers and axum); we can't
+# unify them.
 multiple_crate_versions = "allow"
 # The guidelines allow it because structured `tracing` fields look like format arguments.
 literal_string_with_formatting_args = "allow"
+
