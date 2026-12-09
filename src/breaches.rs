@@ -5,10 +5,10 @@
 //! seconds, the check lets a new password through, unless the application refuses unchecked ones: by default an
 //! outage never stops anyone from setting one, and the local list of common passwords still applies.
 
-use laravel::http::client;
-use laravel::prelude::*;
 use std::fmt::Write as _;
 
+use laravel::http::client;
+use laravel::prelude::*;
 use sha1::{Digest, Sha1};
 
 const RANGE: &str = "https://api.pwnedpasswords.com/range/";

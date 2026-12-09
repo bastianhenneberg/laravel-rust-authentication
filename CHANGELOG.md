@@ -17,6 +17,11 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
    sent from another site is now refused with the framework's `403` and the header `X-CSRF-Error: token-mismatch`
    instead of `419`.
 
+### Added
+
+- `Locale` implements laravel-rust-localization's `PrefersLocale`, so `in_locale_of(&user.mail_locale(), …)` runs
+  work of your own, such as a mail, in the language of an account.
+
 ### Changed
 
 - Requires laravel-rust 0.3, laravel-rust-localization 0.3, and with their features laravel-rust-mcp-access 0.5 and
@@ -37,7 +42,8 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
   the command won't write through it.
 - A message in the language of an account, such as the hold until a second factor is set up, is matched against the
   languages the application offers through laravel-rust-localization's `in_locale_of`, and falls back to the
-  application's default where it doesn't offer the account's language.
+  application's default where it doesn't offer the account's language. Outside a request it takes the translator
+  from the application and so speaks the account's language there too, where it spoke the installation's before.
 
 ### Documentation
 
