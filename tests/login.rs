@@ -719,18 +719,28 @@ async fn while_the_password_changes(
     Ok(response)
 }
 
+/// The password digest the account's known devices were last signed in with.
+async fn device_digest(user_id: i64) -> laravel::Result<Option<String>> {
+    db::table("authentication_accounts")
+        .filter(col("user_id").eq(user_id))
+        .value::<String>("password_digest")
+        .await
+}
+
 #[laravel::test(app = own_database::database_server)]
 async fn a_password_set_while_the_old_one_signs_in_stays(_server: Application) -> laravel::Result<()> {
     let (app, database) = own_database::on_own_database("login_rehash_race", &[("BCRYPT_ROUNDS", "5")]).await?;
-    let (ada, newer) = app
+    let (ada, newer, device, digest) = app
         .scope(async || {
             let mut ada = User::named("Ada").await?;
             update!(ada {
                 password: PasswordHash::from(WEAKER_HASH.to_owned())
             })
             .await?;
+            let device = known_since_before(&ada, "browser").await?;
+            let digest = device_digest(ada.id).await?;
             let newer = laravel::hash::make(Password::from("a new password, set right now".to_owned())).await?;
-            Ok::<_, laravel::Error>((ada, newer))
+            Ok::<_, laravel::Error>((ada, newer, device, digest))
         })
         .await?;
 
@@ -740,22 +750,27 @@ async fn a_password_set_while_the_old_one_signs_in_stays(_server: Application) -
         &newer,
         app.post("/login")
             .with_ip([203, 0, 113, 1])
+            .cookie(DEVICE, &device)
             .json(json!({ "email": "ada@example.com", "password": PASSWORD })),
     )
     .await?;
 
     signed_in.assert_no_content();
-    let stored = app
+    let (stored, digest_after) = app
         .scope(async || {
-            Ok::<_, laravel::Error>(
-                User::find(ada.id)
-                    .await?
-                    .map_or_default(|user| user.password.as_str().to_owned()),
-            )
+            let stored = User::find(ada.id)
+                .await?
+                .map_or_default(|user| user.password.as_str().to_owned());
+            Ok::<_, laravel::Error>((stored, device_digest(ada.id).await?))
         })
         .await?;
     database.drop_now().await?;
     assert_eq!(stored, newer.as_str(), "the new password stays");
+    assert!(digest.is_some(), "the browser was known before");
+    assert_eq!(
+        digest_after, digest,
+        "the devices keep the old password's digest, so the new password makes them new"
+    );
 
     Ok(())
 }
