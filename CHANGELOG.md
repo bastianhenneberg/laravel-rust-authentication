@@ -4,6 +4,19 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.6.4] - 2026-12-09
+
+### Security
+
+- A client gets 30 tries a minute over every address at `POST /login`, as it already did when asking for a reset link,
+  a magic link or a sign-up, so one IP can no longer try leaked pairs on account after account (credential stuffing)
+  while only each account's budget slowed it down. The same budget holds for the code of the second factor and for
+  confirming the password, over every account. It counts by IP, an IPv6 client by its /64, behind the proxies the
+  application trusts; only new devices spend it, so the owner's known browser behind the same IP signs in. A right
+  password gives none of it back, since some leaked pairs are right. The answer is the one every limit of the sign-in
+  gives: `429` with `Retry-After` for a JSON client, `THROTTLED` on `email` for a browser, the same for an address with
+  an account and one without.
+
 ## [0.6.3] - 2026-12-09
 
 ### Fixed
