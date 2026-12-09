@@ -4,6 +4,16 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.6.3] - 2026-12-09
+
+### Fixed
+
+- The name of a sign-up is refused with `INVISIBLE_CHARACTERS` (`authentication_invisible_characters`) when it holds
+  a control character, such as a NUL, or a format character, such as a right-to-left override; the zero width joiner
+  and non-joiner stay, as emoji and some scripts need them. Before, a NUL reached the database, which refuses it, and
+  a guest's sign-up ended in an internal error, and other such characters became part of the account's name. Add the
+  message to your `lang/*/validation.json`; the README has it in German.
+
 ## [0.6.2] - 2026-12-09
 
 ### Added
