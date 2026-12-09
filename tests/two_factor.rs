@@ -933,6 +933,35 @@ fn assert_held_back(response: &TestResponse) {
     assert_eq!(response.json()["two_factor_setup"], true);
 }
 
+/// The test application of an installation that speaks English and has its own words for the package's messages.
+fn in_english_with_translations() -> Application {
+    common::configure()
+        .with_localization()
+        .with_envs([("APP_LOCALE", "en"), ("LANG_PATH", "tests/lang")])
+        .create()
+}
+
+#[laravel::test(app = in_english_with_translations)]
+async fn a_manager_is_held_back_in_the_language_of_their_account(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let mut ada = manager("Ada").await?;
+    update!(ada { locale: "de" }).await?;
+    manager("Bob").await?;
+
+    // The package's middleware answers before the application's own sets the request to the account's language...
+    for (email, message) in [
+        ("ada@example.com", "Richte zuerst die Anmeldung in zwei Schritten ein."),
+        ("bob@example.com", "Set up two-step sign-in first."),
+    ] {
+        let session = signed_in(&app, email).await;
+        let response = app.get("/home").with_cookies_from(&session).json(json!({})).await;
+        response.assert_forbidden();
+        assert_eq!(response.json()["message"], message);
+    }
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn a_manager_reaches_only_the_setup_until_a_second_factor_is_on(app: Application) -> laravel::Result<()> {
     app.freeze_second();

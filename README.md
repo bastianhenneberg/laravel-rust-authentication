@@ -415,7 +415,23 @@ translates only `authentication_throttled`, as before 0.5.5, every limit falls b
   (`two_factor::required_for`) and has none (`two_factor::enabled_since`) works no more. The package only guards
   sessions.
 - End the application's own tokens where the package ends sessions: listen for `PasswordChanged` with
-  `#[listener(at_dispatch)]`, so it runs in the same transaction, and revoke them there.
+  `#[listener(at_dispatch)]`, so it runs in the same transaction, and revoke them there. The package knows no
+  tokens, and `revoke_everything` doesn't end them either. With `laravel-rust-api-tokens` that is one call, and it
+  also ends the agents `laravel-rust-oauth` connected, whose grants live only as long as their token:
+
+  ```rust,ignore
+  #[listener(at_dispatch)]
+  pub async fn revoke_tokens_after_a_new_password(event: Event<PasswordChanged>) -> laravel::Result<()> {
+      if let Some(user) = User::query().find(event.user_id).await? {
+          user.revoke_tokens().await?;
+      }
+
+      Ok(())
+  }
+  ```
+
+  `PasswordChanged` comes for a password changed in the profile and for one chosen through a link, not when
+  signing in hashes the same password anew.
 - Change an address only after sudo, confirm the new one with a link sent to it, and tell the old one: the package
   signs in by address but doesn't change it. Log each change with `security_log::address_changed`, which names
   whoever moved someone else's account. Where an administrator sets an address without a link, the sudo and the mail

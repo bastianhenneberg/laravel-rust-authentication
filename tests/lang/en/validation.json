@@ -1,3 +1,4 @@
 {
-    "authentication_throttled": "Too many login attempts. Please try again in :seconds seconds."
+    "authentication_throttled": "Too many login attempts. Please try again in :seconds seconds.",
+    "authentication_set_up_two_factor": "Set up two-step sign-in first."
 }

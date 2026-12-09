@@ -1,3 +1,4 @@
 {
-    "authentication_throttled": "Zu viele Anmeldeversuche. Versuche es in :seconds Sekunden noch einmal."
+    "authentication_throttled": "Zu viele Anmeldeversuche. Versuche es in :seconds Sekunden noch einmal.",
+    "authentication_set_up_two_factor": "Richte zuerst die Anmeldung in zwei Schritten ein."
 }

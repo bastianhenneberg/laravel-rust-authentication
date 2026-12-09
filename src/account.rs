@@ -50,6 +50,13 @@ impl Locale {
 
 /// The German text where the installation speaks German, the English one otherwise; for the console commands, which
 /// write both side by side like the mails do.
+/// The account's language, matched against the languages the application offers as `Accept-Language` is.
+impl laravel_rust_localization::PrefersLocale for Locale {
+    fn preferred_locale(&self) -> Option<laravel_rust_localization::Locale> {
+        laravel_rust_localization::Locale::parse(self.code()).ok()
+    }
+}
+
 pub(crate) fn said(german: impl Into<String>, english: impl Into<String>) -> String {
     match Locale::of_installation() {
         Locale::German => german.into(),

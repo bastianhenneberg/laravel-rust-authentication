@@ -446,7 +446,24 @@ Sekunde. Übersetzt die Anwendung nur `authentication_throttled`, wie vor 0.5.5,
   (`two_factor::required_for`) und keinen hat (`two_factor::enabled_since`), wirkt nicht mehr. Das Paket schützt nur
   Sitzungen.
 - Die eigenen Tokens der Anwendung beenden, wo das Paket Sitzungen beendet: mit `#[listener(at_dispatch)]` auf
-  `PasswordChanged` hören, damit es in derselben Transaktion läuft, und sie dort widerrufen.
+  `PasswordChanged` hören, damit es in derselben Transaktion läuft, und sie dort widerrufen. Das Paket kennt keine
+  Tokens, und `revoke_everything` beendet sie auch nicht. Mit `laravel-rust-api-tokens` ist das ein Aufruf, und er
+  beendet auch die Agenten, die `laravel-rust-oauth` verbunden hat, denn deren Freigaben leben nur so lange wie ihr
+  Token:
+
+  ```rust,ignore
+  #[listener(at_dispatch)]
+  pub async fn revoke_tokens_after_a_new_password(event: Event<PasswordChanged>) -> laravel::Result<()> {
+      if let Some(user) = User::query().find(event.user_id).await? {
+          user.revoke_tokens().await?;
+      }
+
+      Ok(())
+  }
+  ```
+
+  `PasswordChanged` kommt für ein im Profil geändertes Passwort und für eines, das über einen Link gewählt wurde,
+  nicht, wenn die Anmeldung dasselbe Passwort neu hasht.
 - Eine Adresse nur nach Sudo ändern, die neue mit einem an sie geschickten Link bestätigen und es der alten sagen: Das
   Paket meldet per Adresse an, ändert sie aber nicht. Jede Änderung mit `security_log::address_changed`
   protokollieren, das nennt, wer das Konto eines anderen umgezogen hat. Wo ein Administrator eine Adresse ohne Link
