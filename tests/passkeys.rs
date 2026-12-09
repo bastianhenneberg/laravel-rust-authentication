@@ -1004,6 +1004,8 @@ async fn a_deactivated_account_cannot_use_its_passkey(app: Application) -> larav
 #[laravel::test(app = common::create)]
 async fn signing_in_with_a_passkey_is_throttled(app: Application) -> laravel::Result<()> {
     passkeys_on(&app).await?;
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
 
     let answer = json!({ "credential": { "id": "made-up" } });
     for _ in 0..6 {
