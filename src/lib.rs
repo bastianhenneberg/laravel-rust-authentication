@@ -125,6 +125,10 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ("authentication_wrong_password", sudo::WRONG_PASSWORD),
     ("authentication_confirm_first", sudo::REQUIRED),
     ("authentication_not_confirmed", registration::NOT_CONFIRMED),
+    (
+        "authentication_invisible_characters",
+        registration::INVISIBLE_CHARACTERS,
+    ),
     ("authentication_common_password", password_rules::COMMON),
     ("authentication_context_password", password_rules::CONTEXT),
     ("authentication_breached_password", password_rules::BREACHED),

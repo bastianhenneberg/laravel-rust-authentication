@@ -29,6 +29,10 @@ use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
 use crate::{AuthenticationUser, EmailAddress, Locale, Methods, SecurityContact, SignUp, throttle, toast};
 
+/// The message for a name with a control character, such as NUL, which the database refuses, or a format character, such
+/// as a right-to-left override, which turns a name around on an administrator's page.
+pub const INVISIBLE_CHARACTERS: &str = "The :attribute field can't contain control or invisible characters.";
+
 /// The message for a confirmation that doesn't work: a wrong password, or a sign-up that is gone.
 pub const NOT_CONFIRMED: &str = "This sign-up can't be confirmed with this password.";
 
@@ -51,7 +55,14 @@ const MOST_WAITING: usize = 3;
 #[laravel::input]
 #[validate(anyone)]
 pub struct Register {
-    #[validate(required, max_length(255))]
+    /// Without control characters nor format characters, but for the zero width joiner and non-joiner that emoji and
+    /// some scripts need (UAX #31), else [`INVISIBLE_CHARACTERS`].
+    #[validate(
+        required,
+        max_length(255),
+        not_regex(r"[\p{Cc}\p{Cf}&&[^\x{200C}\x{200D}]]")
+            .message("The :attribute field can't contain control or invisible characters.")
+    )]
     name: String,
     #[validate(required, email)]
     email: EmailAddress,

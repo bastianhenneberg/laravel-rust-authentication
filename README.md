@@ -344,6 +344,7 @@ In German, for `lang/de/validation.json`:
     "authentication_wrong_password": "Das Passwort ist falsch.",
     "authentication_confirm_first": "Bestätige zuerst dein Passwort.",
     "authentication_not_confirmed": "Diese Registrierung lässt sich mit diesem Passwort nicht bestätigen.",
+    "authentication_invisible_characters": "Das Feld :attribute darf keine Steuerzeichen oder unsichtbaren Zeichen enthalten.",
     "authentication_common_password": "Dieses Passwort gehört zu den häufigsten. Nimm stattdessen einen Satz aus mehreren Wörtern.",
     "authentication_context_password": "Ohne den Namen dieser Anwendung, deinen Namen und deine Adresse ist dieses Passwort zu kurz. Nimm stattdessen einen Satz aus mehreren Wörtern.",
     "authentication_breached_password": "Dieses Passwort stand in einem Datenleck, deshalb probieren Angreifer es zuerst. Nimm stattdessen einen Satz aus mehreren Wörtern.",

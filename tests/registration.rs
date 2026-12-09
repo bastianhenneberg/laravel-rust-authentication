@@ -223,6 +223,43 @@ async fn a_guessed_or_expired_link_confirms_nothing(app: Application) -> laravel
     Ok(())
 }
 
+// A NUL in the name reached the database, which refuses it, and a guest's sign-up ended in an internal error; a bell or
+// a right-to-left override was kept in the name of the account. The joiners that emoji and some scripts need stay.
+#[laravel::test(app = open_registration)]
+async fn a_name_with_control_or_invisible_characters_is_refused(app: Application) -> laravel::Result<()> {
+    open(&app).await?;
+    let _mail = mail::fake();
+
+    for name in ["Gr\0ace", "Gr\u{7}ace", "Gr\u{202E}ace", "Gr\u{200B}ace"] {
+        register_named(&app, name)
+            .await
+            .assert_invalid_messages(&[("name", "The name field can't contain control or invisible characters.")]);
+    }
+    assert_eq!(laravel::db::table("authentication_sign_ups").count().await?, 0);
+
+    register_named(&app, "Grace \u{1F469}\u{200D}\u{1F4BB}")
+        .await
+        .assert_status(202);
+    let kept = laravel::db::table("authentication_sign_ups")
+        .select(["name"])
+        .first::<(String,)>()
+        .await?;
+    assert_eq!(
+        kept.map(|(name,)| name).as_deref(),
+        Some("Grace \u{1F469}\u{200D}\u{1F4BB}")
+    );
+
+    Ok(())
+}
+
+async fn register_named(app: &Application, name: &str) -> TestResponse {
+    app.post("/register")
+        .json(
+            json!({ "name": name, "email": "grace@example.com", "password": CHOSEN, "password_confirmation": CHOSEN }),
+        )
+        .await
+}
+
 #[laravel::test(app = open_registration)]
 async fn a_german_browser_signs_up_in_german(app: Application) -> laravel::Result<()> {
     open(&app).await?;
