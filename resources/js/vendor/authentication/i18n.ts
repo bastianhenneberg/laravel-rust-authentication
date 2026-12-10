@@ -251,6 +251,18 @@ const en = {
     'authentication.settings.passkeys_on': 'Everyone may add passkeys and sign in with them',
     'authentication.settings.passkeys_unavailable':
         'Passkeys need APP_URL on HTTPS with a domain name, or on localhost while developing.',
+    'authentication.settings.magic_link': 'Link by mail',
+    'authentication.settings.magic_link_hint':
+        'A link and a code by mail that take the password’s place. They prove the mailbox, not a second factor.',
+    'authentication.settings.magic_link_off': 'Nobody signs in with a link',
+    'authentication.settings.magic_link_with_second_factor':
+        'Accounts with a second factor, which is still asked for after the link',
+    'authentication.settings.magic_link_everyone':
+        'Every account; for one without a second factor the mailbox alone then signs in',
+    'authentication.settings.magic_link_minutes': 'Minutes a link works, 5 to 15',
+    'authentication.settings.magic_link_opens':
+        'Links for every account, and more than 10 minutes, ask for your password and go into your security log.',
+    'authentication.settings.magic_link_mail_missing': 'Links go out only once mail works.',
 } as const;
 
 /** A text of the package, such as `authentication.login.title`. */
@@ -509,6 +521,18 @@ const de: Record<MessageKey, string> = {
     'authentication.settings.passkeys_on': 'Jeder darf Passkeys hinzufügen und sich damit anmelden',
     'authentication.settings.passkeys_unavailable':
         'Passkeys brauchen APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung.',
+    'authentication.settings.magic_link': 'Link per Mail',
+    'authentication.settings.magic_link_hint':
+        'Ein Link und ein Code per Mail, die das Passwort ersetzen. Sie beweisen das Postfach, keinen zweiten Faktor.',
+    'authentication.settings.magic_link_off': 'Niemand meldet sich mit einem Link an',
+    'authentication.settings.magic_link_with_second_factor':
+        'Konten mit zweitem Faktor; der wird nach dem Link weiter abgefragt',
+    'authentication.settings.magic_link_everyone':
+        'Jedes Konto; ohne zweiten Faktor meldet dann das Postfach allein an',
+    'authentication.settings.magic_link_minutes': 'Minuten, die ein Link gilt, 5 bis 15',
+    'authentication.settings.magic_link_opens':
+        'Links für jedes Konto und mehr als 10 Minuten fragen nach deinem Passwort und kommen in dein Sicherheitsprotokoll.',
+    'authentication.settings.magic_link_mail_missing': 'Links gehen erst raus, wenn Mails funktionieren.',
 };
 
 export const messages: Record<string, Record<MessageKey, string>> = { en, de };

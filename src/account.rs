@@ -19,14 +19,27 @@ pub enum Locale {
 }
 
 impl Locale {
-    /// The language a browser asks for first in its `Accept-Language` header, if it is one of the package's.
-    pub(crate) fn of_browser(accept_language: Option<&str>) -> Self {
-        let first = accept_language.unwrap_or_default().trim_start().to_ascii_lowercase();
-        if first.starts_with("de") {
-            Self::German
-        } else {
-            Self::English
-        }
+    /// The language of `request`: the one the application's localization chose for it, such as by a language switch,
+    /// or else the one its browser asks for first.
+    pub(crate) fn of_request(request: &laravel::prelude::Request) -> Self {
+        laravel_rust_localization::current_locale().map_or_else(
+            || Self::of_browser(request.header("accept-language")),
+            |locale| Self::from_code(locale.language()),
+        )
+    }
+
+    /// The package's language a browser's `Accept-Language` header prefers, matched as the framework matches it (RFC
+    /// 4647, by quality, cut off at a sane length); English where it prefers neither.
+    fn of_browser(accept_language: Option<&str>) -> Self {
+        use laravel_rust_localization::PrefersLocale as _;
+
+        let offered: Vec<_> = [Self::German, Self::English]
+            .iter()
+            .filter_map(Self::preferred_locale)
+            .collect();
+        accept_language
+            .and_then(|header| laravel_rust_localization::negotiate(header, &offered))
+            .map_or(Self::English, |locale| Self::from_code(locale.language()))
     }
 
     /// Its language tag (BCP 47), such as `de`, for an application that stores the language of an account.
@@ -74,7 +87,7 @@ pub struct SignUp {
     pub email: EmailAddress,
     /// The hash of the password they chose.
     pub password: PasswordHash,
-    /// The language their browser asked for, for the account's mails.
+    /// The language of the sign-up's request, for the account's mails.
     pub locale: Locale,
 }
 
@@ -392,6 +405,15 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
 
     /// The language of the package's mails to this account.
     fn mail_locale(&self) -> Locale;
+
+    /// The language the account chose for the package's mails, or `None` when it never chose one. The mail with a link
+    /// to sign in then speaks the language of the request that asked for it: the link and its code work only in that
+    /// browser, so the mail speaks to whoever asked. The answer to the request is the same for every address. Every
+    /// other mail speaks [`mail_locale`](Self::mail_locale): a reset link works in any browser, so a stranger's request
+    /// doesn't choose its language. Every account has chosen unless given.
+    fn chosen_mail_locale(&self) -> Option<Locale> {
+        Some(self.mail_locale())
+    }
 
     /// The account that signs in with `email`. Store addresses in lower case, as [`EmailAddress`] gives them.
     ///

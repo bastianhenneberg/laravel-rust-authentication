@@ -30,7 +30,7 @@ use crate::passwords::on_app_url;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
 use crate::two_factor::{self, challenge::SecondFactor};
-use crate::{AuthenticationUser, EmailAddress, Home, MagicLink, Methods, cookies, sessions, throttle, toast};
+use crate::{AuthenticationUser, EmailAddress, Home, Locale, MagicLink, Methods, cookies, sessions, throttle, toast};
 use code::MailCode;
 
 /// The cookie of the browser that asked for a link: encrypted and signed like every cookie of the `web` group.
@@ -94,6 +94,7 @@ pub async fn store<U: AuthenticationUser>(
         browser: browser.clone(),
         origin: Origin::of(request),
         page: laravel::url::route(store::<U>, ())?,
+        locale: Locale::of_request(request),
         contact: (*contact).clone(),
     };
     let email = input.email.clone();
@@ -240,6 +241,8 @@ struct Asking {
     origin: Origin,
     /// The page the link opens.
     page: String,
+    /// The language of the request, for an account that never chose one.
+    locale: Locale,
     contact: SecurityContact,
 }
 
@@ -283,7 +286,7 @@ async fn send<U: AuthenticationUser>(email: &EmailAddress, asking: Asking) -> la
     let url = format!("{}#token={token}", on_app_url(&asking.page));
     mail::to(user.email())
         .queue(MagicLinkMail::new(
-            user.mail_locale(),
+            user.chosen_mail_locale().unwrap_or(asking.locale),
             url,
             code,
             minutes,

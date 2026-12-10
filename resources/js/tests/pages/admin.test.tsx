@@ -52,6 +52,42 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
         );
     });
 
+    it('saves who signs in with a link by mail, and for how many minutes', async () => {
+        onPage(locale, '/super-admin/authentication', { magic_link_minutes: 'Between 5 and 15.' });
+        render(
+            <Settings
+                methods={methods}
+                action="/super-admin/authentication"
+                confirmation={{
+                    action: '/profile/confirm-password',
+                    confirmed: true,
+                    needs_code: false,
+                    passkey: null,
+                }}
+                mail_works
+                passkeys_available
+            />,
+            { wrapper: Ui },
+        );
+        const minutes = screen.getByLabelText(text(locale, 'authentication.settings.magic_link_minutes'));
+        expect(minutes).toHaveProperty('disabled', true);
+        expect(screen.getByText('Between 5 and 15.')).toBeTruthy();
+        expect(screen.getByText(text(locale, 'authentication.settings.magic_link_opens'))).toBeTruthy();
+
+        await userEvent.click(
+            screen.getByLabelText(text(locale, 'authentication.settings.magic_link_with_second_factor')),
+        );
+        await userEvent.clear(minutes);
+        await userEvent.type(minutes, '15');
+        await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.settings.save') }));
+
+        expect(put).toHaveBeenCalledWith(
+            '/super-admin/authentication',
+            { ...methods, magic_link: 'with_second_factor', magic_link_minutes: 15 },
+            expect.anything(),
+        );
+    });
+
     it('says why registering and resetting are off while mail doesn’t go out', () => {
         onPage(locale, '/super-admin/authentication');
         const { rerender } = render(
@@ -70,6 +106,7 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
             { wrapper: Ui },
         );
         expect(screen.queryByText(text(locale, 'authentication.settings.mail_missing'))).toBeNull();
+        expect(screen.queryByText(text(locale, 'authentication.settings.magic_link_mail_missing'))).toBeNull();
 
         rerender(
             <Settings
@@ -87,6 +124,7 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
         );
 
         expect(screen.getByText(text(locale, 'authentication.settings.mail_missing'))).toBeTruthy();
+        expect(screen.getByText(text(locale, 'authentication.settings.magic_link_mail_missing'))).toBeTruthy();
     });
 
     it('says that opening a setting asks for the password, and shows why it was refused', () => {

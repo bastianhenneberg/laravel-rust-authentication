@@ -1114,6 +1114,80 @@ async fn a_german_account_gets_the_code_in_german(app: Application) -> laravel::
 }
 
 #[laravel::test(app = common::create)]
+async fn an_account_without_a_language_gets_the_link_in_the_language_of_the_request(
+    app: Application,
+) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    for (name, locale) in [("Ada", ""), ("Grace", ""), ("Linus", "en")] {
+        let mut user = User::named(name).await?;
+        update!(user { locale: locale }).await?;
+    }
+    let mail = mail::fake();
+
+    for (email, language) in [
+        ("ada@example.com", "de-DE,de;q=0.9"),
+        ("grace@example.com", "en"),
+        ("linus@example.com", "de"),
+    ] {
+        app.post("/magic-link")
+            .header("accept-language", language)
+            .json(json!({ "email": email }))
+            .await
+            .assert_status(202);
+    }
+    mailed::mailed::<MagicLinkMail>(&mail, 3).await;
+
+    let subject_to = |email: &str| {
+        mail.queued::<MagicLinkMail>()
+            .iter()
+            .find(|queued| queued.has_to(email))
+            .map(|queued| queued.subject().to_owned())
+    };
+    assert_eq!(subject_to("ada@example.com").as_deref(), Some("Dein Link zum Anmelden"));
+    assert_eq!(subject_to("grace@example.com").as_deref(), Some("Your link to sign in"));
+    assert_eq!(subject_to("linus@example.com").as_deref(), Some("Your link to sign in"));
+
+    Ok(())
+}
+
+// The header is matched against the package's two languages, never taken as it is: by quality, and English for
+// anything that asks for neither, also for rubbish and for a header far longer than a browser sends...
+#[laravel::test(app = common::create)]
+async fn the_request_language_is_one_of_the_packages_whatever_the_header_holds(
+    app: Application,
+) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let overlong = format!("{},de", "x-".repeat(4000));
+    let headers = [
+        ("en;q=0.2, de;q=0.9", "Dein Link zum Anmelden"),
+        ("de;q=0, fr", "Your link to sign in"),
+        ("\"de\"; q=abc, ;;, de-xx-yy-zz-!!", "Your link to sign in"),
+        (overlong.as_str(), "Your link to sign in"),
+        ("dexter", "Your link to sign in"),
+    ];
+    for (nth, (header, _)) in headers.iter().enumerate() {
+        let mut user = User::named(&format!("Tester{nth}")).await?;
+        update!(user { locale: "" }).await?;
+        let mail = mail::fake();
+
+        app.post("/magic-link")
+            .header("accept-language", *header)
+            .json(json!({ "email": user.email }))
+            .await
+            .assert_status(202);
+        mailed::mailed::<MagicLinkMail>(&mail, 1).await;
+
+        let subject = mail
+            .queued::<MagicLinkMail>()
+            .first()
+            .map(|queued| queued.subject().to_owned());
+        assert_eq!(subject.as_deref(), Some(headers[nth].1), "{nth}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_code_typed_in_a_page_leaves_it_for_good(app: Application) -> laravel::Result<()> {
     allow(&app, MagicLink::Everyone, 10).await?;
     User::named("Ada").await?;

@@ -4,10 +4,11 @@ import { type FormEvent, useEffect } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
-import { type AuthenticationTwoFactor, type PageProps } from '@/wayfinder/pages';
+import { type AuthenticationMagicLink, type AuthenticationTwoFactor, type PageProps } from '@/wayfinder/pages';
 
 import { ConfirmAccess } from '../../../../vendor/authentication/components/ConfirmAccess';
 import { FormSection, PageHeader } from '../../../../vendor/authentication/frame';
@@ -19,6 +20,12 @@ const TWO_FACTOR: Record<AuthenticationTwoFactor, MessageKey> = {
     required: 'authentication.settings.two_factor_required',
 };
 
+const MAGIC_LINK: Record<AuthenticationMagicLink, MessageKey> = {
+    off: 'authentication.settings.magic_link_off',
+    with_second_factor: 'authentication.settings.magic_link_with_second_factor',
+    everyone: 'authentication.settings.magic_link_everyone',
+};
+
 type Switched =
     | 'registration'
     | 'email_verification'
@@ -27,7 +34,7 @@ type Switched =
     | 'new_device_mail'
     | 'passkeys';
 
-// The installation's sign-in settings. Settings the package doesn't offer pages for yet keep their values.
+// The installation's sign-in settings.
 export default function Settings({
     methods,
     action,
@@ -123,6 +130,45 @@ export default function Settings({
                         <FieldDescription>{t('authentication.settings.passkeys_unavailable')}</FieldDescription>
                     )}
                     <FieldError>{props.errors.passkeys}</FieldError>
+                </FormSection>
+
+                <FormSection
+                    title={t('authentication.settings.magic_link')}
+                    description={t('authentication.settings.magic_link_hint')}
+                >
+                    <RadioGroup
+                        value={form.data.magic_link}
+                        onValueChange={(value) => form.setData('magic_link', value as AuthenticationMagicLink)}
+                        aria-label={t('authentication.settings.magic_link')}
+                    >
+                        {(Object.keys(MAGIC_LINK) as AuthenticationMagicLink[]).map((value) => (
+                            <div key={value} className="flex items-center gap-2">
+                                <RadioGroupItem value={value} id={`magic_link_${value}`} />
+                                <Label htmlFor={`magic_link_${value}`}>{t(MAGIC_LINK[value])}</Label>
+                            </div>
+                        ))}
+                    </RadioGroup>
+                    <FieldError>{props.errors.magic_link}</FieldError>
+                    <Field orientation="horizontal" data-disabled={form.data.magic_link === 'off' || undefined}>
+                        <Input
+                            id="magic_link_minutes"
+                            type="number"
+                            min={5}
+                            max={15}
+                            className="w-20"
+                            value={Number.isNaN(form.data.magic_link_minutes) ? '' : form.data.magic_link_minutes}
+                            disabled={form.data.magic_link === 'off'}
+                            onChange={(event) => form.setData('magic_link_minutes', event.target.valueAsNumber)}
+                        />
+                        <FieldLabel htmlFor="magic_link_minutes" className="font-normal">
+                            {t('authentication.settings.magic_link_minutes')}
+                        </FieldLabel>
+                    </Field>
+                    <FieldError>{props.errors.magic_link_minutes}</FieldError>
+                    <FieldDescription>{t('authentication.settings.magic_link_opens')}</FieldDescription>
+                    {!mail_works && (
+                        <FieldDescription>{t('authentication.settings.magic_link_mail_missing')}</FieldDescription>
+                    )}
                 </FormSection>
 
                 <FormSection

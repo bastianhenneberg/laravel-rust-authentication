@@ -333,8 +333,24 @@ laravel-rust-authentication = { version = "0.6", default-features = false, featu
 `AuthenticationUser` für den Benutzertyp umsetzen: seine Adresse, sein Name, ob er sich anmelden darf, die Sprache
 seiner Mails, wie man ihn per Adresse und per Schlüssel findet, die Adressen einer Liste von Konten in einer Abfrage
 (`emails_of`), wie aus einer bestätigten Anmeldung ein Konto wird, ob er andere Konten betreut, welche davon er
-schwächen darf und welche Konten vor ihm verborgen sind (`hidden_accounts`). Dann den Provider registrieren und die
-Routen einhängen:
+schwächen darf und welche Konten vor ihm verborgen sind (`hidden_accounts`). Welche Mail welche Sprache spricht:
+
+- **Der Link zum Anmelden** spricht `chosen_mail_locale`. Für ein Konto, das nie eine Sprache gewählt hat (`None`),
+  spricht er die Sprache der Anfrage, die ihn angefordert hat: die, die die Lokalisierung der Anwendung für diese
+  Anfrage gewählt hat, sonst die, die `Accept-Language` des Browsers bevorzugt, abgeglichen nur gegen Deutsch und
+  Englisch. Link und Code gelten nur in diesem Browser, die Mail spricht also die Person an, die gefragt hat. Die
+  Antwort ist für jede Adresse gleich, und gleich schnell.
+- **Jede andere Mail des Pakets** spricht `mail_locale`: der Link zum Zurücksetzen des Passworts, der Hinweis, dass
+  eine Adresse schon ein Konto hat, und jeder Hinweis zum Konto. (Der Link zum ersten Passwort geht in der eigenen
+  Mail der Anwendung hinaus, in der Sprache, die sie wählt.) Ein Link zum Zurücksetzen gilt in
+  jedem Browser, wer ihn anfordert, wählt also nicht seine Sprache; was ein Konto ohne Sprache bekommt, etwa die
+  Sprache der Installation, sagt die Anwendung in `mail_locale`.
+- **Die Bestätigung einer Registrierung** spricht die Sprache der Anfrage, die das Konto dann übernimmt.
+
+`chosen_mail_locale` antwortet mit `mail_locale`, solange die Anwendung es nicht umsetzt; bis dahin spricht jede Mail
+`mail_locale`.
+
+Dann den Provider registrieren und die Routen einhängen:
 
 ```rust
 use laravel_rust_authentication::AuthenticationServiceProvider;

@@ -305,7 +305,23 @@ laravel-rust-authentication = { version = "0.6", default-features = false, featu
 Implement `AuthenticationUser` for your user type: its address, its name, whether it may sign in, the language of its
 mails, how to find it by address and by key, the addresses of a list of accounts in one query (`emails_of`), how to
 make an account of a confirmed sign-up, whether it looks after other accounts, which of them it may weaken, and which
-accounts are hidden from it (`hidden_accounts`). Then register the provider and mount the routes:
+accounts are hidden from it (`hidden_accounts`). Which language a mail speaks:
+
+- **The link to sign in** speaks `chosen_mail_locale`. For an account that never chose a language (`None`) it speaks
+  the language of the request that asked for it: the one the application's localization chose for that request, else
+  the one the browser's `Accept-Language` prefers, matched against German and English only. The link and its code work
+  only in that browser, so the mail speaks to whoever asked. The answer is the same for every address, and as fast.
+- **Every other mail of the package** speaks `mail_locale`: the link to reset a password, the notice that an address
+  already has an account, and every notice about the account. (The link to a first password goes out in the
+  application's own mail, in the language it chooses.) A reset link works in any browser, so
+  whoever asks for one doesn't choose its language; what an account without a language gets, such as the
+  installation's language, the application says in `mail_locale`.
+- **The confirmation of a sign-up** speaks the language of the sign-up's request, which becomes the account's.
+
+`chosen_mail_locale` answers `mail_locale` unless the application implements it, so every mail speaks `mail_locale`
+until it does.
+
+Then register the provider and mount the routes:
 
 ```rust
 use laravel_rust_authentication::AuthenticationServiceProvider;

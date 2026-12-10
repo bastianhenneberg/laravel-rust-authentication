@@ -78,6 +78,11 @@ impl AuthenticationUser for User {
         }
     }
 
+    /// An empty locale: the account never chose one.
+    fn chosen_mail_locale(&self) -> Option<Locale> {
+        (!self.locale.is_empty()).then(|| self.mail_locale())
+    }
+
     async fn find_by_email(email: &EmailAddress) -> laravel::Result<Option<Self>> {
         User::query().filter(User::email.eq(email.as_str())).first().await
     }

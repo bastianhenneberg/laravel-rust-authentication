@@ -114,6 +114,27 @@ async fn every_address_gets_the_same_answer(app: Application) -> laravel::Result
     Ok(())
 }
 
+// A reset link works in any browser, so whoever asks for one doesn't choose its language, unlike a link to sign in...
+#[laravel::test(app = common::create)]
+async fn a_reset_link_speaks_the_accounts_language_whatever_the_request_asks_for(
+    app: Application,
+) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada { locale: "" }).await?;
+    let mail = mail::fake();
+
+    app.post("/forgot-password")
+        .header("accept-language", "de")
+        .json(json!({ "email": "ada@example.com" }))
+        .await
+        .assert_status(202);
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
+
+    mail.assert_queued_where::<ResetPasswordLink>(|queued| queued.subject() == "Choose a new password");
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn reset_with_other_letter_case(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;

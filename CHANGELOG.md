@@ -4,6 +4,43 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.8.1] - 2026-12-10
+
+The settings page sets who signs in with a link by mail, and for how many minutes; and that link's mail speaks the
+language of the request where the account never chose one.
+
+### Upgrading
+
+1. Run `laravel authentication:ui` for the pages: the settings page has a section for the link by mail.
+2. Optionally implement `AuthenticationUser::chosen_mail_locale` and answer `None` for an account that never chose a
+   language. Without it, every mail keeps speaking `mail_locale`, as before.
+
+### Added
+
+- The settings page has a section for the link by mail: nobody, accounts with a second factor, or every account, and
+  the minutes a link works (5 to 15). It saves through `PUT /authentication` as the JSON client and an MCP tool do, so
+  links for every account and more than 10 minutes ask for sudo and go into the security log there too.
+- `AuthenticationUser::chosen_mail_locale`, with a default that answers `mail_locale`: `None` lets the mail with a link
+  to sign in speak the language of the request that asked for it, since the link and its code work only in that
+  browser. That is the language the application's localization chose for the request, or else the one its
+  `Accept-Language` asks for first. The answer and its timing stay the same for every address; only the mail, which
+  goes to a known account only, changes. Every other mail of the package keeps speaking `mail_locale`: the reset
+  link, the notice that an address has an account and every notice about the account. A reset link works in any
+  browser, so whoever asks for one doesn't choose its language. The README lists which mail speaks which language.
+
+### Changed
+
+- A sign-up takes the language the application's localization chose for its request, such as by a language switch,
+  and the browser's `Accept-Language` only without one.
+- `Accept-Language` is matched against the package's two languages as the framework matches it (RFC 4647, by quality,
+  cut off at a sane length), instead of looking at the start of its first entry: `en;q=0.2, de` asks for German,
+  `dexter` for neither, so English.
+
+### Semver
+
+A patch release: a trait method with a default, new texts of the pages and a new section on one page. `cargo
+semver-checks` finds nothing to break.
+
 ## [0.8.0] - 2026-12-10
 
 The mail with a sign-in link carries a code of six digits besides it, for a mail read on another device than the one

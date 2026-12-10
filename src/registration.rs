@@ -163,7 +163,7 @@ pub async fn store<U: AuthenticationUser>(
 
     // Hashed in every case, so an address with an account doesn't answer faster...
     let password = hash::make(normalized(&registration.password)).await?;
-    let locale = Locale::of_browser(request.header("accept-language"));
+    let locale = Locale::of_request(request);
     let existing = U::find_by_email(email).await?;
 
     // Without a mail nothing is kept: a sign-up without a link can't be confirmed...

@@ -671,6 +671,71 @@ fn page_settings(registration: bool, magic_link: &str) -> Value {
 }
 
 #[laravel::test(app = common::create)]
+async fn the_page_saves_who_signs_in_with_a_link_and_opening_it_needs_sudo(app: Application) -> laravel::Result<()> {
+    let ada = common::User::named("Ada").await?;
+    let eve = common::User::named("Eve").await?;
+    let with_minutes = |magic_link: &str, minutes: u8| {
+        let mut settings = page_settings(false, magic_link);
+        settings["magic_link_minutes"] = json!(minutes);
+        settings
+    };
+    let put = |settings: Value| {
+        app.put("/super-admin/authentication")
+            .header("accept", "application/json")
+            .json(settings)
+    };
+
+    put(with_minutes("everyone", 15)).await.assert_unauthorized();
+    put(with_minutes("everyone", 15))
+        .acting_as(&eve)
+        .await
+        .assert_not_found();
+    put(with_minutes("everyone", 16))
+        .acting_as(&ada)
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["magic_link_minutes"]);
+    put(with_minutes("all", 10))
+        .acting_as(&ada)
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["magic_link"]);
+    put(with_minutes("everyone", 10))
+        .acting_as(&ada)
+        .await
+        .assert_status(423);
+    put(with_minutes("with_second_factor", 15))
+        .acting_as(&ada)
+        .await
+        .assert_status(423);
+    assert_eq!(read(&app).await?.magic_link(), MagicLink::Off);
+
+    put(with_minutes("with_second_factor", 5))
+        .acting_as(&ada)
+        .await
+        .assert_no_content();
+    let methods = read(&app).await?;
+    assert_eq!(methods.magic_link(), MagicLink::WithSecondFactor);
+    assert_eq!(methods.magic_link_minutes().as_minutes(), 5);
+
+    put(with_minutes("everyone", 15))
+        .with_cookies_from(&signed_in_with_sudo(&app).await)
+        .await
+        .assert_no_content();
+    let methods = read(&app).await?;
+    assert_eq!(methods.magic_link(), MagicLink::Everyone);
+    assert_eq!(methods.magic_link_minutes().as_minutes(), 15);
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::SettingLoosened))
+        .filter(SecurityEvent::user_id.eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(logged, 2);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn a_saved_change_is_dispatched_with_the_settings_before_and_after(app: Application) -> laravel::Result<()> {
     common::User::named("Ada").await?;
     let sudo = signed_in_with_sudo(&app).await;
