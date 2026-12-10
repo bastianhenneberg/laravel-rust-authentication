@@ -4,9 +4,11 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
-## [0.11.0] - Unreleased
+## [0.11.0] - 2026-12-10
 
-The package runs on laravel-rust-localization 0.4, which keeps the texts of a part a build leaves out apart.
+The package runs on laravel-rust-localization 0.4, which keeps the texts of a part a build leaves out apart. A minor
+release although nothing else changes: the package and the application have to share one laravel-rust-localization,
+and with two versions in one build the package's texts silently stay English.
 
 ### Upgrading
 
