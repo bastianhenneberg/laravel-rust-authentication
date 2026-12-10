@@ -109,8 +109,13 @@ einem Link per Mail und Passkeys. [English](README.md)
   Stunde und Adresse bleiben einem Ratenden 25 Versuche je Stunde und höchstens 100 zwischen zwei Anmeldungen des
   Inhabers, mit je eins zu einer Million. Meldet sich der Inhaber täglich an, sind das bis zu 100 am Tag, rund 3,6 %
   im Jahr bei einem Konto, das der Code ohne zweiten Faktor anmeldet. Ein Versuch führt für eine Adresse ohne Konto
-  dieselben Abfragen aus, und das Protokoll eines falschen Codes entsteht nach der Antwort, so verrät die Antwortzeit
-  nicht, welche Adressen ein Konto haben. Was keine Bindung verhindert: Jemand fordert einen Link an die Adresse
+  dieselben Abfragen aus, und das Protokoll eines falschen Codes entsteht neben der Antwort, die nicht darauf wartet.
+  Übrig bleiben etwa 1,5 ms: Bei einem Konto schreibt die Datenbank die Zähler beim Commit auf die Platte, ohne Konto
+  ändert sich nichts. Das braucht viele Proben in einem schnellen Netz, und jede Probe braucht einen Link, also eine
+  Mail an das echte Konto (fünf je Stunde). Der Eintrag eines falschen Codes geht nach bestem Bemühen ins Protokoll:
+  Hält der Server an, bevor er geschrieben ist, fehlt er, die vor der Antwort gezählten Versuche fehlen nie. Den
+  falschen Code, der die Codes des Kontos sperrt, und die Sperre protokolliert der Server vor der Antwort, dieser
+  Eintrag geht nicht verloren. Was keine Bindung verhindert: Jemand fordert einen Link an die Adresse
   eines anderen an und bringt ihn dazu, den Code vorzulesen. Die Mail sagt darum, ihn nur auf dem Host der Anwendung
   einzugeben, wo man gerade angefragt hat, und ihn niemandem zu nennen, und ein zweiter Faktor folgt trotzdem.
   Falsche Codes, die Sperre und die Anmeldung mit einem Code werden protokolliert.

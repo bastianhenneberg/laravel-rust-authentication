@@ -100,8 +100,11 @@ pub async fn update<U: AuthenticationUser>(
     let origin = Origin::of(request);
     let tried = TriedCode::of(&browser, &code).await?;
     if !tried.is_right() {
-        let user_id = tried.user_id();
-        laravel::task::background(async move { wrong_code(user_id, &origin).await })?;
+        match tried.account() {
+            Some(user_id) if tried.stops_the_codes() => codes_stopped(user_id, &origin).await?,
+            Some(user_id) => laravel::task::background(async move { code_failed(user_id, &origin).await })?,
+            None => {}
+        }
         invalid!(code => INVALID_CODE);
     }
     let Some(user) = tried.spend::<U>().await? else {
@@ -166,6 +169,8 @@ struct TriedCode {
     link: Option<OpenLink>,
     /// Whether the typed code is the link's, and was checked.
     right: bool,
+    /// The account's wrong codes in a row, this try counted.
+    tries: i64,
 }
 
 impl TriedCode {
@@ -187,7 +192,8 @@ impl TriedCode {
             .filter(col("code_failures").lt(TRIES_PER_CODE))
             .update(values! { code_failures: col("authentication_magic_links.code_failures") + 1 })
             .await?;
-        let counted = account_may_try(if counted > 0 { user_id } else { NONE }).await?;
+        let tries = count_a_try(if counted > 0 { user_id } else { NONE }).await?;
+        let counted = tries.is_some_and(|tries| tries <= MOST_FAILURES);
         let right = same_hash(&stored, &code.hash_for(browser)) && counted;
 
         Ok(Self {
@@ -198,6 +204,7 @@ impl TriedCode {
                 email,
             }),
             right,
+            tries: tries.unwrap_or_default(),
         })
     }
 
@@ -213,39 +220,44 @@ impl TriedCode {
         }
     }
 
-    fn user_id(&self) -> Option<i64> {
+    /// The account this try was counted for.
+    fn account(&self) -> Option<i64> {
         self.link.as_ref().map(|link| link.user_id)
     }
+
+    /// Whether this try was the one that stopped the account's codes: the database counts one at a time, so only one
+    /// try sees the count reach the limit.
+    fn stops_the_codes(&self) -> bool {
+        self.link.is_some() && self.tries == MOST_FAILURES
+    }
 }
 
-/// Logs a wrong code for the account it was tried at, and that its codes stopped, the one time they do. Runs after the
-/// answer, so the answer takes as long for an address without an account.
-async fn wrong_code(user_id: Option<i64>, origin: &Origin) -> laravel::Result<()> {
-    let Some(user_id) = user_id else {
-        return Ok(());
-    };
+/// Logs a wrong code for the account it was tried at. Runs beside the answer, which doesn't wait for it, so the
+/// answer takes as long for an address without an account; best effort, so an entry is lost if the server stops before
+/// it is written. The count it notes was made before the answer and is never lost.
+async fn code_failed(user_id: i64, origin: &Origin) -> laravel::Result<()> {
+    security_log::record(user_id, Kind::MagicCodeFailed, origin).await
+}
+
+/// Logs the wrong code that stopped the account's codes, and the stop, before the answer: it comes once in 100 tries,
+/// and the owner must find it in the log.
+async fn codes_stopped(user_id: i64, origin: &Origin) -> laravel::Result<()> {
     security_log::record(user_id, Kind::MagicCodeFailed, origin).await?;
-    let stopped = db::table(ACCOUNTS)
+    db::table(ACCOUNTS)
         .filter(col("user_id").eq(user_id))
-        .filter(col("code_failures").ge(MOST_FAILURES))
-        .filter(col("codes_stopped_at").is_null())
         .update(values! { codes_stopped_at: Timestamp::from(laravel::now()) })
         .await?;
-    if stopped > 0 {
-        tracing::warn!(
-            user = user_id,
-            "100 wrong codes in a row stopped the account's codes from the mail."
-        );
-        security_log::record(user_id, Kind::MagicCodesStopped, origin).await?;
-    }
+    tracing::warn!(
+        user = user_id,
+        "100 wrong codes in a row stopped the account's codes from the mail."
+    );
 
-    Ok(())
+    security_log::record(user_id, Kind::MagicCodesStopped, origin).await
 }
 
-/// Counts a try at the codes of the account `user_id`, and whether it may still be checked: the database adds one at a
-/// time, so each of parallel tries sees a count of its own or a higher one. For [`NONE`] the same statements find no
-/// row.
-async fn account_may_try(user_id: i64) -> laravel::Result<bool> {
+/// Counts a try at the codes of the account `user_id`, and gives the account's count: the database adds one at a time,
+/// so each of parallel tries sees a count of its own or a higher one. For [`NONE`] the same statements find no row.
+async fn count_a_try(user_id: i64) -> laravel::Result<Option<i64>> {
     db::table(ACCOUNTS)
         .filter(col("user_id").eq(user_id))
         .update(values! {
@@ -253,16 +265,14 @@ async fn account_may_try(user_id: i64) -> laravel::Result<bool> {
             updated_at: Timestamp::from(laravel::now()),
         })
         .await?;
-    let tries = db::table(ACCOUNTS)
+    db::table(ACCOUNTS)
         .filter(col("user_id").eq(user_id))
         .value::<i64>("code_failures")
-        .await?;
-
-    Ok(tries.is_some_and(|tries| tries <= MOST_FAILURES))
+        .await
 }
 
-/// Makes sure the account has the row its wrong codes are counted in, before a code is mailed to it: the work after
-/// the answer does it, so a try at the code costs the same for every address.
+/// Makes sure the account has the row its wrong codes are counted in, before a code is mailed to it: the work beside
+/// the answer to a link's request does it, so a try at the code runs the same statements for every address.
 pub(super) async fn count_for(user_id: i64) -> laravel::Result<()> {
     let now = Timestamp::from(laravel::now());
     db::table(ACCOUNTS)

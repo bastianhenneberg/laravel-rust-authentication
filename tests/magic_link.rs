@@ -833,23 +833,18 @@ async fn a_try_takes_the_same_statements_however_many_links_and_for_an_address_w
     let [one, many, none] = <[Vec<String>; 3]>::try_from(tries).unwrap();
 
     assert_eq!(one, many, "three links cost what one does");
-    // What the answer waits for is the same for an address without an account; only the log after it differs.
+    // What the answer waits for is the same for an address without an account; only the log beside it differs.
     let of_the_code = |statements: &[String]| -> Vec<String> {
         statements
             .iter()
             .filter(|sql| sql.contains(TABLE) || sql.contains("authentication_accounts"))
-            .filter(|sql| !sql.contains("codes_stopped_at"))
             .cloned()
             .collect()
     };
     assert_eq!(of_the_code(&one).len(), 4);
     assert_eq!(of_the_code(&one), of_the_code(&many));
     assert_eq!(of_the_code(&one), of_the_code(&none));
-    assert_eq!(
-        none.len() + 2,
-        one.len(),
-        "the log and the check for the stop, after the answer"
-    );
+    assert_eq!(none.len() + 1, one.len(), "the log, beside the answer");
 
     Ok(())
 }
@@ -932,7 +927,11 @@ async fn a_hundred_wrong_codes_in_a_row_stop_the_accounts_codes_until_a_link_sig
     let asked = ask(&app, "ada@example.com", None).await;
     let code = mailed_code(&mail, 1).await;
     assert_code_refused(&type_code(&app, Some(&asked), &other_than(&code)).await, INVALID_CODE);
-    logged(&ada, 3).await?;
+    // The stop is in the log once the answer is there, not only some time after it...
+    assert_eq!(
+        kinds_of(&ada).await?,
+        [Kind::MagicLinkSent, Kind::MagicCodeFailed, Kind::MagicCodesStopped]
+    );
     assert_eq!(code_failures(&ada).await?, (100, true));
     // Even the right code of a new link, from another browser...
     app.travel(61.seconds());

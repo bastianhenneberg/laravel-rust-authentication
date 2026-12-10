@@ -99,7 +99,12 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   address a guesser gets 25 tries an hour, and at most 100 between two sign-ins of the owner, at one in a million
   each. An owner who signs in every day thus allows up to 100 a day, about 3.6 % a year for an account the code signs
   in without a second factor. A try runs the same statements for an address without an account, and the log of a
-  wrong code is written after the answer, so its time doesn't tell which addresses have one. What no binding stops is
+  wrong code is written beside the answer, which doesn't wait for it. What is left is about 1.5 ms: for an account
+  the database writes the counts to disk at the commit, for no account it changes nothing. That takes many probes on
+  a fast network, and each probe needs a link, so a mail to the real account (five an hour). The entry for a wrong
+  code is best effort: if the server stops before it is written, it is lost, while the count, made before the answer,
+  never is. The wrong code that stops the account's codes, and the stop, are logged before the answer, so that entry
+  can't be lost. What no binding stops is
   someone who asks for a link to another's address and gets them to read out the code: the mail says to type it only
   on the application's host, where one just asked, and to tell it to no one, and a second factor still follows. Wrong
   codes, the stop and signing in with a code are logged.
