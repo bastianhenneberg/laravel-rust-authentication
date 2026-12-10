@@ -56,20 +56,22 @@ fn every_setting_is_one_the_package_acts_on() {
         .collect();
     names.sort_unstable();
 
-    assert_eq!(
-        names,
-        [
-            "email_verification",
-            "magic_link",
-            "magic_link_minutes",
-            "managers_need_second_factor",
-            "new_device_mail",
-            "passkeys",
-            "password_reset",
-            "registration",
-            "two_factor",
-        ]
-    );
+    // A build without passkeys has no switch for them.
+    let expected: Vec<&str> = [
+        "email_verification",
+        "magic_link",
+        "magic_link_minutes",
+        "managers_need_second_factor",
+        "new_device_mail",
+        "passkeys",
+        "password_reset",
+        "registration",
+        "two_factor",
+    ]
+    .into_iter()
+    .filter(|name| *name != "passkeys" || cfg!(feature = "passkeys"))
+    .collect();
+    assert_eq!(names, expected);
 }
 
 #[laravel::test(app = common::create)]

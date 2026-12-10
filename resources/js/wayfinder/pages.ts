@@ -103,9 +103,10 @@ magic_link_minutes: number,
  */
 new_device_mail: boolean, 
 /**
- * Whether people may add passkeys and sign in with them without a password.
+ * Whether people may add passkeys and sign in with them without a password. A build without the `passkeys`
+ * feature reads it as off and leaves it out, so no client shows a switch for something it can't have.
  */
-passkeys: boolean, };
+passkeys?: boolean, };
 
 /**
  * A passkey of an account, as a list shows it; never its key.

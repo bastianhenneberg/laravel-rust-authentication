@@ -15,6 +15,7 @@ import { onPage, text, Ui } from '../ui';
 const visit = vi.spyOn(router, 'visit');
 const reload = vi.spyOn(router, 'reload');
 const patch = vi.spyOn(router, 'patch');
+const put = vi.spyOn(router, 'put');
 const destroy = vi.spyOn(router, 'delete');
 const request = vi.spyOn(http.getClient(), 'request');
 
@@ -58,7 +59,7 @@ function sent(nth: number) {
 beforeEach(() => {
     vi.stubGlobal('PublicKeyCredential', FakeCredential);
     Object.defineProperty(navigator, 'credentials', { value: { get, create }, configurable: true });
-    for (const spy of [visit, reload, patch, destroy, request, get, create]) {
+    for (const spy of [visit, reload, patch, put, destroy, request, get, create]) {
         spy.mockClear();
     }
     FakeCredential.signalUnknownCredential.mockClear();
@@ -369,21 +370,22 @@ describe.each(['de', 'en'])('the passkeys of the account (%s)', (locale) => {
         expect(screen.getByText(text(locale, 'authentication.settings.two_factor_hint_passkeys'))).toBeTruthy();
     });
 
-    it('offers nothing of passkeys in a build without them', () => {
+    // Such a build leaves `passkeys` out of the settings it sends, and the page sends none back.
+    it('offers nothing of passkeys in a build without them', async () => {
         onPage(locale, '/super-admin/authentication');
+        const methods = {
+            registration: false,
+            email_verification: true,
+            password_reset: true,
+            two_factor: 'optional' as const,
+            managers_need_second_factor: true,
+            magic_link: 'off' as const,
+            magic_link_minutes: 10,
+            new_device_mail: true,
+        };
         render(
             <Settings
-                methods={{
-                    registration: false,
-                    email_verification: true,
-                    password_reset: true,
-                    two_factor: 'optional',
-                    managers_need_second_factor: true,
-                    magic_link: 'off',
-                    magic_link_minutes: 10,
-                    new_device_mail: true,
-                    passkeys: false,
-                }}
+                methods={methods}
                 action="/super-admin/authentication"
                 confirmation={{
                     action: '/profile/confirm-password',
@@ -402,5 +404,8 @@ describe.each(['de', 'en'])('the passkeys of the account (%s)', (locale) => {
         expect(screen.queryByLabelText(text(locale, 'authentication.settings.passkeys_on'))).toBeNull();
         expect(screen.queryByText(text(locale, 'authentication.settings.passkeys_unavailable'))).toBeNull();
         expect(document.body.textContent).not.toMatch(/passkey/i);
+
+        await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.settings.save') }));
+        expect(put).toHaveBeenCalledWith('/super-admin/authentication', methods, expect.anything());
     });
 });

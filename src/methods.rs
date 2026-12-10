@@ -132,7 +132,10 @@ pub struct Methods {
     magic_link_minutes: LinkLifetime,
     /// Whether an account's owner gets a mail when it signs in on a device it wasn't signed in on before.
     new_device_mail: bool,
-    /// Whether people may add passkeys and sign in with them without a password.
+    /// Whether people may add passkeys and sign in with them without a password. A build without the `passkeys`
+    /// feature reads it as off and leaves it out, so no client shows a switch for something it can't have.
+    #[cfg_attr(not(feature = "passkeys"), serde(skip_serializing))]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional))]
     passkeys: bool,
 }
 
@@ -562,7 +565,7 @@ impl Methods {
                 closed.magic_link_minutes,
             ),
             new_device_mail: entries.get("new_device_mail", defaults.new_device_mail, closed.new_device_mail),
-            passkeys: entries.get("passkeys", defaults.passkeys, closed.passkeys),
+            passkeys: cfg!(feature = "passkeys") && entries.get("passkeys", defaults.passkeys, closed.passkeys),
         };
 
         let read = if read.holds_back_managers() {

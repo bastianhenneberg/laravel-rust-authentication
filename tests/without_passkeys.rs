@@ -54,6 +54,29 @@ async fn without_the_feature_there_are_no_passkeys(app: Application) -> laravel:
     Ok(())
 }
 
+// Stored as a build with them may have left them, or as an application switches them on in a migration...
+#[laravel::test(app = common::create)]
+async fn passkeys_stored_as_on_are_off_and_unnamed(app: Application) -> laravel::Result<()> {
+    app.scope(Methods::current).await?;
+    db::table("features")
+        .filter(db::col("name").eq("authentication_methods"))
+        .update(values! { value: json!({ "passkeys": true }).to_string() })
+        .await?;
+
+    let methods = app.scope(Methods::current).await?;
+    assert!(!methods.passkeys());
+    // ...so the settings page, a JSON client or an MCP tool shows no switch for them.
+    assert_eq!(serde_json::to_value(methods)?.get("passkeys"), None);
+
+    let switched_on = app
+        .scope(async || Methods::current().await?.with_passkeys(true).save_without_sudo().await)
+        .await;
+    let refused = switched_on.err().map_or_default(|error| error.to_string());
+    assert!(refused.contains(PASSKEYS_UNAVAILABLE), "{refused}");
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn a_reset_takes_the_passkeys_left_behind_along(app: Application) -> laravel::Result<()> {
     let bob = User::named("Bob").await?;

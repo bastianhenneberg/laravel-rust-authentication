@@ -4,6 +4,29 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.10.0] - 2026-12-10
+
+A build without the `passkeys` feature no longer shows or saves passkeys as switched on, wherever the setting came from.
+A minor release: the settings page's prop `methods` lacks `passkeys` in such a build, and its TypeScript type has it as
+optional.
+
+### Upgrading
+
+1. Raise the version to `0.10` in `Cargo.toml`.
+2. Run `laravel authentication:ui` for the settings page, which now reads `methods.passkeys` as optional, and
+   `wayfinder:generate` for the new type.
+3. Code of your own that reads `AuthenticationMethods.passkeys`, or the `passkeys` of `Methods` as JSON, takes a missing
+   one as off. `Methods::passkeys` in Rust stays as it was.
+
+### Changed
+
+- Without the feature, `Methods` reads passkeys as off and leaves the field out when serialized, so neither the settings
+  page, the JSON client nor an MCP tool shows it; switching them on is refused even where they were stored as on, by a
+  build with them or by an application's migration. Saving settings in such a build drops the stored value, so a later
+  build with the feature starts with passkeys off.
+- In TypeScript, `AuthenticationMethods.passkeys` is optional, as a build without them sends none.
+- The README's examples name version 0.10.
+
 ## [0.9.0] - 2026-12-10
 
 A build without the `passkeys` feature shows no passkeys on the settings page either.

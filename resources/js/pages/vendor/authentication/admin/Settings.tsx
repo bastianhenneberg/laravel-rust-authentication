@@ -64,7 +64,7 @@ export default function Settings({
             <Field orientation="horizontal" data-disabled={disabled || undefined}>
                 <Switch
                     id={name}
-                    checked={form.data[name]}
+                    checked={form.data[name] ?? false}
                     disabled={disabled}
                     onCheckedChange={(on) => form.setData(name, on)}
                 />
