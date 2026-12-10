@@ -94,6 +94,21 @@ einem Link per Mail und Passkeys. [English](README.md)
   neues Passwort und `revoke_everything` verwerfen sie. Die Datenbank kennt das Token und das Cookie des Browsers nur
   als SHA-256. Die Benutzung wird protokolliert, und die Sitzung bekommt eine neue ID, auch wenn der Code noch folgt.
   Er kommt an der Sperre für neue Geräte vorbei, wie ein Zurücksetzen: Er beweist das Postfach, nicht das Passwort.
+- **Anmelden mit dem Code aus der Mail**, für eine Mail, die auf einem anderen Gerät gelesen wird als dem, das sich
+  anmeldet. Die Mail mit dem Link trägt auch einen Code aus sechs Ziffern aus der Zufallsquelle des Systems (NIST SP
+  800-63B-4 §3.1.3.1), jeder Code gleich wahrscheinlich; die Seite, die den Link angefordert hat, nimmt ihn an, und
+  `POST /magic-link/code` meldet damit an wie der Link: einmal, so lange wie der Link, mit demselben zweiten Faktor
+  danach und nur in dem Browser, der angefragt hat. Die Datenbank kennt SHA-256 aus dem Cookie dieses Browsers und dem
+  Code zusammen, das niemand ohne das Cookie bilden kann, auch nicht aus einer Kopie der Datenbank; verglichen in
+  konstanter Zeit. Jeder Versuch wird gezählt, bevor er geprüft wird, so kommen parallele Rateversuche nicht vorbei:
+  fünf falsche verbrauchen den Code eines Links (der Link gilt weiter), und 100 in Folge sperren die Codes des Kontos
+  aus jedem Browser, bis es sich wieder anmeldet, gleich wie (NIST SP 800-63B-4 §3.2.2), dazu sechs Versuche je
+  Minute und Client. Die Sperre hält nur die Codes auf, nie den Link, das Passwort oder Passkeys, so sperrt ein
+  Ratender den Inhaber nicht aus. Bei fünf Mails je Stunde und Adresse bleiben einem Ratenden 25 Versuche je Stunde
+  und 100 insgesamt, mit je eins zu einer Million. Was keine Bindung verhindert: Jemand fordert einen Link an die Adresse
+  eines anderen an und bringt ihn dazu, den Code vorzulesen. Die Mail sagt darum, ihn nur auf dem Host der Anwendung
+  einzugeben, wo man gerade angefragt hat, und ihn niemandem zu nennen, und ein zweiter Faktor folgt trotzdem.
+  Falsche Codes, die Sperre und die Anmeldung mit einem Code werden protokolliert.
 - **Passkeys** (WebAuthn Level 3), mit dem Feature `passkeys` (standardmäßig an), solange die Einstellungen sie
   einschalten und `APP_URL` HTTPS mit Domainnamen ist, oder localhost während der Entwicklung. Ein Konto fügt auf seiner Sicherheitsseite nach Sudo einen hinzu, mit einem
   Namen seiner Wahl, höchstens 20; benennt ihn jederzeit um und entfernt ihn nach Sudo, was seine anderen Browser
@@ -368,6 +383,8 @@ Auf Deutsch, für `lang/de/validation.json`:
     "authentication_invalid_first_password_link": "Dieser Link zum ersten Passwort gilt nicht mehr. Bitte um einen neuen Link.",
     "authentication_invalid_magic_link": "Dieser Link zum Anmelden gilt nicht mehr. Fordere einen neuen an.",
     "authentication_magic_link_other_browser": "Öffne diesen Link in dem Browser, in dem du ihn angefordert hast.",
+    "authentication_invalid_magic_code": "Mit diesem Code meldest du dich nicht an. Prüfe ihn oder fordere einen neuen Link an.",
+    "authentication_magic_code_other_browser": "Gib den Code in dem Browser ein, in dem du den Link angefordert hast.",
     "authentication_wrong_password": "Das Passwort ist falsch.",
     "authentication_confirm_first": "Bestätige zuerst dein Passwort.",
     "authentication_not_confirmed": "Diese Registrierung lässt sich mit diesem Passwort nicht bestätigen.",

@@ -16,6 +16,7 @@ use crate::device::{self, KnownDevice};
 use crate::events::{DeviceForgotten, LockedOut, SignInFailed, SignInRefused, SignedIn};
 use crate::known_password;
 use crate::lockout::{self, Failure};
+use crate::magic_link;
 use crate::mail::{ForgottenDevice, NewDeviceSignIn, NewDevicesLockedOut, SecurityContact};
 use crate::password_rules;
 use crate::remember;
@@ -334,6 +335,7 @@ impl<U: AuthenticationUser> Verified<U> {
 
         let new_device = self.device.is_none();
         security_log::record(user_id, Kind::SignedIn, &self.origin).await?;
+        magic_link::code::start_anew(user_id).await?;
         SignedIn { user_id, new_device }.dispatch().await?;
         if new_device {
             tell_of_new_device(&self.user, &self.origin).await?;

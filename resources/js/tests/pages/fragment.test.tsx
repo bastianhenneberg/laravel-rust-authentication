@@ -145,7 +145,9 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
 
     it('signs in with the token of a sign-in link only at the press of the button, and takes it out of the address bar', async () => {
         opened('#token=def456', '/magic-link');
-        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" login="/login" />, { wrapper: Ui });
+        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" code={null} login="/login" />, {
+            wrapper: Ui,
+        });
 
         const button = await screen.findByRole('button', { name: text(locale, 'authentication.magic_link.redeem') });
         expect(replace).toHaveBeenCalledWith(expect.objectContaining({ url: '/magic-link' }));
@@ -158,7 +160,9 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
 
     it('takes a sign-in link opened in the tab that already shows its page', async () => {
         opened('', '/magic-link');
-        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" login="/login" />, { wrapper: Ui });
+        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" code={null} login="/login" />, {
+            wrapper: Ui,
+        });
         expect(await screen.findByLabelText(text(locale, 'authentication.magic_link.email'))).toBeTruthy();
 
         opened('#token=ghi012', '/magic-link');
@@ -172,7 +176,9 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
 
     it('keeps a sign-in link when the fragment empties afterwards', async () => {
         opened('', '/magic-link');
-        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" login="/login" />, { wrapper: Ui });
+        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" code={null} login="/login" />, {
+            wrapper: Ui,
+        });
         opened('#token=jkl345', '/magic-link');
         window.dispatchEvent(new HashChangeEvent('hashchange'));
         await screen.findByRole('button', { name: text(locale, 'authentication.magic_link.redeem') });
@@ -214,14 +220,16 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
         confirmation.unmount();
 
         opened('', '/magic-link');
-        const ask = render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" login="/login" />, {
+        const ask = render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" code={null} login="/login" />, {
             wrapper: Ui,
         });
         await leaving(text(locale, 'authentication.magic_link.back'), '/login');
         ask.unmount();
 
         opened('#token=def456', '/magic-link');
-        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" login="/login" />, { wrapper: Ui });
+        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" code={null} login="/login" />, {
+            wrapper: Ui,
+        });
         await screen.findByRole('button', { name: text(locale, 'authentication.magic_link.redeem') });
         await leaving(text(locale, 'authentication.magic_link.back'), '/login');
 
@@ -230,12 +238,47 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
 
     it('asks for a sign-in link when the page is opened without one', async () => {
         opened('', '/magic-link');
-        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" login="/login" />, { wrapper: Ui });
+        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" code={null} login="/login" />, {
+            wrapper: Ui,
+        });
 
         await userEvent.type(screen.getByLabelText(text(locale, 'authentication.magic_link.email')), 'ada@example.com');
         await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.magic_link.submit') }));
 
         expect(post).toHaveBeenCalledWith('/magic-link', { email: 'ada@example.com' }, expect.anything());
         expect(screen.getByRole('link', { name: text(locale, 'authentication.magic_link.back') })).toBeTruthy();
+    });
+
+    it('takes the code from the mail in the browser that asked for a link, and still sends a new link', async () => {
+        opened('', '/magic-link');
+        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" code="/magic-link/code" login="/login" />, {
+            wrapper: Ui,
+        });
+
+        expect(screen.getByText(text(locale, 'authentication.magic_link.code_title'))).toBeTruthy();
+        expect(screen.getByText(text(locale, 'authentication.magic_link.code_description'))).toBeTruthy();
+        const signIn = screen.getByRole('button', { name: text(locale, 'authentication.magic_link.code_submit') });
+        expect(signIn.hasAttribute('disabled')).toBe(true);
+        await userEvent.type(screen.getByLabelText(text(locale, 'authentication.magic_link.code')), '123456');
+        await userEvent.click(signIn);
+
+        expect(post).toHaveBeenCalledWith('/magic-link/code', { code: '123456' }, expect.anything());
+
+        await userEvent.type(screen.getByLabelText(text(locale, 'authentication.magic_link.email')), 'ada@example.com');
+        await userEvent.click(
+            screen.getByRole('button', { name: text(locale, 'authentication.magic_link.submit_again') }),
+        );
+
+        expect(post).toHaveBeenCalledWith('/magic-link', { email: 'ada@example.com' }, expect.anything());
+    });
+
+    it('shows no code field in a browser that asked for no link', () => {
+        opened('', '/magic-link');
+        render(<MagicLink action="/magic-link" redeem="/magic-link/redeem" code={null} login="/login" />, {
+            wrapper: Ui,
+        });
+
+        expect(screen.queryByLabelText(text(locale, 'authentication.magic_link.code'))).toBeNull();
+        expect(screen.getByText(text(locale, 'authentication.magic_link.title'))).toBeTruthy();
     });
 });

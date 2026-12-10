@@ -4,6 +4,48 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.8.0] - 2026-12-10
+
+The mail with a sign-in link carries a code of six digits besides it, for a mail read on another device than the one
+signing in.
+
+### Upgrading
+
+1. Run `laravel migrate`: a new migration adds the code's columns to `authentication_magic_links` and the count of
+   wrong codes to `authentication_accounts`. Links mailed before it have no code and keep working as links.
+2. Run `laravel authentication:ui` for the pages: the magic link page takes the code once the browser asked for a
+   link, and the security log names the three new entries.
+3. Translate the two new messages, `authentication_invalid_magic_code` and `authentication_magic_code_other_browser`
+   (the README has them in German).
+
+### Added
+
+- `POST /magic-link/code` signs in with the code from a link's mail, only in the browser that asked for the link,
+  once and for the link's minutes, with the second factor after it as for the link. Five wrong tries spend a link's
+  code, 100 in a row stop the account's codes until it signs in again, in any way (NIST SP 800-63B-4 §3.2.2), and a
+  client gets six tries a minute. The stop never touches the link, the password or passkeys. The database keeps the
+  code only as SHA-256 together with the asking browser's cookie.
+- `magic_link::code::INVALID_CODE` and `magic_link::code::OTHER_BROWSER`, with their names in `MESSAGES`.
+- `security_log::Kind::MagicCodeUsed`, `MagicCodeFailed` and `MagicCodesStopped`.
+- The magic link page's prop `code`: where the code signs in, once this browser asked for a link.
+
+### Changed
+
+- `MagicLinkMail` carries the code and says to type it only on the application's host, in the browser that just
+  asked, and to tell it to no one.
+- Signing in, and using a link, start the account's count of wrong codes anew.
+- `magic_link` is a folder now (`src/magic_link/mod.rs`), with `code` beside it; its public items stay where they
+  were.
+
+- `magic_link::show`, the page's handler with the `ui` feature, takes the request besides the links, to see whether
+  the browser asked for a link. An application that mounts the pages through `routes` changes nothing.
+
+### Semver
+
+A minor release, which 0.x allows to break: `magic_link::show` takes one parameter more (`cargo semver-checks`
+names it as the only break). Besides, a new route, new public items, new variants of the non-exhaustive `Kind`, a new
+page prop and a migration.
+
 ## [0.7.0] - 2026-12-09
 
 The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.

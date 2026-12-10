@@ -37,6 +37,7 @@ pub struct Links {
     challenge: Link,
     magic_link: Link,
     redeem_magic_link: Link,
+    magic_code: Link,
     #[cfg(feature = "passkeys")]
     login_passkey: Passkey,
     #[cfg(feature = "passkeys")]
@@ -59,6 +60,7 @@ impl Links {
             challenge: || laravel::url::route(two_factor::challenge::store::<U>, ()),
             magic_link: || laravel::url::route(magic_link::store::<U>, ()),
             redeem_magic_link: || laravel::url::route(magic_link::update::<U>, ()),
+            magic_code: || laravel::url::route(magic_link::code::update::<U>, ()),
             #[cfg(feature = "passkeys")]
             login_passkey: || {
                 Ok(PasskeyLinks::new(
@@ -106,6 +108,10 @@ impl Links {
 
     pub(crate) fn redeem_magic_link(&self) -> laravel::Result<String> {
         (self.redeem_magic_link)()
+    }
+
+    pub(crate) fn magic_code(&self) -> laravel::Result<String> {
+        (self.magic_code)()
     }
 
     #[cfg(feature = "passkeys")]

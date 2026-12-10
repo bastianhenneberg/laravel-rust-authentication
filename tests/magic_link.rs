@@ -1,5 +1,6 @@
-//! Signing in with a link by mail: who gets one, that it works once, in time and only in the browser that asked, that
-//! opening it spends nothing, and that the second factor still follows.
+//! Signing in with a link by mail, or with the code it carries: who gets one, that it works once, in time and only in
+//! the browser that asked, that opening it spends nothing, that a code can't be guessed, and that the second factor
+//! still follows.
 
 mod common;
 mod full_page;
@@ -11,6 +12,7 @@ use laravel::mail;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use laravel_rust_authentication::magic_link::code::{INVALID_CODE, OTHER_BROWSER as CODE_IN_OTHER_BROWSER};
 use laravel_rust_authentication::magic_link::{INVALID_LINK, OTHER_BROWSER};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::{LinkLifetime, MagicLink, MagicLinkMail, Methods};
@@ -71,6 +73,57 @@ fn token_of(link: &str) -> String {
 async fn mailed_token(mail: &mail::MailFake, nth: usize) -> String {
     mailed::mailed::<MagicLinkMail>(mail, nth).await;
     token_of(&link(mail, nth))
+}
+
+/// The code of the `nth` mail with a link, counted from 1.
+async fn mailed_code(mail: &mail::MailFake, nth: usize) -> String {
+    mailed::mailed::<MagicLinkMail>(mail, nth).await;
+    let queued = mail.queued::<MagicLinkMail>();
+    let text = queued.get(nth - 1).and_then(|queued| queued.text()).unwrap_or_default();
+
+    text.split_whitespace()
+        .find(|word| word.len() == 6 && word.bytes().all(|byte| byte.is_ascii_digit()))
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// A code that isn't `code`.
+fn other_than(code: &str) -> String {
+    if code == "000000" { "000001" } else { "000000" }.to_owned()
+}
+
+async fn type_code(app: &Application, browser: Option<&TestResponse>, code: &str) -> TestResponse {
+    let request = app.post("/magic-link/code").json(json!({ "code": code }));
+    match browser {
+        Some(browser) => request.with_cookies_from(browser).await,
+        None => request.await,
+    }
+}
+
+fn assert_code_refused(response: &TestResponse, message: &str) {
+    response.assert_unprocessable();
+    assert_eq!(response.json()["errors"]["code"][0], message);
+}
+
+async fn kinds_of(user: &User) -> laravel::Result<Vec<Kind>> {
+    Ok(SecurityEvent::query()
+        .filter(SecurityEvent::user_id.eq(user.id))
+        .order_by(SecurityEvent::id.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|event| event.kind)
+        .collect())
+}
+
+async fn code_failures(user: &User) -> laravel::Result<(i64, bool)> {
+    let row = db::table("authentication_accounts")
+        .filter(col("user_id").eq(user.id))
+        .select(["code_failures", "codes_stopped_at"])
+        .first::<(i64, Option<laravel::time::Timestamp>)>()
+        .await?;
+
+    Ok(row.map_or((0, false), |(failures, stopped)| (failures, stopped.is_some())))
 }
 
 fn assert_refused(response: &TestResponse, message: &str) {
@@ -574,6 +627,386 @@ async fn signing_in_with_a_link_leaves_its_page_for_good(app: Application) -> la
         .form([("token", carl_token.as_str())])
         .await
         .assert_redirect_to("/home");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_mails_code_signs_in_once_in_the_browser_that_asked(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+    mail.assert_queued_where::<MagicLinkMail>(|queued| {
+        queued.text().is_some_and(|text| {
+            text.contains(&format!("\n\n{code}\n\n"))
+                && text.contains("Type the code only on localhost")
+                && text.contains("Never give it to anyone, we never ask for it")
+                && text
+                    .contains("If you didn't ask for a link, someone else typed your address. Give the code to no one")
+        })
+    });
+    // Typed as the mail shows it, or as a reader splits it...
+    let spaced = format!("{} {}", &code[..3], &code[3..]);
+
+    let signed_in = type_code(&app, Some(&asked), &spaced).await;
+    signed_in.assert_no_content();
+    assert_eq!(signed_in_as(&app, &signed_in).await, "signed in as Ada");
+    assert_code_refused(&type_code(&app, Some(&asked), &code).await, INVALID_CODE);
+    assert_refused(
+        &redeem(&app, Some(&asked), &token_of(&link(&mail, 1))).await,
+        INVALID_LINK,
+    );
+
+    // The database keeps the code only with the browser's cookie in its digest...
+    let stored = db::table(TABLE)
+        .filter(col("user_id").eq(ada.id))
+        .value::<String>("code_hash")
+        .await?
+        .unwrap_or_default();
+    let digest = Sha256::digest(code.as_bytes())
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        });
+    assert_eq!(stored.len(), 64);
+    assert_ne!(stored, digest);
+    assert_eq!(open_links().await?, 0);
+    assert_eq!(
+        kinds_of(&ada).await?,
+        [Kind::MagicLinkSent, Kind::MagicCodeUsed, Kind::SignedIn]
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_code_signs_in_no_other_browser(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+    // A browser that asked for nothing, and one that asked for a link of its own...
+    assert_code_refused(&type_code(&app, None, &code).await, CODE_IN_OTHER_BROWSER);
+    let other = ask(&app, "nobody@example.com", None).await;
+    assert_code_refused(&type_code(&app, Some(&other), &code).await, INVALID_CODE);
+    assert_eq!(code_failures(&ada).await?, (0, false), "no try at Ada's code");
+
+    type_code(&app, Some(&asked), &code).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn five_wrong_tries_spend_the_code_while_the_link_keeps_working(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+    for _ in 0..5 {
+        assert_code_refused(&type_code(&app, Some(&asked), &other_than(&code)).await, INVALID_CODE);
+    }
+    app.travel(61.seconds());
+
+    assert_code_refused(&type_code(&app, Some(&asked), &code).await, INVALID_CODE);
+    assert_eq!(code_failures(&ada).await?, (5, false));
+    assert_eq!(
+        kinds_of(&ada).await?,
+        [
+            Kind::MagicLinkSent,
+            Kind::MagicCodeFailed,
+            Kind::MagicCodeFailed,
+            Kind::MagicCodeFailed,
+            Kind::MagicCodeFailed,
+            Kind::MagicCodeFailed,
+        ]
+    );
+    redeem(&app, Some(&asked), &token_of(&link(&mail, 1)))
+        .await
+        .assert_no_content();
+    assert_eq!(code_failures(&ada).await?, (0, false), "the link starts the count anew");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn parallel_guesses_get_no_more_than_five_tries(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+    let wrong = other_than(&code);
+    laravel::task::map(0..6, 6, async |_| {
+        Ok::<_, laravel::Error>(type_code(&app, Some(&asked), &wrong).await.status())
+    })
+    .await?;
+    app.travel(61.seconds());
+
+    assert_code_refused(&type_code(&app, Some(&asked), &code).await, INVALID_CODE);
+    assert_eq!(code_failures(&ada).await?, (5, false));
+    let checked = kinds_of(&ada)
+        .await?
+        .into_iter()
+        .filter(|kind| *kind == Kind::MagicCodeFailed)
+        .count();
+    assert_eq!(checked, 5, "only tries that counted were checked");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_hundred_wrong_codes_in_a_row_stop_the_accounts_codes_until_a_link_signs_in(
+    app: Application,
+) -> laravel::Result<()> {
+    app.freeze_second();
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = User::named("Ada").await?;
+    db::table("authentication_accounts")
+        .insert(values! { user_id: ada.id, code_failures: 99 })
+        .await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+    assert_code_refused(&type_code(&app, Some(&asked), &other_than(&code)).await, INVALID_CODE);
+    assert_eq!(code_failures(&ada).await?, (100, true));
+    // Even the right code of a new link, from another browser...
+    app.travel(61.seconds());
+    let again = ask(&app, "ada@example.com", None).await;
+    let new_code = mailed_code(&mail, 2).await;
+    assert_code_refused(&type_code(&app, Some(&again), &new_code).await, INVALID_CODE);
+    assert_eq!(
+        kinds_of(&ada).await?,
+        [
+            Kind::MagicLinkSent,
+            Kind::MagicCodeFailed,
+            Kind::MagicCodesStopped,
+            Kind::MagicLinkSent,
+        ]
+    );
+
+    // The stop holds up the codes only: the owner still signs in with the link, and that lets the codes work again.
+    redeem(&app, Some(&again), &token_of(&link(&mail, 2)))
+        .await
+        .assert_no_content();
+    assert_eq!(code_failures(&ada).await?, (0, false));
+    app.travel(61.seconds());
+    let third = ask(&app, "ada@example.com", None).await;
+    let third_code = mailed_code(&mail, 3).await;
+    type_code(&app, Some(&third), &third_code).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_code_works_for_its_links_minutes(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    allow(&app, MagicLink::Everyone, 5).await?;
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+    app.travel(301.seconds());
+
+    assert_code_refused(&type_code(&app, Some(&asked), &code).await, INVALID_CODE);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_second_factor_still_follows_the_code(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::WithSecondFactor, 10).await?;
+    let ada = User::named("Ada").await?;
+    with_second_factor(&ada).await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+    let waiting = type_code(&app, Some(&asked), &code).await;
+
+    waiting.assert_ok();
+    assert_eq!(waiting.json(), json!({ "two_factor": true }));
+    assert_ne!(signed_in_as(&app, &waiting).await, "signed in as Ada");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_code_signs_in_only_while_the_settings_and_the_account_allow_it(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    User::named("Ada").await?;
+    let mut bob = User::named("Bob").await?;
+    let mail = mail::fake();
+
+    type_code(&app, None, "123456").await.assert_not_found();
+
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = ask(&app, "ada@example.com", None).await;
+    let ada_code = mailed_code(&mail, 1).await;
+    let bob_browser = ask(&app, "bob@example.com", None).await;
+    let bob_code = mailed_code(&mail, 2).await;
+    allow(&app, MagicLink::Off, 10).await?;
+    type_code(&app, Some(&ada), &ada_code).await.assert_not_found();
+    // Ada has no second factor, and Bob may no longer sign in...
+    allow(&app, MagicLink::WithSecondFactor, 10).await?;
+    assert_code_refused(&type_code(&app, Some(&ada), &ada_code).await, INVALID_CODE);
+    allow(&app, MagicLink::Everyone, 10).await?;
+    update!(bob { is_active: false }).await?;
+    assert_code_refused(&type_code(&app, Some(&bob_browser), &bob_code).await, INVALID_CODE);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_code_that_cant_be_one_is_refused_without_a_try(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+    let missing = app
+        .post("/magic-link/code")
+        .with_cookies_from(&asked)
+        .json(json!({}))
+        .await;
+    missing.assert_unprocessable();
+    assert!(missing.json()["errors"]["code"][0].is_string());
+    for typed in ["12345", "1234567", "12345a", "١٢٣٤٥٦"] {
+        assert_code_refused(&type_code(&app, Some(&asked), typed).await, INVALID_CODE);
+    }
+    assert_eq!(code_failures(&ada).await?, (0, false));
+
+    type_code(&app, Some(&asked), &code).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_client_types_six_codes_a_minute(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+    for _ in 0..6 {
+        type_code(&app, Some(&asked), "12345").await.assert_unprocessable();
+    }
+    let throttled = type_code(&app, Some(&asked), &code).await;
+
+    throttled.assert_status(429);
+    assert!(throttled.header("retry-after").is_some());
+    app.travel(61.seconds());
+    type_code(&app, Some(&asked), &code).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn parallel_codes_sign_in_once(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+    let answers = laravel::task::map(0..4, 4, async |_| {
+        Ok::<_, laravel::Error>(type_code(&app, Some(&asked), &code).await.status())
+    })
+    .await?;
+
+    assert_eq!(
+        answers.iter().filter(|status| **status == 204).count(),
+        1,
+        "{answers:?}"
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_german_account_gets_the_code_in_german(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let mut ada = User::named("Ada").await?;
+    update!(ada { locale: "de" }).await?;
+    let mail = mail::fake();
+
+    ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+
+    mail.assert_queued_where::<MagicLinkMail>(|queued| {
+        queued.subject() == "Dein Link zum Anmelden"
+            && queued.text().is_some_and(|text| {
+                text.contains(&format!("\n\n{code}\n\n"))
+                    && text.contains("Gib den Code nur auf localhost ein")
+                    && text.contains("Gib ihn nie an jemanden weiter, wir fragen nie danach")
+                    && text.contains("hat jemand anderes deine Adresse eingegeben. Gib den Code niemandem")
+            })
+    });
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_code_typed_in_a_page_leaves_it_for_good(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let mail = mail::fake();
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+
+    let signed_in = full_page::inertia_visit(app.post("/magic-link/code").json(json!({ "code": code })))
+        .with_cookies_from(&asked)
+        .await;
+
+    full_page::assert_full_page(&signed_in, "/home");
+    assert!(
+        signed_in
+            .cookie("authentication_magic_link")
+            .is_some_and(|value| value.is_empty()),
+        "the browser's cookie for the link goes with it"
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn signing_in_with_the_password_lets_stopped_codes_work_again(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = User::named("Ada").await?;
+    db::table("authentication_accounts")
+        .insert(values! { user_id: ada.id, code_failures: 100, codes_stopped_at: laravel::time::Timestamp::from(laravel::now()) })
+        .await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+    assert_code_refused(&type_code(&app, Some(&asked), &code).await, INVALID_CODE);
+
+    app.post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await
+        .assert_no_content();
+    assert_eq!(code_failures(&ada).await?, (0, false));
+    app.travel(61.seconds());
+    let again = ask(&app, "ada@example.com", None).await;
+    let new_code = mailed_code(&mail, 2).await;
+    type_code(&app, Some(&again), &new_code).await.assert_no_content();
 
     Ok(())
 }

@@ -85,6 +85,19 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   `revoke_everything` drop them. The database keeps the token and the browser's cookie only as SHA-256. Using one is
   logged, and the session gets a new ID, also when the code still follows. It passes the lock on new devices, as a
   reset does: it proves the mailbox, not the password.
+- **Signing in with the code from the mail**, for a mail read on another device than the one signing in. The mail with
+  the link also carries a code of six digits from the system's random source (NIST SP 800-63B-4 §3.1.3.1), every code
+  as likely; the page that asked for the link takes it, and `POST /magic-link/code` signs in with it as the link
+  would: once, for the link's minutes, with the same second factor after it, and only in the browser that asked. The
+  database keeps SHA-256 of that browser's cookie and the code together, which nobody without the cookie can make,
+  not even from a copy of the database; compared in constant time. Each try is counted before it is checked, so
+  parallel guesses can't slip past: five wrong ones spend a link's code (the link keeps working), and 100 in a row
+  stop the account's codes from any browser until it signs in again, in any way (NIST SP 800-63B-4 §3.2.2), on
+  top of six tries a minute per client. The stop holds up the codes only, never the link, the password or passkeys,
+  so a guesser can't lock the owner out. With five mails an hour per address, a guesser gets 25 tries an hour and 100
+  in all, at one in a million each. What no binding stops is someone who asks for a link to another's address and
+  gets them to read out the code: the mail says to type it only on the application's host, where one just asked, and
+  to tell it to no one, and a second factor still follows. Wrong codes, the stop and signing in with a code are logged.
 - **Passkeys** (WebAuthn Level 3), with the `passkeys` feature (on by default), while the settings switch them on and
   `APP_URL` is HTTPS with a domain name, or localhost while developing. An account adds one in its security page after sudo, with a name of its choosing, at most
   20; renames it any time and removes it after sudo, which signs out its other browsers. A passkey proves both factors
@@ -342,6 +355,8 @@ In German, for `lang/de/validation.json`:
     "authentication_invalid_first_password_link": "Dieser Link zum ersten Passwort gilt nicht mehr. Bitte um einen neuen Link.",
     "authentication_invalid_magic_link": "Dieser Link zum Anmelden gilt nicht mehr. Fordere einen neuen an.",
     "authentication_magic_link_other_browser": "Öffne diesen Link in dem Browser, in dem du ihn angefordert hast.",
+    "authentication_invalid_magic_code": "Mit diesem Code meldest du dich nicht an. Prüfe ihn oder fordere einen neuen Link an.",
+    "authentication_magic_code_other_browser": "Gib den Code in dem Browser ein, in dem du den Link angefordert hast.",
     "authentication_wrong_password": "Das Passwort ist falsch.",
     "authentication_confirm_first": "Bestätige zuerst dein Passwort.",
     "authentication_not_confirmed": "Diese Registrierung lässt sich mit diesem Passwort nicht bestätigen.",

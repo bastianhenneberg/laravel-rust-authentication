@@ -134,7 +134,18 @@ async fn the_pages_for_guests_show_what_the_settings_offer(app: Application) -> 
         .component("vendor/authentication/MagicLink")
         .equals("action", "http://localhost/magic-link")
         .equals("redeem", "http://localhost/magic-link/redeem")
+        .equals("code", Value::Null)
         .equals("login", "http://localhost/login");
+    // The browser that asked for a link may type the mail's code...
+    let asked = app
+        .post("/magic-link")
+        .json(json!({ "email": "nobody@example.com" }))
+        .await;
+    app.get("/magic-link")
+        .with_cookies_from(&asked)
+        .await
+        .assert_inertia()
+        .equals("code", "http://localhost/magic-link/code");
     // While mail doesn't go out, no link would arrive...
     laravel::cache::put(common::MAIL_BROKEN, true, 1.hours()).await?;
     app.get("/login")

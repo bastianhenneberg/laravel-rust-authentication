@@ -88,6 +88,12 @@ pub enum Kind {
     /// One of its passkeys signed with a counter lower than before, so it may have been copied; the sign-in was
     /// refused.
     PasskeyCloneSuspected,
+    /// It signed in with the code from a link's mail, in place of the password.
+    MagicCodeUsed,
+    /// A wrong code was typed for a link to it, in the browser that asked for the link.
+    MagicCodeFailed,
+    /// 100 wrong codes in a row stopped its codes from the mail, until it signs in again.
+    MagicCodesStopped,
 }
 
 /// The log as stored: only the package writes it. Tests read it with the `testing` feature.

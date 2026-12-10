@@ -4,6 +4,7 @@
 use laravel::mail::{Mailable, Message};
 use laravel::time::Timestamp;
 
+use crate::magic_link::code::MailCode;
 use crate::security_log::Origin;
 use crate::{LinkLifetime, Locale};
 
@@ -224,21 +225,29 @@ impl Mailable for ResetPasswordLink {
     }
 }
 
-/// A link to sign in with in place of the password, for the minutes the settings say, once, in the browser that asked
-/// for it.
+/// A link to sign in with in place of the password, and a code to type in its place, for the minutes the settings say,
+/// once, in the browser that asked for it.
 #[derive(Debug)]
 pub struct MagicLinkMail {
     locale: Locale,
     url: String,
+    code: MailCode,
     minutes: LinkLifetime,
     contact: SecurityContact,
 }
 
 impl MagicLinkMail {
-    pub(crate) fn new(locale: Locale, url: String, minutes: LinkLifetime, contact: SecurityContact) -> Self {
+    pub(crate) fn new(
+        locale: Locale,
+        url: String,
+        code: MailCode,
+        minutes: LinkLifetime,
+        contact: SecurityContact,
+    ) -> Self {
         Self {
             locale,
             url,
+            code,
             minutes,
             contact,
         }
@@ -254,10 +263,16 @@ impl Mailable for MagicLinkMail {
                 format!(
                     "Mit diesem Link meldest du dich an, {minutes} Minuten lang, einmal und nur in dem Browser, in dem \
                      du ihn angefordert hast:\n\n{}\n\n\
-                     Hast du zwei Faktoren eingerichtet, fragt die Seite danach noch nach deinem Code.\n\n\
-                     Hast du keinen Link angefordert, ist nichts zu tun: Er verfällt von selbst, und ohne den Browser, \
-                     der ihn angefordert hat, meldet er niemanden an.\n\n{}",
+                     Liest du diese Mail nicht auf dem Gerät, mit dem du dich anmeldest, gib dort stattdessen diesen \
+                     Code ein:\n\n{}\n\n\
+                     Gib den Code nur auf {} ein, in dem Browser, in dem du gerade angefragt hast. Gib ihn nie an \
+                     jemanden weiter, wir fragen nie danach: Wer dich darum bittet, will sich als du anmelden.\n\n\
+                     Hast du zwei Faktoren eingerichtet, fragt die Seite danach noch nach deinem zweiten Faktor.\n\n\
+                     Hast du keinen Link angefordert, hat jemand anderes deine Adresse eingegeben. Gib den Code \
+                     niemandem, auch nicht, wenn jemand darum bittet; Link und Code verfallen von selbst.\n\n{}",
                     self.url,
+                    self.code.as_str(),
+                    host_of(&self.url),
                     self.contact.line(self.locale)
                 ),
             ),
@@ -266,10 +281,16 @@ impl Mailable for MagicLinkMail {
                 format!(
                     "This link signs you in, within {minutes} minutes, once, and only in the browser you asked for it \
                      in:\n\n{}\n\n\
-                     If you set up a second factor, the page asks for your code after it.\n\n\
-                     If you didn't ask for a link, there is nothing to do: it runs out by itself, and without the \
-                     browser that asked for it, it signs nobody in.\n\n{}",
+                     If you read this mail on another device than the one you sign in on, type this code there \
+                     instead:\n\n{}\n\n\
+                     Type the code only on {}, in the browser you just asked in. Never give it to anyone, we never \
+                     ask for it: whoever asks you for it wants to sign in as you.\n\n\
+                     If you set up a second factor, the page asks for it after this.\n\n\
+                     If you didn't ask for a link, someone else typed your address. Give the code to no one, also \
+                     not when asked for it; the link and the code run out by themselves.\n\n{}",
                     self.url,
+                    self.code.as_str(),
+                    host_of(&self.url),
                     self.contact.line(self.locale)
                 ),
             ),
@@ -277,6 +298,12 @@ impl Mailable for MagicLinkMail {
 
         Ok(Message::new().subject(subject).text(text))
     }
+}
+
+/// The host of `url`, where a code from the mail is to be typed.
+fn host_of(url: &str) -> &str {
+    let after_scheme = url.split_once("://").map_or(url, |(_, rest)| rest);
+    after_scheme.split(['/', '?', '#']).next().unwrap_or(after_scheme)
 }
 
 /// The account's password signed in, but attackers know it: it is among the most common ones or appeared in a data

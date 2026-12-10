@@ -1,5 +1,7 @@
-//! Signing in with a link sent by mail in place of the password, while the settings allow it: `POST /magic-link` mails
-//! the link, `POST /magic-link/redeem` signs in with it.
+//! Signing in with a link sent by mail in place of the password, while the settings allow it.
+//!
+//! `POST /magic-link` mails the link, `POST /magic-link/redeem` signs in with it, and
+//! [`POST /magic-link/code`](code) with the code the same mail carries, for a mail read on another device.
 //!
 //! The link proves the mailbox, nothing more. An account with a second factor is still asked for its code, as after
 //! the password; one without gets a link only while the settings let [everyone](MagicLink::Everyone) sign in this way.
@@ -9,6 +11,8 @@
 //! token in the body, signs in. It works once, for the minutes the settings say, and only in the browser that asked for
 //! it, whose cookie it was made with: a link someone else asked for, or one forwarded, signs nobody in (OWASP CSRF Cheat
 //! Sheet, login CSRF). The database keeps the token and the browser's cookie only as SHA-256.
+
+pub mod code;
 
 use laravel::auth::Auth;
 use laravel::db::{self, col, values};
@@ -27,6 +31,7 @@ use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
 use crate::two_factor::{self, challenge::SecondFactor};
 use crate::{AuthenticationUser, EmailAddress, Home, MagicLink, Methods, cookies, sessions, throttle, toast};
+use code::MailCode;
 
 /// The cookie of the browser that asked for a link: encrypted and signed like every cookie of the `web` group.
 const COOKIE: &str = "authentication_magic_link";
@@ -85,13 +90,15 @@ pub async fn store<U: AuthenticationUser>(
 
     // Asking again in the same browser keeps its cookie, so the link of the first mail still works there...
     let browser = browser_of(request).unwrap_or_else(|| laravel::str::random(64));
-    let browser_hash = hex_of(&browser);
+    let asking = Asking {
+        browser: browser.clone(),
+        origin: Origin::of(request),
+        page: laravel::url::route(store::<U>, ())?,
+        contact: (*contact).clone(),
+    };
     let email = input.email.clone();
-    let origin = Origin::of(request);
-    let contact = (*contact).clone();
-    let page = laravel::url::route(store::<U>, ())?;
-    let back_to_the_page = Redirect::to(page.clone());
-    laravel::task::background(async move { send::<U>(&email, &browser_hash, &origin, &page, contact).await })?;
+    let back_to_the_page = Redirect::to(asking.page.clone());
+    laravel::task::background(async move { send::<U>(&email, asking).await })?;
 
     let cookie = cookies::new(COOKIE, browser).max_age(COOKIE_MINUTES.minutes());
     if request.wants_json() {
@@ -135,11 +142,25 @@ pub async fn update<U: AuthenticationUser>(
     let Some(user) = link.spend::<U>().await? else {
         invalid!(token => INVALID_LINK);
     };
+
+    signed_in(user, Kind::MagicLinkUsed, &auth, &session, &home, request).await
+}
+
+/// Signs in `user`, whose link or code from the mail was just spent and logged as `kind`: on to the second factor if
+/// the account has one, as after the password.
+async fn signed_in<U: AuthenticationUser>(
+    user: U,
+    kind: Kind,
+    auth: &Auth<U>,
+    session: &Session,
+    home: &Home,
+    request: &Request,
+) -> laravel::Result<Response> {
     let origin = Origin::of(request);
-    security_log::record(user.auth_id(), Kind::MagicLinkUsed, &origin).await?;
+    security_log::record(user.auth_id(), kind, &origin).await?;
 
     let answer = if two_factor::has_second_factor(user.auth_id()).await? {
-        SecondFactor::new(user).after(Factor::MagicLink).ask(&session, false)?;
+        SecondFactor::new(user).after(Factor::MagicLink).ask(session, false)?;
         if request.wants_json() {
             Json(serde_json::json!({ "two_factor": true })).into_response()
         } else {
@@ -148,7 +169,7 @@ pub async fn update<U: AuthenticationUser>(
     } else {
         let device = device::known(request, Some(&user)).await?;
         let verified = Verified::new(user, vec![Factor::MagicLink], device, origin);
-        sessions::signed_in(verified, &auth, &session, &home, request, None).await?
+        sessions::signed_in(verified, auth, session, home, request, None).await?
     };
 
     Ok(full_page(
@@ -186,7 +207,8 @@ impl OpenLink {
 
     /// Spends the link and every other open one of its account, and returns the account if it still signs in with it:
     /// it may sign in, has the address the link went to, and the settings still allow it a link. Two requests can't
-    /// both spend one: the database decides in the update.
+    /// both spend one: the database decides in the update. Its wrong codes start counting anew: the mailbox was
+    /// proven.
     async fn spend<U: AuthenticationUser>(self) -> laravel::Result<Option<U>> {
         let now = Timestamp::from(laravel::now());
         let id = self.id;
@@ -198,6 +220,7 @@ impl OpenLink {
             return Ok(None);
         }
         drop_open(self.user_id).await?;
+        code::start_anew(self.user_id).await?;
 
         let Some(user) = U::find_by_email(&EmailAddress::parse(&self.email)?).await? else {
             return Ok(None);
@@ -210,14 +233,18 @@ impl OpenLink {
     }
 }
 
-/// Mails the account of `email` a link, if it may use one; the browser of `browser_hash` is the one it works in.
-async fn send<U: AuthenticationUser>(
-    email: &EmailAddress,
-    browser_hash: &str,
-    origin: &Origin,
-    page: &str,
+/// Who asked for a link, for the work after the answer; without `Debug`, which would show the browser's cookie.
+struct Asking {
+    /// The value of the browser's cookie, the link and its code work in.
+    browser: String,
+    origin: Origin,
+    /// The page the link opens.
+    page: String,
     contact: SecurityContact,
-) -> laravel::Result<()> {
+}
+
+/// Mails the account of `email` a link and its code, if it may use one; they work in the browser that is `asking`.
+async fn send<U: AuthenticationUser>(email: &EmailAddress, asking: Asking) -> laravel::Result<()> {
     for (per, limit) in MAILS_PER_ADDRESS {
         if rate_limit::attempt(&format!("authentication:magic-link:{per}:{email}"), limit)
             .await?
@@ -235,6 +262,7 @@ async fn send<U: AuthenticationUser>(
     }
 
     let token = laravel::str::random(64);
+    let code = MailCode::new()?;
     let minutes = methods.magic_link_minutes();
     let now = Timestamp::from(laravel::now());
     let expires_at = Timestamp::from(laravel::now() + i64::from(u8::from(minutes)).minutes());
@@ -242,17 +270,24 @@ async fn send<U: AuthenticationUser>(
         .insert(values! {
             user_id: user.auth_id(),
             token_hash: hex_of(&token),
-            browser_hash: browser_hash,
+            browser_hash: hex_of(&asking.browser),
+            code_hash: code.hash_for(&asking.browser),
             email: email.as_str(),
             expires_at: expires_at,
             created_at: now,
         })
         .await?;
-    security_log::record(user.auth_id(), Kind::MagicLinkSent, origin).await?;
+    security_log::record(user.auth_id(), Kind::MagicLinkSent, &asking.origin).await?;
 
-    let url = format!("{}#token={token}", on_app_url(page));
+    let url = format!("{}#token={token}", on_app_url(&asking.page));
     mail::to(user.email())
-        .queue(MagicLinkMail::new(user.mail_locale(), url, minutes, contact))
+        .queue(MagicLinkMail::new(
+            user.mail_locale(),
+            url,
+            code,
+            minutes,
+            asking.contact,
+        ))
         .await
 }
 
@@ -300,7 +335,7 @@ pub(crate) async fn prune() -> laravel::Result<u64> {
 mod page {
     use laravel::prelude::*;
 
-    use super::switched_on;
+    use super::{browser_of, switched_on};
 
     #[derive(laravel_rust_wayfinder::Page)]
     #[page("vendor/authentication/MagicLink")]
@@ -309,6 +344,8 @@ mod page {
         action: String,
         /// Where the button signs in with the token from the fragment.
         redeem: String,
+        /// Where the code from the mail signs in, once this browser asked for a link; else `null`.
+        code: Option<String>,
         /// The login page.
         login: String,
     }
@@ -316,17 +353,19 @@ mod page {
     /// `GET /magic-link`, with the `ui` feature: the page that asks for a link and that the link opens.
     ///
     /// Opened from a link, it signs in at the press of a button. It comes without the token, which stays in the
-    /// fragment, and sends no `Referer` anywhere.
+    /// fragment, and sends no `Referer` anywhere. In the browser that asked for a link it also takes the mail's code.
     ///
     /// # Errors
     ///
     /// `404` while the settings allow no link; fails when they can't be read.
-    pub async fn show(links: Inject<crate::ui::Links>) -> laravel::Result<Response> {
+    pub async fn show(links: Inject<crate::ui::Links>, request: Request) -> laravel::Result<Response> {
         switched_on().await?;
+        let code = browser_of(&request).map(|_| links.magic_code()).transpose()?;
 
         Ok(MagicLinkPage {
             action: links.magic_link()?,
             redeem: links.redeem_magic_link()?,
+            code,
             login: links.login()?,
         }
         .render()

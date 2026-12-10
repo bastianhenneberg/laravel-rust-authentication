@@ -31,7 +31,7 @@ export type AuthenticationDevices = { sessions: Array<AuthenticationSignedInDevi
 /**
  * What happened.
  */
-export type AuthenticationEventKind = "signed_in" | "sign_in_failed" | "locked_out" | "signed_out" | "sessions_ended" | "revoked" | "breach_check_failed" | "known_password" | "sign_in_refused" | "device_forgotten" | "password_reset" | "password_changed" | "registered" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "second_factor_failed" | "second_factor_spent" | "remembered" | "remember_cookie_stolen" | "devices_ended" | "setting_loosened" | "first_password_link_sent" | "address_changed" | "magic_link_sent" | "magic_link_used" | "first_password_link_made" | "passkey_added" | "passkey_renamed" | "passkey_removed" | "passkey_clone_suspected";
+export type AuthenticationEventKind = "signed_in" | "sign_in_failed" | "locked_out" | "signed_out" | "sessions_ended" | "revoked" | "breach_check_failed" | "known_password" | "sign_in_refused" | "device_forgotten" | "password_reset" | "password_changed" | "registered" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "second_factor_failed" | "second_factor_spent" | "remembered" | "remember_cookie_stolen" | "devices_ended" | "setting_loosened" | "first_password_link_sent" | "address_changed" | "magic_link_sent" | "magic_link_used" | "first_password_link_made" | "passkey_added" | "passkey_renamed" | "passkey_removed" | "passkey_clone_suspected" | "magic_code_used" | "magic_code_failed" | "magic_codes_stopped";
 
 /**
  * Where the list stands among its pages, with the links to the one before and after.
@@ -290,6 +290,8 @@ export type VendorAuthenticationMagicLink = {
     action: string;
     /** Where the button signs in with the token from the fragment. */
     redeem: string;
+    /** Where the code from the mail signs in, once this browser asked for a link; else `null`. */
+    code: string | null;
     /** The login page. */
     login: string;
 };

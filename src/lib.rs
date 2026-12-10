@@ -122,6 +122,11 @@ pub const MESSAGES: &[(&str, &str)] = &[
     ),
     ("authentication_invalid_magic_link", magic_link::INVALID_LINK),
     ("authentication_magic_link_other_browser", magic_link::OTHER_BROWSER),
+    ("authentication_invalid_magic_code", magic_link::code::INVALID_CODE),
+    (
+        "authentication_magic_code_other_browser",
+        magic_link::code::OTHER_BROWSER,
+    ),
     ("authentication_wrong_password", sudo::WRONG_PASSWORD),
     ("authentication_confirm_first", sudo::REQUIRED),
     ("authentication_not_confirmed", registration::NOT_CONFIRMED),
@@ -506,7 +511,7 @@ pub fn settings_routes<U: AuthenticationUser>(route: &mut Router) {
 ///
 /// They are `POST /login`, `POST` and `DELETE /two-factor-challenge`, `POST /logout`, `POST /forgot-password`,
 /// `PUT /reset-password`, `POST /register`, `PUT /register/confirmation`, `POST /magic-link`,
-/// `POST /magic-link/redeem`, and for passkeys `POST /login/passkey` and `POST /two-factor-challenge/passkey`, each
+/// `POST /magic-link/redeem`, `POST /magic-link/code`, and for passkeys `POST /login/passkey` and `POST /two-factor-challenge/passkey`, each
 /// with its `/options`. Mount them among the application's web
 /// routes; with the [switch](pages) off, all but `POST /logout` answer `404`. After the right password of an account
 /// with a second factor, a browser goes to `GET /two-factor-challenge`: the application's page that asks for the code.
@@ -534,6 +539,7 @@ pub fn routes<U: AuthenticationUser>(route: &mut Router) {
             route.delete("/two-factor-challenge", two_factor::challenge::destroy::<U>);
             route.post("/magic-link", magic_link::store::<U>);
             route.post("/magic-link/redeem", magic_link::update::<U>);
+            route.post("/magic-link/code", magic_link::code::update::<U>);
             #[cfg(feature = "passkeys")]
             passkeys::sign_in::routes::<U>(route);
             #[cfg(feature = "ui")]

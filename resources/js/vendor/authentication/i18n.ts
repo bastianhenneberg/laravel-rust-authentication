@@ -29,6 +29,12 @@ const en = {
     'authentication.magic_link.redeem_description':
         'The link works once. If you set up a second factor, your code comes next.',
     'authentication.magic_link.redeem': 'Sign in',
+    'authentication.magic_link.code_title': 'Check your mail',
+    'authentication.magic_link.code_description':
+        'If an account has this address, we sent it a link. Open it on this device, or type the code from the mail here.',
+    'authentication.magic_link.code': 'Code from the mail',
+    'authentication.magic_link.code_submit': 'Sign in with the code',
+    'authentication.magic_link.submit_again': 'Send a new link',
     'authentication.login.deactivated':
         'This account is deactivated, so it was signed out. Ask whoever looks after this application.',
     'authentication.login.known_password':
@@ -178,6 +184,9 @@ const en = {
     'authentication.kinds.address_changed': 'Address changed',
     'authentication.kinds.magic_link_sent': 'Link to sign in sent',
     'authentication.kinds.magic_link_used': 'Signed in with a link from the mail',
+    'authentication.kinds.magic_code_used': 'Signed in with the code from the mail',
+    'authentication.kinds.magic_code_failed': 'Wrong code from the mail',
+    'authentication.kinds.magic_codes_stopped': 'Codes from the mail stopped after 100 wrong ones',
     'authentication.settings.title': 'Sign-in',
     'authentication.settings.description': 'How people sign in to this installation.',
     'authentication.settings.accounts': 'Accounts',
@@ -269,6 +278,12 @@ const de: Record<MessageKey, string> = {
     'authentication.magic_link.redeem_description':
         'Der Link gilt einmal. Hast du einen zweiten Faktor eingerichtet, kommt danach dein Code.',
     'authentication.magic_link.redeem': 'Anmelden',
+    'authentication.magic_link.code_title': 'Schau in dein Postfach',
+    'authentication.magic_link.code_description':
+        'Gehört die Adresse zu einem Konto, haben wir ihm einen Link geschickt. Öffne ihn auf diesem Gerät oder gib hier den Code aus der Mail ein.',
+    'authentication.magic_link.code': 'Code aus der Mail',
+    'authentication.magic_link.code_submit': 'Mit dem Code anmelden',
+    'authentication.magic_link.submit_again': 'Neuen Link schicken',
     'authentication.login.deactivated':
         'Dieses Konto ist deaktiviert und wurde darum abgemeldet. Wende dich an die Verwaltung dieser Anwendung.',
     'authentication.login.known_password':
@@ -423,6 +438,9 @@ const de: Record<MessageKey, string> = {
     'authentication.kinds.address_changed': 'Adresse geändert',
     'authentication.kinds.magic_link_sent': 'Link zum Anmelden verschickt',
     'authentication.kinds.magic_link_used': 'Mit einem Link aus der Mail angemeldet',
+    'authentication.kinds.magic_code_used': 'Mit dem Code aus der Mail angemeldet',
+    'authentication.kinds.magic_code_failed': 'Falscher Code aus der Mail',
+    'authentication.kinds.magic_codes_stopped': 'Codes aus der Mail nach 100 falschen gesperrt',
     'authentication.settings.title': 'Anmeldung',
     'authentication.settings.description': 'Wie man sich bei dieser Installation anmeldet.',
     'authentication.settings.accounts': 'Konten',
