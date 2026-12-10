@@ -4,7 +4,7 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
-## [0.12.0] - Unreleased
+## [0.12.0] - 2026-12-10
 
 The feature `mcp` runs on laravel-rust-mcp-access 0.6. A minor release although nothing else changes:
 `ManageProof::by_token` takes laravel-rust-mcp-access's `McpRequest` and `McpHolder`, so the package and the application
