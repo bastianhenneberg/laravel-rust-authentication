@@ -289,8 +289,9 @@ einem Link per Mail und Passkeys. [English](README.md)
 
 ## Voraussetzungen
 
-- laravel-rust 0.3, Rust 1.99, PostgreSQL (oder eine andere Datenbank, die das Framework kann). Die Tests laufen auf
-  PostgreSQL; Migrationen und die Anmeldung per Link wurden auch auf MySQL 8, MariaDB 11 und SQLite ausprobiert. Für
+- laravel-rust 0.3, laravel-rust-localization 0.4, wenn die Anwendung es nutzt (mit 0.3 gäbe es zwei Kopien, und die
+  Texte des Pakets blieben englisch), Rust 1.99, PostgreSQL (oder eine andere Datenbank, die das Framework kann). Die
+  Tests laufen auf PostgreSQL; Migrationen und die Anmeldung per Link wurden auch auf MySQL 8, MariaDB 11 und SQLite ausprobiert. Für
   MariaDB beginnt die Verbindungs-URL mit `mariadb://`: mit `mysql://` schreibt das Framework die Syntax von MySQL 8,
   die MariaDB ablehnt, sobald eine Einstellung gespeichert wird.
 - Die Konten in einer Tabelle `users`, mit ihrer ID in `id` und ihrem Passwort-Hash in `password`: Die Tabellen des
@@ -313,10 +314,10 @@ Das Crate hinzufügen, mit den Seiten, wenn man sie will, und seinen Hilfen für
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.10", features = ["ui"] }
+laravel-rust-authentication = { version = "0.11", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.10", features = ["testing"] }
+laravel-rust-authentication = { version = "0.11", features = ["testing"] }
 ```
 
 Ohne Passkeys, und damit ohne MPL-2.0-Crate im Baum, an beiden Stellen, weil Cargo sie sonst für die Tests wieder
@@ -324,10 +325,10 @@ hereinholt:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.10", default-features = false, features = ["ui"] }
+laravel-rust-authentication = { version = "0.11", default-features = false, features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.10", default-features = false, features = ["testing"] }
+laravel-rust-authentication = { version = "0.11", default-features = false, features = ["testing"] }
 ```
 
 `AuthenticationUser` für den Benutzertyp umsetzen: seine Adresse, sein Name, ob er sich anmelden darf, die Sprache

@@ -261,8 +261,9 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
 
 ## Requirements
 
-- laravel-rust 0.3, Rust 1.99, PostgreSQL (or another database the framework supports). The tests run on PostgreSQL;
-  migrations and signing in with a link were also tried on MySQL 8, MariaDB 11 and SQLite. For MariaDB the connection
+- laravel-rust 0.3, laravel-rust-localization 0.4 if the application uses it (with 0.3 there would be two copies, and
+  the package's texts would stay English), Rust 1.99, PostgreSQL (or another database the framework supports). The
+  tests run on PostgreSQL; migrations and signing in with a link were also tried on MySQL 8, MariaDB 11 and SQLite. For MariaDB the connection
   URL starts with `mariadb://`: with `mysql://` the framework writes MySQL 8's syntax, which MariaDB refuses as soon as
   a setting is saved.
 - The accounts in a table `users`, with their ID in `id` and their password hash in `password`: the package's tables
@@ -285,10 +286,10 @@ Add the crate, with the pages if you want them, and its helpers for your tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.10", features = ["ui"] }
+laravel-rust-authentication = { version = "0.11", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.10", features = ["testing"] }
+laravel-rust-authentication = { version = "0.11", features = ["testing"] }
 ```
 
 Without passkeys, and so without any MPL-2.0 crate in the tree, in both places, as Cargo would otherwise bring them
@@ -296,10 +297,10 @@ back for the tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.10", default-features = false, features = ["ui"] }
+laravel-rust-authentication = { version = "0.11", default-features = false, features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.10", default-features = false, features = ["testing"] }
+laravel-rust-authentication = { version = "0.11", default-features = false, features = ["testing"] }
 ```
 
 Implement `AuthenticationUser` for your user type: its address, its name, whether it may sign in, the language of its

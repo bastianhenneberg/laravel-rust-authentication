@@ -4,6 +4,22 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.11.0] - Unreleased
+
+The package runs on laravel-rust-localization 0.4, which keeps the texts of a part a build leaves out apart.
+
+### Upgrading
+
+1. Raise this dependency to `0.11` and laravel-rust-localization to `0.4` in the same step: with this package on one
+   version of laravel-rust-localization and the application on another, there are two copies, and the package's
+   messages, mails and pages stay English, as it doesn't see the language the application chose.
+2. Nothing else changes: the texts, the props and the API are the same.
+
+### Changed
+
+- Requires laravel-rust-localization 0.4.
+- The README's examples name version 0.11.
+
 ## [0.10.0] - 2026-12-10
 
 A build without the `passkeys` feature no longer shows or saves passkeys as switched on, wherever the setting came from.

@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-authentication"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Sign-in for Laravel for Rust applications: login, registration, password reset, email verification, two-factor, magic links and mailed codes."
@@ -35,7 +35,7 @@ ignored-paths = ["database/migrations/*.rs", "tests/migrations/*.rs"]
 laravel-rust = { version = "0.3.0", default-features = false, features = ["database"] }
 # The framework's translations (MIT, same maintainers): a JSON client reads the wait in its language, as a
 # browser does through the framework's validation messages.
-laravel-rust-localization = { version = "0.3.0", default-features = false }
+laravel-rust-localization = { version = "0.4.0", default-features = false }
 # Both come with the framework already: the stored settings and the session's marker.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
