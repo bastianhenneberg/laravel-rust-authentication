@@ -277,7 +277,7 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
 | `passkeys` | yes | Passkeys, through `webauthn-rs`, which brings five crates under MPL-2.0 (see [License](#license)). Without it the package has no passkey routes, the pages show none, the settings can't switch them on, and a passkey left from a build with them counts for nothing. Its tables stay, so switching the feature off or on needs no migration and loses nothing. |
 | `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
 | `typescript` | no | `ts_rs::TS` for the types the routes answer with, prefixed `Authentication`, for an application that writes its own pages against the JSON. `ui` brings it along. |
-| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.4: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
+| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.6: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
 | `testing` | no | For the application's tests, in its `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, a Have I Been Pwned that knows no password, `testing::breach_service` and `testing::breached` for a test that needs a hit or an outage, and the security log's stored entries as `security_log::SecurityEvent`, which the application itself only reads through `security_log::visible`. What it brings serves tests only and may change in any release, outside semantic versioning. |
 
 ## Install
@@ -286,10 +286,10 @@ Add the crate, with the pages if you want them, and its helpers for your tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.11", features = ["ui"] }
+laravel-rust-authentication = { version = "0.12", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.11", features = ["testing"] }
+laravel-rust-authentication = { version = "0.12", features = ["testing"] }
 ```
 
 Without passkeys, and so without any MPL-2.0 crate in the tree, in both places, as Cargo would otherwise bring them
@@ -297,10 +297,10 @@ back for the tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.11", default-features = false, features = ["ui"] }
+laravel-rust-authentication = { version = "0.12", default-features = false, features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.11", default-features = false, features = ["testing"] }
+laravel-rust-authentication = { version = "0.12", default-features = false, features = ["testing"] }
 ```
 
 Implement `AuthenticationUser` for your user type: its address, its name, whether it may sign in, the language of its

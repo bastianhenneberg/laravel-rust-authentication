@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-authentication"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Sign-in for Laravel for Rust applications: login, registration, password reset, email verification, two-factor, magic links and mailed codes."
@@ -65,7 +65,7 @@ sha1 = "0.11"
 totp-rs = { version = "6", default-features = false, features = ["std", "otpauth", "zeroize"] }
 # With `mcp`: an MCP token that may write proves who acts, as sudo does in the browser. A package of the same
 # family (MIT); only an application that offers MCP pulls it in.
-laravel-rust-mcp-access = { version = "0.5.0", default-features = false, optional = true }
+laravel-rust-mcp-access = { version = "0.6.0", default-features = false, optional = true }
 # The QR code of the setup as an SVG path, without an image library (MIT, Project Nayuki's reference implementation).
 qrcodegen = "1.8"
 # Random bytes from the operating system (MIT/Apache-2.0, in the framework's tree already) for a TOTP secret and
