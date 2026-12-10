@@ -36,6 +36,7 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
                 action="/super-admin/authentication"
                 confirmation={{ action: '/profile/confirm-password', confirmed: true, needs_code: true, passkey: null }}
                 mail_works
+                passkeys_built
                 passkeys_available
             />,
             { wrapper: Ui },
@@ -65,6 +66,7 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
                     passkey: null,
                 }}
                 mail_works
+                passkeys_built
                 passkeys_available
             />,
             { wrapper: Ui },
@@ -101,6 +103,7 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
                     passkey: null,
                 }}
                 mail_works
+                passkeys_built
                 passkeys_available
             />,
             { wrapper: Ui },
@@ -119,6 +122,7 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
                     passkey: null,
                 }}
                 mail_works={false}
+                passkeys_built
                 passkeys_available
             />,
         );
@@ -140,6 +144,7 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
                     passkey: null,
                 }}
                 mail_works
+                passkeys_built
                 passkeys_available
             />,
             { wrapper: Ui },

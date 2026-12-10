@@ -376,7 +376,9 @@ export type VendorAuthenticationAdminSettings = {
     confirmation: AuthenticationConfirmation;
     /** Whether mail goes out now; while it doesn't, resetting and registering are off whatever they say. */
     mail_works: boolean;
-    /** Whether `APP_URL` can have passkeys: on HTTPS with a domain name, or on localhost. */
+    /** Whether the package was built with its `passkeys` feature; without it the page offers no passkeys at all. */
+    passkeys_built: boolean;
+    /** Whether passkeys can work here: built in, and `APP_URL` on HTTPS with a domain name, or on localhost. */
     passkeys_available: boolean;
 };
 

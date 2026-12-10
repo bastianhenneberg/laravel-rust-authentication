@@ -356,6 +356,7 @@ describe.each(['de', 'en'])('the passkeys of the account (%s)', (locale) => {
                     passkey: null,
                 }}
                 mail_works
+                passkeys_built
                 passkeys_available={false}
             />,
             { wrapper: Ui },
@@ -365,5 +366,39 @@ describe.each(['de', 'en'])('the passkeys of the account (%s)', (locale) => {
             (screen.getByLabelText(text(locale, 'authentication.settings.passkeys_on')) as HTMLButtonElement).disabled,
         ).toBe(true);
         expect(screen.getByText(text(locale, 'authentication.settings.passkeys_unavailable'))).toBeTruthy();
+    });
+
+    it('offers nothing of passkeys in a build without them', () => {
+        onPage(locale, '/super-admin/authentication');
+        render(
+            <Settings
+                methods={{
+                    registration: false,
+                    email_verification: true,
+                    password_reset: true,
+                    two_factor: 'optional',
+                    managers_need_second_factor: true,
+                    magic_link: 'off',
+                    magic_link_minutes: 10,
+                    new_device_mail: true,
+                    passkeys: false,
+                }}
+                action="/super-admin/authentication"
+                confirmation={{
+                    action: '/profile/confirm-password',
+                    confirmed: true,
+                    needs_code: false,
+                    passkey: null,
+                }}
+                mail_works
+                passkeys_built={false}
+                passkeys_available={false}
+            />,
+            { wrapper: Ui },
+        );
+
+        expect(screen.queryByText(text(locale, 'authentication.settings.passkeys'))).toBeNull();
+        expect(screen.queryByLabelText(text(locale, 'authentication.settings.passkeys_on'))).toBeNull();
+        expect(screen.queryByText(text(locale, 'authentication.settings.passkeys_unavailable'))).toBeNull();
     });
 });

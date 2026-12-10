@@ -80,6 +80,7 @@ pub async fn edit<U: AuthenticationUser>(
             action: laravel::url::route(update::<U>, ())?,
             confirmation: crate::security::Confirmation::of(&*user, &session).await?,
             mail_works: crate::MailWorks::now().await?,
+            passkeys_built: cfg!(feature = "passkeys"),
             passkeys_available: crate::methods::passkeys_available(),
         };
         return Ok(crate::ui::of_the_account(page.render()).into_response());
@@ -134,7 +135,9 @@ mod page {
         pub(super) confirmation: Confirmation,
         /// Whether mail goes out now; while it doesn't, resetting and registering are off whatever they say.
         pub(super) mail_works: bool,
-        /// Whether `APP_URL` can have passkeys: on HTTPS with a domain name, or on localhost.
+        /// Whether the package was built with its `passkeys` feature; without it the page offers no passkeys at all.
+        pub(super) passkeys_built: bool,
+        /// Whether passkeys can work here: built in, and `APP_URL` on HTTPS with a domain name, or on localhost.
         pub(super) passkeys_available: bool,
     }
 }

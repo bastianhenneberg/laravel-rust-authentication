@@ -285,10 +285,10 @@ Add the crate, with the pages if you want them, and its helpers for your tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.6", features = ["ui"] }
+laravel-rust-authentication = { version = "0.9", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.6", features = ["testing"] }
+laravel-rust-authentication = { version = "0.9", features = ["testing"] }
 ```
 
 Without passkeys, and so without any MPL-2.0 crate in the tree, in both places, as Cargo would otherwise bring them
@@ -296,10 +296,10 @@ back for the tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.6", default-features = false, features = ["ui"] }
+laravel-rust-authentication = { version = "0.9", default-features = false, features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.6", default-features = false, features = ["testing"] }
+laravel-rust-authentication = { version = "0.9", default-features = false, features = ["testing"] }
 ```
 
 Implement `AuthenticationUser` for your user type: its address, its name, whether it may sign in, the language of its

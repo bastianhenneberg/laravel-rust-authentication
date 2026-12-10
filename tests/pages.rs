@@ -605,7 +605,8 @@ async fn opening_a_setting_on_the_page_asks_for_sudo_first(app: Application) -> 
         .component("vendor/authentication/admin/Settings")
         .equals("methods.managers_need_second_factor", true)
         .equals("action", "http://localhost/super-admin/authentication")
-        .equals("confirmation.confirmed", false);
+        .equals("confirmation.confirmed", false)
+        .equals("passkeys_built", cfg!(feature = "passkeys"));
     app.get("/super-admin/authentication")
         .with_cookies_from(&session)
         .header("accept", "application/json")

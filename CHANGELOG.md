@@ -4,6 +4,22 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.9.0] - 2026-12-10
+
+A build without the `passkeys` feature shows no passkeys on the settings page either.
+
+### Upgrading
+
+Run `laravel authentication:ui` for the settings page: its props have the new `passkeys_built`. A page written by 0.8
+keeps working until then; it ignores the prop and shows the passkeys section as before.
+
+### Changed
+
+- The settings page leaves out its passkeys section in a build without the `passkeys` feature, as the sign-in and
+  security pages already do, instead of a switch that can't be switched on. Its new prop `passkeys_built` says whether
+  the package was built with them; `passkeys_available` stays as it was.
+- The README's examples name version 0.9.
+
 ## [0.8.1] - 2026-12-10
 
 The settings page sets who signs in with a link by mail, and for how many minutes; and that link's mail speaks the

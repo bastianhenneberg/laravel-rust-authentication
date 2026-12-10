@@ -40,6 +40,7 @@ export default function Settings({
     action,
     confirmation,
     mail_works,
+    passkeys_built,
     passkeys_available,
 }: PageProps<'vendor/authentication/admin/Settings'>) {
     const { t } = useTranslation();
@@ -117,20 +118,22 @@ export default function Settings({
                     <FieldError>{props.errors.password}</FieldError>
                 </FormSection>
 
-                <FormSection
-                    title={t('authentication.settings.passkeys')}
-                    description={t('authentication.settings.passkeys_hint')}
-                >
-                    {toggle(
-                        'passkeys',
-                        'authentication.settings.passkeys_on',
-                        !passkeys_available && !form.data.passkeys,
-                    )}
-                    {!passkeys_available && (
-                        <FieldDescription>{t('authentication.settings.passkeys_unavailable')}</FieldDescription>
-                    )}
-                    <FieldError>{props.errors.passkeys}</FieldError>
-                </FormSection>
+                {passkeys_built && (
+                    <FormSection
+                        title={t('authentication.settings.passkeys')}
+                        description={t('authentication.settings.passkeys_hint')}
+                    >
+                        {toggle(
+                            'passkeys',
+                            'authentication.settings.passkeys_on',
+                            !passkeys_available && !form.data.passkeys,
+                        )}
+                        {!passkeys_available && (
+                            <FieldDescription>{t('authentication.settings.passkeys_unavailable')}</FieldDescription>
+                        )}
+                        <FieldError>{props.errors.passkeys}</FieldError>
+                    </FormSection>
+                )}
 
                 <FormSection
                     title={t('authentication.settings.magic_link')}
