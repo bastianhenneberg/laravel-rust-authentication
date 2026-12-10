@@ -18,6 +18,7 @@ keeps working until then; it ignores the prop and shows the passkeys section as 
 - The settings page leaves out its passkeys section in a build without the `passkeys` feature, as the sign-in and
   security pages already do, instead of a switch that can't be switched on. Its new prop `passkeys_built` says whether
   the package was built with them; `passkeys_available` stays as it was.
+- Its explanation of the second factor mentions passkeys only in a build with them.
 - The README's examples name version 0.9.
 
 ## [0.8.1] - 2026-12-10

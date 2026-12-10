@@ -198,6 +198,8 @@ const en = {
     'authentication.settings.password_reset': 'A forgotten password can be reset by mail',
     'authentication.settings.two_factor': 'Second factor',
     'authentication.settings.two_factor_hint':
+        'Who signs in with a code from an authenticator app besides the password.',
+    'authentication.settings.two_factor_hint_passkeys':
         'Who signs in with a code from an authenticator app besides the password. Where passkeys are on, a passkey counts as the second factor too.',
     'authentication.settings.two_factor_off': 'Nobody can set one up; those set up keep counting',
     'authentication.settings.two_factor_optional': 'Everyone may set one up',
@@ -464,6 +466,8 @@ const de: Record<MessageKey, string> = {
     'authentication.settings.password_reset': 'Ein vergessenes Passwort lässt sich per Mail zurücksetzen',
     'authentication.settings.two_factor': 'Zweiter Faktor',
     'authentication.settings.two_factor_hint':
+        'Wer sich neben dem Passwort mit einem Code aus einer Authenticator-App anmeldet.',
+    'authentication.settings.two_factor_hint_passkeys':
         'Wer sich neben dem Passwort mit einem Code aus einer Authenticator-App anmeldet. Wo Passkeys an sind, zählt auch ein Passkey als zweiter Faktor.',
     'authentication.settings.two_factor_off': 'Niemand kann ihn einrichten; eingerichtete gelten weiter',
     'authentication.settings.two_factor_optional': 'Jeder darf ihn einrichten',

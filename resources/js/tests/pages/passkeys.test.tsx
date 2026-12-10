@@ -366,6 +366,7 @@ describe.each(['de', 'en'])('the passkeys of the account (%s)', (locale) => {
             (screen.getByLabelText(text(locale, 'authentication.settings.passkeys_on')) as HTMLButtonElement).disabled,
         ).toBe(true);
         expect(screen.getByText(text(locale, 'authentication.settings.passkeys_unavailable'))).toBeTruthy();
+        expect(screen.getByText(text(locale, 'authentication.settings.two_factor_hint_passkeys'))).toBeTruthy();
     });
 
     it('offers nothing of passkeys in a build without them', () => {
@@ -400,5 +401,6 @@ describe.each(['de', 'en'])('the passkeys of the account (%s)', (locale) => {
         expect(screen.queryByText(text(locale, 'authentication.settings.passkeys'))).toBeNull();
         expect(screen.queryByLabelText(text(locale, 'authentication.settings.passkeys_on'))).toBeNull();
         expect(screen.queryByText(text(locale, 'authentication.settings.passkeys_unavailable'))).toBeNull();
+        expect(document.body.textContent).not.toMatch(/passkey/i);
     });
 });

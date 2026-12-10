@@ -98,7 +98,11 @@ export default function Settings({
 
                 <FormSection
                     title={t('authentication.settings.two_factor')}
-                    description={t('authentication.settings.two_factor_hint')}
+                    description={t(
+                        passkeys_built
+                            ? 'authentication.settings.two_factor_hint_passkeys'
+                            : 'authentication.settings.two_factor_hint',
+                    )}
                 >
                     <RadioGroup
                         value={form.data.two_factor}
