@@ -19,6 +19,7 @@ use laravel_rust_authentication::{LinkLifetime, MagicLink, MagicLinkMail, Method
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
+use std::sync::{Arc, Mutex};
 
 const TABLE: &str = "authentication_magic_links";
 
@@ -65,6 +66,21 @@ fn link(mail: &mail::MailFake, nth: usize) -> String {
         .to_owned()
 }
 
+/// The link of the mail to `email`.
+fn link_to(mail: &mail::MailFake, email: &str) -> String {
+    let queued = mail.queued::<MagicLinkMail>();
+    let text = queued
+        .iter()
+        .find(|queued| queued.has_to(email))
+        .and_then(|queued| queued.text())
+        .unwrap_or_default();
+
+    text.split_whitespace()
+        .find(|word| word.starts_with("http"))
+        .unwrap_or_default()
+        .to_owned()
+}
+
 fn token_of(link: &str) -> String {
     link.split_once("#token=").map_or_default(|(_, token)| token.to_owned())
 }
@@ -80,6 +96,22 @@ async fn mailed_code(mail: &mail::MailFake, nth: usize) -> String {
     mailed::mailed::<MagicLinkMail>(mail, nth).await;
     let queued = mail.queued::<MagicLinkMail>();
     let text = queued.get(nth - 1).and_then(|queued| queued.text()).unwrap_or_default();
+
+    text.split_whitespace()
+        .find(|word| word.len() == 6 && word.bytes().all(|byte| byte.is_ascii_digit()))
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The code of the mail to `email`, once `mails` mails with a link went out.
+async fn code_mailed_to(mail: &mail::MailFake, mails: usize, email: &str) -> String {
+    mailed::mailed::<MagicLinkMail>(mail, mails).await;
+    let queued = mail.queued::<MagicLinkMail>();
+    let text = queued
+        .iter()
+        .find(|queued| queued.has_to(email))
+        .and_then(|queued| queued.text())
+        .unwrap_or_default();
 
     text.split_whitespace()
         .find(|word| word.len() == 6 && word.bytes().all(|byte| byte.is_ascii_digit()))
@@ -124,6 +156,19 @@ async fn code_failures(user: &User) -> laravel::Result<(i64, bool)> {
         .await?;
 
     Ok(row.map_or((0, false), |(failures, stopped)| (failures, stopped.is_some())))
+}
+
+/// The log of `user` once it has `entries` entries, five seconds at most: a wrong code is logged after the answer.
+async fn logged(user: &User, entries: usize) -> laravel::Result<Vec<Kind>> {
+    for _ in 0..500 {
+        let kinds = kinds_of(user).await?;
+        if kinds.len() >= entries {
+            return Ok(kinds);
+        }
+        laravel::task::sleep(10.milliseconds()).await;
+    }
+
+    kinds_of(user).await
 }
 
 fn assert_refused(response: &TestResponse, message: &str) {
@@ -703,6 +748,113 @@ async fn a_code_signs_in_no_other_browser(app: Application) -> laravel::Result<(
 }
 
 #[laravel::test(app = common::create)]
+async fn a_browser_tries_a_code_at_its_newest_link_only(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    let cy = User::named("Cy").await?;
+    let mail = mail::fake();
+
+    // One browser asks for links to three addresses, one after the other...
+    let asked = ask(&app, "ada@example.com", None).await;
+    let ada_code = code_mailed_to(&mail, 1, "ada@example.com").await;
+    ask(&app, "bob@example.com", Some(&asked)).await.assert_status(202);
+    mailed::mailed::<MagicLinkMail>(&mail, 2).await;
+    ask(&app, "cy@example.com", Some(&asked)).await.assert_status(202);
+    let cy_code = code_mailed_to(&mail, 3, "cy@example.com").await;
+
+    let wrong = other_than(&cy_code);
+    let wrong = if wrong == ada_code { "000002".to_owned() } else { wrong };
+    assert_code_refused(&type_code(&app, Some(&asked), &wrong).await, INVALID_CODE);
+    assert_eq!(logged(&cy, 2).await?, [Kind::MagicLinkSent, Kind::MagicCodeFailed]);
+    assert_eq!(
+        code_failures(&cy).await?,
+        (1, false),
+        "one try, at the newest link's account"
+    );
+    for other in [&ada, &bob] {
+        assert_eq!(code_failures(other).await?, (0, false));
+        assert_eq!(kinds_of(other).await?, [Kind::MagicLinkSent]);
+    }
+
+    // So the code of an older link no longer signs in there, while its link still does...
+    assert_code_refused(&type_code(&app, Some(&asked), &ada_code).await, INVALID_CODE);
+    let signed_in = redeem(&app, Some(&asked), &token_of(&link_to(&mail, "ada@example.com"))).await;
+    signed_in.assert_no_content();
+    assert_eq!(signed_in_as(&app, &signed_in).await, "signed in as Ada");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_try_takes_the_same_statements_however_many_links_and_for_an_address_without_an_account(
+    app: Application,
+) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = User::named("Ada").await?;
+    User::named("Bob").await?;
+    let cy = User::named("Cy").await?;
+    let mail = mail::fake();
+    let one = ask(&app, "ada@example.com", None).await;
+    mailed::mailed::<MagicLinkMail>(&mail, 1).await;
+    let many = ask(&app, "bob@example.com", None).await;
+    mailed::mailed::<MagicLinkMail>(&mail, 2).await;
+    ask(&app, "cy@example.com", Some(&many)).await.assert_status(202);
+    mailed::mailed::<MagicLinkMail>(&mail, 3).await;
+    let none = ask(&app, "nobody@example.com", None).await;
+    laravel::task::sleep(50.milliseconds()).await;
+
+    let statements = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&statements);
+    db::listen(move |query| seen.lock().unwrap().push(query.sql.clone()));
+    // Every statement of a wrong try, also the log after the answer...
+    let mut tries = Vec::new();
+    for (browser, logged_for) in [(&one, Some(&ada)), (&many, Some(&cy)), (&none, None)] {
+        statements.lock().unwrap().clear();
+        assert_code_refused(&type_code(&app, Some(browser), "000000").await, INVALID_CODE);
+        match logged_for {
+            Some(user) => {
+                logged(user, 2).await?;
+            }
+            None => laravel::task::sleep(50.milliseconds()).await,
+        }
+        tries.push(statements.lock().unwrap().clone());
+    }
+    // Leaving out what this test reads while it waits, and the client's count, which its earlier tries changed...
+    let tries: Vec<Vec<String>> = tries
+        .into_iter()
+        .map(|statements| {
+            statements
+                .into_iter()
+                .filter(|sql| !sql.starts_with("select \"authentication_events\"") && !sql.contains("\"cache\""))
+                .collect()
+        })
+        .collect();
+    let [one, many, none] = <[Vec<String>; 3]>::try_from(tries).unwrap();
+
+    assert_eq!(one, many, "three links cost what one does");
+    // What the answer waits for is the same for an address without an account; only the log after it differs.
+    let of_the_code = |statements: &[String]| -> Vec<String> {
+        statements
+            .iter()
+            .filter(|sql| sql.contains(TABLE) || sql.contains("authentication_accounts"))
+            .filter(|sql| !sql.contains("codes_stopped_at"))
+            .cloned()
+            .collect()
+    };
+    assert_eq!(of_the_code(&one).len(), 4);
+    assert_eq!(of_the_code(&one), of_the_code(&many));
+    assert_eq!(of_the_code(&one), of_the_code(&none));
+    assert_eq!(
+        none.len() + 2,
+        one.len(),
+        "the log and the check for the stop, after the answer"
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn five_wrong_tries_spend_the_code_while_the_link_keeps_working(app: Application) -> laravel::Result<()> {
     app.freeze_second();
     allow(&app, MagicLink::Everyone, 10).await?;
@@ -719,7 +871,7 @@ async fn five_wrong_tries_spend_the_code_while_the_link_keeps_working(app: Appli
     assert_code_refused(&type_code(&app, Some(&asked), &code).await, INVALID_CODE);
     assert_eq!(code_failures(&ada).await?, (5, false));
     assert_eq!(
-        kinds_of(&ada).await?,
+        logged(&ada, 6).await?,
         [
             Kind::MagicLinkSent,
             Kind::MagicCodeFailed,
@@ -755,7 +907,7 @@ async fn parallel_guesses_get_no_more_than_five_tries(app: Application) -> larav
 
     assert_code_refused(&type_code(&app, Some(&asked), &code).await, INVALID_CODE);
     assert_eq!(code_failures(&ada).await?, (5, false));
-    let checked = kinds_of(&ada)
+    let checked = logged(&ada, 6)
         .await?
         .into_iter()
         .filter(|kind| *kind == Kind::MagicCodeFailed)
@@ -780,6 +932,7 @@ async fn a_hundred_wrong_codes_in_a_row_stop_the_accounts_codes_until_a_link_sig
     let asked = ask(&app, "ada@example.com", None).await;
     let code = mailed_code(&mail, 1).await;
     assert_code_refused(&type_code(&app, Some(&asked), &other_than(&code)).await, INVALID_CODE);
+    logged(&ada, 3).await?;
     assert_eq!(code_failures(&ada).await?, (100, true));
     // Even the right code of a new link, from another browser...
     app.travel(61.seconds());
@@ -787,7 +940,7 @@ async fn a_hundred_wrong_codes_in_a_row_stop_the_accounts_codes_until_a_link_sig
     let new_code = mailed_code(&mail, 2).await;
     assert_code_refused(&type_code(&app, Some(&again), &new_code).await, INVALID_CODE);
     assert_eq!(
-        kinds_of(&ada).await?,
+        logged(&ada, 4).await?,
         [
             Kind::MagicLinkSent,
             Kind::MagicCodeFailed,
@@ -990,7 +1143,11 @@ async fn signing_in_with_the_password_lets_stopped_codes_work_again(app: Applica
     allow(&app, MagicLink::Everyone, 10).await?;
     let ada = User::named("Ada").await?;
     db::table("authentication_accounts")
-        .insert(values! { user_id: ada.id, code_failures: 100, codes_stopped_at: laravel::time::Timestamp::from(laravel::now()) })
+        .insert(values! {
+            user_id: ada.id,
+            code_failures: 100,
+            codes_stopped_at: laravel::time::Timestamp::from(laravel::now()),
+        })
         .await?;
     let mail = mail::fake();
 

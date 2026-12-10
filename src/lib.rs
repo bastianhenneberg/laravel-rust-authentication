@@ -511,10 +511,10 @@ pub fn settings_routes<U: AuthenticationUser>(route: &mut Router) {
 ///
 /// They are `POST /login`, `POST` and `DELETE /two-factor-challenge`, `POST /logout`, `POST /forgot-password`,
 /// `PUT /reset-password`, `POST /register`, `PUT /register/confirmation`, `POST /magic-link`,
-/// `POST /magic-link/redeem`, `POST /magic-link/code`, and for passkeys `POST /login/passkey` and `POST /two-factor-challenge/passkey`, each
-/// with its `/options`. Mount them among the application's web
-/// routes; with the [switch](pages) off, all but `POST /logout` answer `404`. After the right password of an account
-/// with a second factor, a browser goes to `GET /two-factor-challenge`: the application's page that asks for the code.
+/// `POST /magic-link/redeem`, `POST /magic-link/code`, and for passkeys `POST /login/passkey` and
+/// `POST /two-factor-challenge/passkey`, each with its `/options`. Mount them among the application's web routes;
+/// with the [switch](pages) off, all but `POST /logout` answer `404`. After the right password of an account with a
+/// second factor, a browser goes to `GET /two-factor-challenge`: the application's page that asks for the code.
 ///
 /// With the `ui` feature each of them gets its page: `GET /login`, `/two-factor-challenge`, `/forgot-password`,
 /// `/reset-password`, `/register`, `/register/confirmation` and `/magic-link`, and `GET /new-recovery-code`, which shows the code that

@@ -11,8 +11,11 @@
 //! Six digits can be guessed where 256 bits can't, so every try is counted before it is checked, and parallel guesses
 //! can't slip past the count: five wrong ones spend the code (its link keeps working), and 100 in a row for an account
 //! stop its codes from signing in from any browser, until the account signs in again, in any way (NIST SP 800-63B
-//! §3.2.2). The stop never touches the links, the password or the passkeys: a guesser can hold up the codes only. A guesser who asks for links to someone's address in their own browser gets at most five mails an
-//! hour, so 25 guesses an hour and 100 in all, at one in a million each.
+//! §3.2.2). The stop never touches the links, the password or the passkeys: a guesser can hold up the codes only.
+//!
+//! A guesser who asks for links to someone's address in their own browser gets five mails an hour, so 25 guesses an
+//! hour, and at most 100 between two sign-ins of the owner, each at one in a million. A browser's code is checked
+//! against its newest link only, so links to many addresses don't make one try many.
 //!
 //! What the cookie can't stop is someone who asks for a link to another's address and gets them to read out the code;
 //! the mail says to type it only where one just asked for it, and an account with a second factor still needs that.
@@ -40,6 +43,12 @@ const TRIES_PER_CODE: i64 = 5;
 const MOST_FAILURES: i64 = 100;
 
 const ACCOUNTS: &str = "authentication_accounts";
+
+/// The key of no link and no account, for a try in a browser whose link went to no account.
+const NONE: i64 = 0;
+
+/// What a try in such a browser compares with: a hash no code has.
+const STAND_IN: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// The message for a code that doesn't sign in: wrong, spent, older than its link's minutes, or no longer allowed.
 pub const INVALID_CODE: &str = "This code doesn't sign you in. Check it, or ask for a new link.";
@@ -88,13 +97,14 @@ pub async fn update<U: AuthenticationUser>(
         invalid!(code => INVALID_CODE);
     };
 
-    let tried = CodedLink::try_each(&browser).await?;
-    let typed = code.hash_for(&browser);
-    let Some(link) = tried.iter().find(|link| same_hash(&link.code_hash, &typed)) else {
-        wrong_code(&tried, &Origin::of(request)).await?;
+    let origin = Origin::of(request);
+    let tried = TriedCode::of(&browser, &code).await?;
+    if !tried.is_right() {
+        let user_id = tried.user_id();
+        laravel::task::background(async move { wrong_code(user_id, &origin).await })?;
         invalid!(code => INVALID_CODE);
-    };
-    let Some(user) = link.open().spend::<U>().await? else {
+    }
+    let Some(user) = tried.spend::<U>().await? else {
         invalid!(code => INVALID_CODE);
     };
 
@@ -145,105 +155,123 @@ impl MailCode {
     }
 }
 
-/// An open link of this browser whose code has a try left, with that try counted.
+/// A try at the code of the browser's newest open link, counted before it was checked.
+///
+/// Only the newest link counts, so a browser that asked for links to many addresses still guesses at one account a
+/// try. And every try runs the same statements, also when this browser asked for an address no account has, so the
+/// time of the answer doesn't tell which addresses have accounts (OWASP Authentication Cheat Sheet).
 #[derive(Debug)]
-struct CodedLink {
-    id: i64,
-    user_id: i64,
-    browser_hash: String,
-    email: String,
-    code_hash: String,
+struct TriedCode {
+    /// The link, if there is one and this try was counted for it and its account.
+    link: Option<OpenLink>,
+    /// Whether the typed code is the link's, and was checked.
+    right: bool,
 }
 
-impl CodedLink {
-    /// The open links of `browser` that have a try left for their code, each with this try counted, of the link and of
-    /// its account: only links whose try counted are checked, so parallel guesses can't get past five a code or 100 an
-    /// account.
-    async fn try_each(browser: &str) -> laravel::Result<Vec<Self>> {
+impl TriedCode {
+    async fn of(browser: &str, code: &MailCode) -> laravel::Result<Self> {
         let browser_hash = hex_of(browser);
-        let candidates = db::table(TABLE)
+        let newest = db::table(TABLE)
             .select(["id", "user_id", "email", "code_hash"])
             .filter(col("browser_hash").eq(browser_hash.as_str()))
             .filter(col("used_at").is_null())
             .filter(col("expires_at").gt(Timestamp::from(laravel::now())))
             .filter(col("code_hash").is_not_null())
-            .filter(col("code_failures").lt(TRIES_PER_CODE))
-            .get::<(i64, i64, String, String)>()
+            .order_by(col("id").desc())
+            .first::<(i64, i64, String, String)>()
             .await?;
+        let (id, user_id, email, stored) = newest.unwrap_or((NONE, NONE, String::new(), STAND_IN.to_owned()));
 
-        let mut tried = Vec::with_capacity(candidates.len());
-        for (id, user_id, email, code_hash) in candidates {
-            let counted = db::table(TABLE)
-                .filter(col("id").eq(id))
-                .filter(col("code_failures").lt(TRIES_PER_CODE))
-                .update(values! { code_failures: col("authentication_magic_links.code_failures") + 1 })
-                .await?;
-            if counted > 0 && account_may_try(user_id).await? {
-                tried.push(Self {
-                    id,
-                    user_id,
-                    browser_hash: browser_hash.clone(),
-                    email,
-                    code_hash,
-                });
-            }
-        }
+        let counted = db::table(TABLE)
+            .filter(col("id").eq(id))
+            .filter(col("code_failures").lt(TRIES_PER_CODE))
+            .update(values! { code_failures: col("authentication_magic_links.code_failures") + 1 })
+            .await?;
+        let counted = account_may_try(if counted > 0 { user_id } else { NONE }).await?;
+        let right = same_hash(&stored, &code.hash_for(browser)) && counted;
 
-        Ok(tried)
+        Ok(Self {
+            link: counted.then_some(OpenLink {
+                id,
+                user_id,
+                browser_hash,
+                email,
+            }),
+            right,
+        })
     }
 
-    fn open(&self) -> OpenLink {
-        OpenLink {
-            id: self.id,
-            user_id: self.user_id,
-            browser_hash: self.browser_hash.clone(),
-            email: self.email.clone(),
+    const fn is_right(&self) -> bool {
+        self.right
+    }
+
+    /// Spends the link of the right code, as using the link would, and returns the account if it still signs in.
+    async fn spend<U: AuthenticationUser>(self) -> laravel::Result<Option<U>> {
+        match self.link {
+            Some(link) if self.right => link.spend::<U>().await,
+            _ => Ok(None),
         }
+    }
+
+    fn user_id(&self) -> Option<i64> {
+        self.link.as_ref().map(|link| link.user_id)
     }
 }
 
-/// Counts a try at the account's codes, and whether it may still be checked: the database adds one at a time, so each
-/// of parallel tries sees a count of its own or a higher one.
+/// Logs a wrong code for the account it was tried at, and that its codes stopped, the one time they do. Runs after the
+/// answer, so the answer takes as long for an address without an account.
+async fn wrong_code(user_id: Option<i64>, origin: &Origin) -> laravel::Result<()> {
+    let Some(user_id) = user_id else {
+        return Ok(());
+    };
+    security_log::record(user_id, Kind::MagicCodeFailed, origin).await?;
+    let stopped = db::table(ACCOUNTS)
+        .filter(col("user_id").eq(user_id))
+        .filter(col("code_failures").ge(MOST_FAILURES))
+        .filter(col("codes_stopped_at").is_null())
+        .update(values! { codes_stopped_at: Timestamp::from(laravel::now()) })
+        .await?;
+    if stopped > 0 {
+        tracing::warn!(
+            user = user_id,
+            "100 wrong codes in a row stopped the account's codes from the mail."
+        );
+        security_log::record(user_id, Kind::MagicCodesStopped, origin).await?;
+    }
+
+    Ok(())
+}
+
+/// Counts a try at the codes of the account `user_id`, and whether it may still be checked: the database adds one at a
+/// time, so each of parallel tries sees a count of its own or a higher one. For [`NONE`] the same statements find no
+/// row.
 async fn account_may_try(user_id: i64) -> laravel::Result<bool> {
-    let now = Timestamp::from(laravel::now());
     db::table(ACCOUNTS)
-        .upsert(
-            values! { user_id: user_id, code_failures: 1, created_at: now, updated_at: now },
-            ["user_id"],
-            values! { code_failures: col("authentication_accounts.code_failures") + 1, updated_at: now },
-        )
+        .filter(col("user_id").eq(user_id))
+        .update(values! {
+            code_failures: col("authentication_accounts.code_failures") + 1,
+            updated_at: Timestamp::from(laravel::now()),
+        })
         .await?;
     let tries = db::table(ACCOUNTS)
         .filter(col("user_id").eq(user_id))
         .value::<i64>("code_failures")
-        .await?
-        .unwrap_or_default();
+        .await?;
 
-    Ok(tries <= MOST_FAILURES)
+    Ok(tries.is_some_and(|tries| tries <= MOST_FAILURES))
 }
 
-/// Logs the wrong code for each account it was tried at, and that its codes stopped, the one time they do.
-async fn wrong_code(tried: &[CodedLink], origin: &Origin) -> laravel::Result<()> {
-    let mut accounts: Vec<i64> = tried.iter().map(|link| link.user_id).collect();
-    accounts.sort_unstable();
-    accounts.dedup();
-
-    for user_id in accounts {
-        security_log::record(user_id, Kind::MagicCodeFailed, origin).await?;
-        let stopped = db::table(ACCOUNTS)
-            .filter(col("user_id").eq(user_id))
-            .filter(col("code_failures").ge(MOST_FAILURES))
-            .filter(col("codes_stopped_at").is_null())
-            .update(values! { codes_stopped_at: Timestamp::from(laravel::now()) })
-            .await?;
-        if stopped > 0 {
-            tracing::warn!(
-                user = user_id,
-                "100 wrong codes in a row stopped the account's codes from the mail."
-            );
-            security_log::record(user_id, Kind::MagicCodesStopped, origin).await?;
-        }
-    }
+/// Makes sure the account has the row its wrong codes are counted in, before a code is mailed to it: the work after
+/// the answer does it, so a try at the code costs the same for every address.
+pub(super) async fn count_for(user_id: i64) -> laravel::Result<()> {
+    let now = Timestamp::from(laravel::now());
+    db::table(ACCOUNTS)
+        .upsert(
+            values! { user_id: user_id, created_at: now, updated_at: now },
+            ["user_id"],
+            values! { updated_at: now },
+        )
+        .await?;
 
     Ok(())
 }

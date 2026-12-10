@@ -263,6 +263,7 @@ async fn send<U: AuthenticationUser>(email: &EmailAddress, asking: Asking) -> la
 
     let token = laravel::str::random(64);
     let code = MailCode::new()?;
+    code::count_for(user.auth_id()).await?;
     let minutes = methods.magic_link_minutes();
     let now = Timestamp::from(laravel::now());
     let expires_at = Timestamp::from(laravel::now() + i64::from(u8::from(minutes)).minutes());

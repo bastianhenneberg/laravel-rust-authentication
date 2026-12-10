@@ -90,14 +90,19 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   as likely; the page that asked for the link takes it, and `POST /magic-link/code` signs in with it as the link
   would: once, for the link's minutes, with the same second factor after it, and only in the browser that asked. The
   database keeps SHA-256 of that browser's cookie and the code together, which nobody without the cookie can make,
-  not even from a copy of the database; compared in constant time. Each try is counted before it is checked, so
-  parallel guesses can't slip past: five wrong ones spend a link's code (the link keeps working), and 100 in a row
-  stop the account's codes from any browser until it signs in again, in any way (NIST SP 800-63B-4 §3.2.2), on
-  top of six tries a minute per client. The stop holds up the codes only, never the link, the password or passkeys,
-  so a guesser can't lock the owner out. With five mails an hour per address, a guesser gets 25 tries an hour and 100
-  in all, at one in a million each. What no binding stops is someone who asks for a link to another's address and
-  gets them to read out the code: the mail says to type it only on the application's host, where one just asked, and
-  to tell it to no one, and a second factor still follows. Wrong codes, the stop and signing in with a code are logged.
+  not even from a copy of the database; compared in constant time. A code is checked against the browser's newest
+  link only, so a browser that asked for links to many addresses still guesses at one account a try. Each try is
+  counted before it is checked, so parallel guesses can't slip past: five wrong ones spend a link's code (the link
+  keeps working), and 100 in a row stop the account's codes from any browser until it signs in again, in any way
+  (NIST SP 800-63B-4 §3.2.2), on top of six tries a minute per client. The stop holds up the codes only, never the
+  link, the password or passkeys, so a guesser can't lock the owner out. The real bound: with five mails an hour per
+  address a guesser gets 25 tries an hour, and at most 100 between two sign-ins of the owner, at one in a million
+  each. An owner who signs in every day thus allows up to 100 a day, about 3.6 % a year for an account the code signs
+  in without a second factor. A try runs the same statements for an address without an account, and the log of a
+  wrong code is written after the answer, so its time doesn't tell which addresses have one. What no binding stops is
+  someone who asks for a link to another's address and gets them to read out the code: the mail says to type it only
+  on the application's host, where one just asked, and to tell it to no one, and a second factor still follows. Wrong
+  codes, the stop and signing in with a code are logged.
 - **Passkeys** (WebAuthn Level 3), with the `passkeys` feature (on by default), while the settings switch them on and
   `APP_URL` is HTTPS with a domain name, or localhost while developing. An account adds one in its security page after sudo, with a name of its choosing, at most
   20; renames it any time and removes it after sudo, which signs out its other browsers. A passkey proves both factors

@@ -100,12 +100,17 @@ einem Link per Mail und Passkeys. [English](README.md)
   `POST /magic-link/code` meldet damit an wie der Link: einmal, so lange wie der Link, mit demselben zweiten Faktor
   danach und nur in dem Browser, der angefragt hat. Die Datenbank kennt SHA-256 aus dem Cookie dieses Browsers und dem
   Code zusammen, das niemand ohne das Cookie bilden kann, auch nicht aus einer Kopie der Datenbank; verglichen in
-  konstanter Zeit. Jeder Versuch wird gezählt, bevor er geprüft wird, so kommen parallele Rateversuche nicht vorbei:
-  fünf falsche verbrauchen den Code eines Links (der Link gilt weiter), und 100 in Folge sperren die Codes des Kontos
-  aus jedem Browser, bis es sich wieder anmeldet, gleich wie (NIST SP 800-63B-4 §3.2.2), dazu sechs Versuche je
-  Minute und Client. Die Sperre hält nur die Codes auf, nie den Link, das Passwort oder Passkeys, so sperrt ein
-  Ratender den Inhaber nicht aus. Bei fünf Mails je Stunde und Adresse bleiben einem Ratenden 25 Versuche je Stunde
-  und 100 insgesamt, mit je eins zu einer Million. Was keine Bindung verhindert: Jemand fordert einen Link an die Adresse
+  konstanter Zeit. Ein Code wird nur gegen den neuesten Link des Browsers geprüft, so rät ein Browser, der Links für
+  viele Adressen angefordert hat, je Versuch trotzdem nur bei einem Konto. Jeder Versuch wird gezählt, bevor er geprüft
+  wird, so kommen parallele Rateversuche nicht vorbei: fünf falsche verbrauchen den Code eines Links (der Link gilt
+  weiter), und 100 in Folge sperren die Codes des Kontos aus jedem Browser, bis es sich wieder anmeldet, gleich wie
+  (NIST SP 800-63B-4 §3.2.2), dazu sechs Versuche je Minute und Client. Die Sperre hält nur die Codes auf, nie den
+  Link, das Passwort oder Passkeys, so sperrt ein Ratender den Inhaber nicht aus. Die echte Grenze: Bei fünf Mails je
+  Stunde und Adresse bleiben einem Ratenden 25 Versuche je Stunde und höchstens 100 zwischen zwei Anmeldungen des
+  Inhabers, mit je eins zu einer Million. Meldet sich der Inhaber täglich an, sind das bis zu 100 am Tag, rund 3,6 %
+  im Jahr bei einem Konto, das der Code ohne zweiten Faktor anmeldet. Ein Versuch führt für eine Adresse ohne Konto
+  dieselben Abfragen aus, und das Protokoll eines falschen Codes entsteht nach der Antwort, so verrät die Antwortzeit
+  nicht, welche Adressen ein Konto haben. Was keine Bindung verhindert: Jemand fordert einen Link an die Adresse
   eines anderen an und bringt ihn dazu, den Code vorzulesen. Die Mail sagt darum, ihn nur auf dem Host der Anwendung
   einzugeben, wo man gerade angefragt hat, und ihn niemandem zu nennen, und ein zweiter Faktor folgt trotzdem.
   Falsche Codes, die Sperre und die Anmeldung mit einem Code werden protokolliert.

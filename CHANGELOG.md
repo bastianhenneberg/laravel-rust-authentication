@@ -23,8 +23,10 @@ signing in.
 - `POST /magic-link/code` signs in with the code from a link's mail, only in the browser that asked for the link,
   once and for the link's minutes, with the second factor after it as for the link. Five wrong tries spend a link's
   code, 100 in a row stop the account's codes until it signs in again, in any way (NIST SP 800-63B-4 §3.2.2), and a
-  client gets six tries a minute. The stop never touches the link, the password or passkeys. The database keeps the
-  code only as SHA-256 together with the asking browser's cookie.
+  client gets six tries a minute. So a guesser gets at most 100 tries between two sign-ins of the owner. The stop
+  never touches the link, the password or passkeys. A code is checked against the browser's newest link only, and a
+  try runs the same statements whether the address has an account or not. The database keeps the code only as
+  SHA-256 together with the asking browser's cookie.
 - `magic_link::code::INVALID_CODE` and `magic_link::code::OTHER_BROWSER`, with their names in `MESSAGES`.
 - `security_log::Kind::MagicCodeUsed`, `MagicCodeFailed` and `MagicCodesStopped`.
 - The magic link page's prop `code`: where the code signs in, once this browser asked for a link.
@@ -36,7 +38,6 @@ signing in.
 - Signing in, and using a link, start the account's count of wrong codes anew.
 - `magic_link` is a folder now (`src/magic_link/mod.rs`), with `code` beside it; its public items stay where they
   were.
-
 - `magic_link::show`, the page's handler with the `ui` feature, takes the request besides the links, to see whether
   the browser asked for a link. An application that mounts the pages through `routes` changes nothing.
 
