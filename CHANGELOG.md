@@ -4,6 +4,14 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.12.1] - 2026-12-11
+
+### Fixed
+
+- The sign-in settings show why a change was refused, such as opening a setting without the confirmation, next to the
+  save button. The message stood under the second factor, out of sight for whoever had opened the magic link or the
+  passkeys further down.
+
 ## [0.12.0] - 2026-12-10
 
 The feature `mcp` runs on laravel-rust-mcp-access 0.6. A minor release although nothing else changes:
