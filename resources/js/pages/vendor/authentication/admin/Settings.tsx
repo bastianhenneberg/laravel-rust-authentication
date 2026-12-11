@@ -44,7 +44,8 @@ export default function Settings({
     passkeys_available,
 }: PageProps<'vendor/authentication/admin/Settings'>) {
     const { t } = useTranslation();
-    // Opening something without the confirmation comes back with a message on the password, a field this form lacks.
+    // Opening something without the confirmation comes back with a message on the password, a field this form lacks:
+    // it stands by the save button, where it is seen whichever section was opened.
     // Switching the second factor off while managers need it comes back with one on the second factor.
     const { url, props } = usePage<{ errors: Record<string, string | undefined> }>();
     const title = t('authentication.settings.title');
@@ -119,7 +120,6 @@ export default function Settings({
                     {toggle('managers_need_second_factor', 'authentication.settings.managers')}
                     <FieldError>{props.errors.two_factor}</FieldError>
                     <FieldDescription>{t('authentication.settings.opens')}</FieldDescription>
-                    <FieldError>{props.errors.password}</FieldError>
                 </FormSection>
 
                 {passkeys_built && (
@@ -185,7 +185,8 @@ export default function Settings({
                     {toggle('new_device_mail', 'authentication.settings.new_device_mail')}
                 </FormSection>
 
-                <div className="flex justify-end border-t pt-6">
+                <div className="flex items-center justify-end gap-4 border-t pt-6">
+                    <FieldError>{props.errors.password}</FieldError>
                     <Button type="submit" disabled={form.processing}>
                         {t('authentication.settings.save')}
                     </Button>

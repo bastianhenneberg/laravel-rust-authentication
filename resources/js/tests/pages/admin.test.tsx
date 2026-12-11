@@ -131,7 +131,7 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
         expect(screen.getByText(text(locale, 'authentication.settings.magic_link_mail_missing'))).toBeTruthy();
     });
 
-    it('says that opening a setting asks for the password, and shows why it was refused', () => {
+    it('says that opening a setting asks for the password, and shows why it was refused by the save button', () => {
         onPage(locale, '/super-admin/authentication', { password: 'Confirm your password first.' });
         render(
             <Settings
@@ -151,7 +151,8 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
         );
 
         expect(screen.getByText(text(locale, 'authentication.settings.opens'))).toBeTruthy();
-        expect(screen.getByText('Confirm your password first.')).toBeTruthy();
+        const save = screen.getByRole('button', { name: text(locale, 'authentication.settings.save') });
+        expect(save.parentElement?.textContent).toContain('Confirm your password first.');
         expect(screen.getByLabelText(text(locale, 'authentication.confirm.password'))).toBeTruthy();
     });
 });

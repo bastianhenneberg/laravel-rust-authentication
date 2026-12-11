@@ -341,11 +341,11 @@ schwächen darf und welche Konten vor ihm verborgen sind (`hidden_accounts`). We
   Anfrage gewählt hat, sonst die, die `Accept-Language` des Browsers bevorzugt, abgeglichen nur gegen Deutsch und
   Englisch. Link und Code gelten nur in diesem Browser, die Mail spricht also die Person an, die gefragt hat. Die
   Antwort ist für jede Adresse gleich, und gleich schnell.
-- **Jede andere Mail des Pakets** spricht `mail_locale`: der Link zum Zurücksetzen des Passworts, der Hinweis, dass
-  eine Adresse schon ein Konto hat, und jeder Hinweis zum Konto. (Der Link zum ersten Passwort geht in der eigenen
-  Mail der Anwendung hinaus, in der Sprache, die sie wählt.) Ein Link zum Zurücksetzen gilt in
-  jedem Browser, wer ihn anfordert, wählt also nicht seine Sprache; was ein Konto ohne Sprache bekommt, etwa die
-  Sprache der Installation, sagt die Anwendung in `mail_locale`.
+- **Jede andere Mail des Pakets** spricht `mail_locale`: der Link zum Zurücksetzen des Passworts, der Hinweis, dass eine
+  Adresse schon ein Konto hat, und jeder Hinweis zum Konto. (Der Link zum ersten Passwort geht in der eigenen Mail der
+  Anwendung hinaus, in der Sprache, die sie wählt.) Ein Link zum Zurücksetzen gilt in jedem Browser, wer ihn anfordert,
+  wählt also nicht seine Sprache; was ein Konto ohne Sprache bekommt, etwa die Sprache der Installation, sagt die
+  Anwendung in `mail_locale`.
 - **Die Bestätigung einer Registrierung** spricht die Sprache der Anfrage, die das Konto dann übernimmt.
 
 `chosen_mail_locale` antwortet mit `mail_locale`, solange die Anwendung es nicht umsetzt; bis dahin spricht jede Mail

@@ -314,9 +314,9 @@ accounts are hidden from it (`hidden_accounts`). Which language a mail speaks:
   only in that browser, so the mail speaks to whoever asked. The answer is the same for every address, and as fast.
 - **Every other mail of the package** speaks `mail_locale`: the link to reset a password, the notice that an address
   already has an account, and every notice about the account. (The link to a first password goes out in the
-  application's own mail, in the language it chooses.) A reset link works in any browser, so
-  whoever asks for one doesn't choose its language; what an account without a language gets, such as the
-  installation's language, the application says in `mail_locale`.
+  application's own mail, in the language it chooses.) A reset link works in any browser, so whoever asks for one
+  doesn't choose its language; what an account without a language gets, such as the installation's language, the
+  application says in `mail_locale`.
 - **The confirmation of a sign-up** speaks the language of the sign-up's request, which becomes the account's.
 
 `chosen_mail_locale` answers `mail_locale` unless the application implements it, so every mail speaks `mail_locale`
