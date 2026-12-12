@@ -48,9 +48,11 @@ form_urlencoded = "1"
 # Unicode's general category (MIT/Apache-2.0, the unicode-rs crate), to refuse invisible characters in an address; std
 # has none. It came with the framework through sqlx until laravel-rust 0.3, and is one crate more since.
 unicode-properties = "0.1"
-# Unicode normalisation (MIT/Apache-2.0, the unicode-rs crate): every password is set in NFC, so it signs in from any
-# keyboard (NIST SP 800-63B-4 §3.1.1.2); std has none. It came with the framework through sqlx until laravel-rust 0.3,
-# and is one crate more since, except with the `mcp` feature, whose MCP SDK brings it too.
+# Unicode normalisation (MIT/Apache-2.0, the unicode-rs crate): every password is set in NFKC, so it signs in from any
+# keyboard: NFC, which NIST SP 800-63B-4 §3.1.1.2 asks for, joins an umlaut typed as letter and mark, and NFKC also
+# makes a letter in full width the plain one, as some input methods type it; std has none. It came with the framework
+# through sqlx until laravel-rust 0.3, and is one crate more since, except with the `mcp` feature, whose MCP SDK brings
+# it too.
 unicode-normalization = "0.1"
 # What the Laravel for Rust packages share (MIT, laravel-rust-support, with no dependency the framework doesn't bring):
 # the SHA-256 in hex of a password hash a device cookie holds, of a registration link and of a passkey's credential
@@ -74,9 +76,9 @@ getrandom = "0.4"
 # Passkeys (WebAuthn Level 3): kanidm's webauthn-rs (MPL-2.0, file-level copyleft: we change none of its files), the
 # most used and audited Rust implementation, on RustCrypto without OpenSSL. CBOR, COSE keys, signatures, origin and
 # counter checks are the riskiest part to write anew, and the framework has none. Without `attestation` (no vendor
-# check: synced passkeys are welcome, NIST SP 800-63B-4 §3.1.7.1). The state of a ceremony waits in the session, which
-# the package keeps in the database on a server (`danger-allow-state-serialisation`); `conditional-ui` signs in
-# without an address, from the browser's autofill. Only with `passkeys`.
+# check: synced passkeys are welcome, NIST SP 800-63B-4 §3.2.4 and Appendix B). The state of a ceremony waits in the
+# session, which the package keeps in the database on a server (`danger-allow-state-serialisation`); `conditional-ui`
+# signs in without an address, from the browser's autofill. Only with `passkeys`.
 webauthn-rs = { version = "0.6.2", default-features = false, optional = true, features = [
     "danger-allow-state-serialisation",
     "conditional-ui",

@@ -5,10 +5,10 @@
 //! says which, and what to do instead.
 //!
 //! A password is set in Unicode's NFKC form, so one that looks the same signs in whichever keyboard typed it: an umlaut
-//! comes as one character or as a letter with a combining mark, a letter in full width as the plain one (NIST SP
-//! 800-63B-4 §3.1.1.2). It is compared as typed first, so a hash set without normalisation before still matches. The
-//! lists of common passwords and context words see it in NFKC and also without spaces and punctuation, so
-//! `password password` or `p.e.p.p.e.r` don't slip through.
+//! comes as one character or as a letter with a combining mark, a letter in full width as the plain one (NFC, which
+//! NIST SP 800-63B-4 §3.1.1.2 asks for, covers the umlaut; NFKC also the full width). It is compared as typed first, so
+//! a hash set without normalisation before still matches. The lists of common passwords and context words see it in
+//! NFKC and also without spaces and punctuation, so `password password` or `p.e.p.p.e.r` don't slip through.
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
