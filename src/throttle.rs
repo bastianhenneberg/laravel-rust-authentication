@@ -1,4 +1,4 @@
-//! How often a password or a code of the second factor may be guessed (OWASP ASVS 6.3.1, NIST SP 800-63B §3.2.2),
+//! How often a password or a code of the second factor may be guessed (OWASP ASVS 6.3.1, NIST SP 800-63B-4 §3.2.2),
 //! counted before it is checked, so parallel guesses can't all slip through while the first one is still hashing.
 //!
 //! Four budgets: per address (for a code, per account) and IP, so one client can't hammer an account; per IP over

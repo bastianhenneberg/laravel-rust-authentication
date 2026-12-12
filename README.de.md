@@ -22,7 +22,7 @@ einem Link per Mail und Passkeys. [English](README.md)
   den Browser des Besitzers nicht aufhalten (OWASP Device Cookies). Ein bekanntes Gerät, das zehnmal in Folge ein
   falsches Passwort tippt, wird vergessen und zählt ab dann als neu, auf die 100 unten: Ein gestohlenes Cookie kann
   nicht ohne Ende raten. Der Besitzer bekommt eine Mail, das Protokoll einen Eintrag.
-- **Höchstens 100 falsche Passwörter in Folge** je Konto von neuen Geräten (NIST SP 800-63B §3.2.2). Danach meldet
+- **Höchstens 100 falsche Passwörter in Folge** je Konto von neuen Geräten (NIST SP 800-63B-4 §3.2.2). Danach meldet
   das Passwort nur noch auf bekannten Geräten an, bis über die Mail ein neues gesetzt ist; der Besitzer bekommt eine
   Mail. Der Zähler ist atomar, parallele Versuche zählen jeder. Ein richtiges Passwort, das abgewiesen wird, weil neue
   Geräte gesperrt sind oder das Konto sich nicht anmelden darf, bekommt dieselbe Antwort wie ein falsches; das
@@ -217,7 +217,7 @@ einem Link per Mail und Passkeys. [English](README.md)
   Minute je IP über alle Konten und 20 je Stunde über alle IPs; wer das Passwort kennt, hält den Besitzer auf dessen
   eigenem Browser also nie auf. Falsche Codes in Folge von neuen Geräten: ab fünf bekommt der Besitzer eine Mail
   (höchstens eine je Stunde), und bei 100 nehmen das Geheimnis der App oder die Ersatzcodes von einem neuen Gerät keinen
-  Code mehr (NIST SP 800-63B §3.2.2), beide getrennt gezählt; wie bei 100 falschen Passwörtern benutzen die bekannten
+  Code mehr (NIST SP 800-63B-4 §3.2.2), beide getrennt gezählt; wie bei 100 falschen Passwörtern benutzen die bekannten
   Geräte des Besitzers sie weiter, und eine neue Einrichtung oder neue Ersatzcodes geben sie neuen Geräten zurück. Nur
   ein Code derselben Art, der passt, setzt seine Zählung zurück; ein neues Passwort nicht. Falsche Codes von einem
   bekannten Gerät verbrauchen nichts: Sie zählen mit seinen falschen Passwörtern, und zehn in Folge machen es zu einem
@@ -240,11 +240,11 @@ einem Link per Mail und Passkeys. [English](README.md)
   (`TwoFactorNotice`) und löst ein Ereignis aus.
 - **Ein zweiter Faktor, der da sein muss.** Steht die Einstellung auf `Required`, muss jedes Konto einen einrichten; ist
   `managers_need_second_factor` an (die Vorgabe), jedes Konto, dessen `manages_accounts` es sagt, auch wenn ein zweiter
-  Faktor für die übrigen nur freiwillig ist (NIST SP 800-63B §3.1.7). Bis es einen hat, erreicht ein angemeldetes Konto
-  nur die Routen des Pakets zum Einrichten, zum Bestätigen des Passworts und zum Abmelden, seine Sicherheitsseite und
-  die Seite, die `two_factor_setup` nennt: Ein JSON-Client bekommt `403`, ein Browser geht zu dieser Seite. Ein Konto,
-  das Verwalter wird, muss ab seiner nächsten Anfrage einen einrichten. Eine Route der Anwendung bleibt mit
-  `without_middleware::<RequireSecondFactor<User>>()` offen.
+  Faktor für die übrigen nur freiwillig ist (AAL2, NIST SP 800-63B-4 §2.2.1). Bis es einen hat, erreicht ein
+  angemeldetes Konto nur die Routen des Pakets zum Einrichten, zum Bestätigen des Passworts und zum Abmelden, seine
+  Sicherheitsseite und die Seite, die `two_factor_setup` nennt: Ein JSON-Client bekommt `403`, ein Browser geht zu
+  dieser Seite. Ein Konto, das Verwalter wird, muss ab seiner nächsten Anfrage einen einrichten. Eine Route der
+  Anwendung bleibt mit `without_middleware::<RequireSecondFactor<User>>()` offen.
 - **Den zweiten Faktor eines anderen zurücksetzen**, für einen Besitzer, der Telefon und Ersatzcodes verloren hat.
   Unter `admin_routes` braucht `DELETE /users/{user}/two-factor` das eigene Sudo des Verwalters und einen
   `ManageProof`: nie das eigene Konto, nur solange `manages_accounts` es sagt und `may_manage` der Anwendung diesem
@@ -601,14 +601,14 @@ Mehr-Faktor-Anmeldung) nur mit `TwoFactor::Required`, oder für die Verwalter vo
 
 | Anforderung | Das Paket | Warum |
 | --- | --- | --- |
-| NIST SP 800-63B AAL2: höchstens 1 Stunde untätig (should) | 2 Stunden | Ein Werkzeug mit langen Formularen; ein Should, kein Shall |
-| NIST SP 800-63B AAL2: höchstens 24 Stunden insgesamt (should) | Ein gemerkter Browser 30 Tage | Jeder Browser lässt sich einzeln beenden, ein gestohlenes Cookie beendet alle, und Sudo schützt alles Kritische |
+| NIST SP 800-63B-4 §2.2.3 (AAL2): höchstens 1 Stunde untätig (should) | 2 Stunden | Ein Werkzeug mit langen Formularen; ein Should, kein Shall |
+| NIST SP 800-63B-4 §2.2.3 (AAL2): höchstens 24 Stunden insgesamt (should) | Ein gemerkter Browser 30 Tage | Jeder Browser lässt sich einzeln beenden, ein gestohlenes Cookie beendet alle, und Sudo schützt alles Kritische |
 | ASVS 6.2.9 (Stufe 2): Passwörter mit 64 Zeichen oder mehr | Höchstens 72 Byte | Das Framework hasht mit bcrypt; längere Passwörter werden mit einer Meldung abgelehnt, nie gekürzt |
 | ASVS 6.2.8 (Stufe 1): das Passwort wie getippt geprüft | Unicode-NFKC, nach einem Versuch wie getippt | NIST empfiehlt das Normalisieren; ohne es scheitern gleich aussehende Passwörter auf einer anderen Tastatur |
 | ASVS 7.1.2: eine Grenze für Sitzungen | Keine Grenze; jede Sitzung ist gelistet und lässt sich beenden | Eine Wahl der Installation statt einer Grenze |
 | ASVS 6.3.3 (Stufe 2): Mehr-Faktor-Anmeldung | Für alle nur mit `TwoFactor::Required` Pflicht; für Verwalter standardmäßig | Jede Installation wählt, mit der sicheren Vorgabe |
-| NIST SP 800-63B §3.1.3.1, ASVS 6.3.6 (Stufe 3): Mail ist kein Faktor | Nur solange der Super-Admin Anmelde-Links für alle erlaubt (Vorgabe: nur Konten mit zweitem Faktor) | So stark wie ein Link zum Zurücksetzen; die Wahl verlangt Sudo und wird protokolliert |
-| WebAuthn Level 3 §7.1 Schritt 21: Attestierung geprüft | `none`, keine Herstellerliste | Synchronisierte Passkeys der großen Passwortmanager tragen keine; NIST SP 800-63B-4 §3.1.7.1 lässt AAL2 ohne auskommen |
+| NIST SP 800-63B-4 §3.1.3.1, ASVS 6.3.6 (Stufe 3): Mail ist kein Faktor | Nur solange der Super-Admin Anmelde-Links für alle erlaubt (Vorgabe: nur Konten mit zweitem Faktor) | So stark wie ein Link zum Zurücksetzen; die Wahl verlangt Sudo und wird protokolliert |
+| WebAuthn Level 3 §7.1 Schritt 21: Attestierung geprüft | `none`, keine Herstellerliste | Synchronisierte Passkeys der großen Passwortmanager tragen keine; NIST SP 800-63B-4 §3.2.4 verlangt sie nur in Systemen der US-Bundesbehörden, und Anhang B lässt synchronisierte ohne auskommen |
 | ASVS 6.5.5: Out-of-band-Codes höchstens 10 Minuten | Nur solange für Anmelde-Links mehr als 10 Minuten gewählt sind (Vorgabe 10, höchstens 15) | Mail kann langsam sein; die Wahl verlangt Sudo und wird protokolliert |
 
 ## Was nach außen geht

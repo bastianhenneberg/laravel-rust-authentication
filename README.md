@@ -20,7 +20,7 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   and its current password, and has budgets of its own, so a stranger can't hold up the owner's browser (OWASP device
   cookies). A known device that types a wrong password ten times in a row is forgotten and counts as new from then on,
   toward the 100 below: a stolen cookie can't guess without end. The owner gets a mail, and the log an entry.
-- **At most 100 wrong passwords in a row** for an account from new devices (NIST SP 800-63B §3.2.2). Then the password
+- **At most 100 wrong passwords in a row** for an account from new devices (NIST SP 800-63B-4 §3.2.2). Then the password
   signs in only on devices the account knows, until a new password is set from its mail; the owner gets a mail. The
   count is atomic, so parallel guesses each count. A right password that is refused, because new devices are locked
   out or the account may not sign in, gets the same answer as a wrong one; but the log records it and the event
@@ -195,7 +195,7 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   new devices 5 a minute per IP, 30 a minute per IP over every account and 20 an hour over all IPs, so someone who knows
   the password never holds the owner back on their own browser. Wrong codes in a row from new devices: from five the
   owner gets a mail (at most one an hour), and at 100 the app's secret or the recovery codes take no code from a new
-  device any more (NIST SP 800-63B §3.2.2), each counted apart; as with 100 wrong passwords, the owner's known devices
+  device any more (NIST SP 800-63B-4 §3.2.2), each counted apart; as with 100 wrong passwords, the owner's known devices
   go on using them, and a new setup or new recovery codes bring them back for new devices. Only a code of the same kind
   that works starts its count anew; a new password doesn't. Wrong codes from a known device spend nothing: they count
   with its wrong passwords, and ten in a row make it a new device, with a mail to the owner.
@@ -216,10 +216,11 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   (`TwoFactorNotice`) and fires an event.
 - **A second factor that has to be there.** While the setting is `Required`, every account has to set one up; while
   `managers_need_second_factor` is on (the default), every account whose `manages_accounts` says so, also when a second
-  factor is only optional for the rest (NIST SP 800-63B §3.1.7). Until it has one, a signed-in account reaches only the
-  package's routes to set one up, confirm the password and sign out, its security page and the page named with
-  `two_factor_setup`: a JSON client gets `403`, a browser goes to that page. An account that becomes a manager has to set one up from its next request on.
-  Leave a route of the application open with `without_middleware::<RequireSecondFactor<User>>()`.
+  factor is only optional for the rest (AAL2, NIST SP 800-63B-4 §2.2.1). Until it has one, a signed-in account reaches
+  only the package's routes to set one up, confirm the password and sign out, its security page and the page named with
+  `two_factor_setup`: a JSON client gets `403`, a browser goes to that page. An account that becomes a manager has to
+  set one up from its next request on. Leave a route of the application open with
+  `without_middleware::<RequireSecondFactor<User>>()`.
 - **Resetting someone else's second factor**, for an owner who lost their phone and their recovery codes. Among
   `admin_routes`, `DELETE /users/{user}/two-factor` needs the manager's own sudo and a `ManageProof`: never the own
   account, only while `manages_accounts` says so and the application's `may_manage` lets this manager weaken this
@@ -561,14 +562,14 @@ multi-factor authentication) only with `TwoFactor::Required`, or for those who m
 
 | Requirement | The package | Why |
 | --- | --- | --- |
-| NIST SP 800-63B AAL2: idle time at most 1 hour (should) | 2 hours | A tool used with long forms; a should, not a shall |
-| NIST SP 800-63B AAL2: at most 24 hours in all (should) | A remembered browser for 30 days | Each browser can be ended on its own, a stolen cookie ends them all, and sudo guards everything critical |
+| NIST SP 800-63B-4 §2.2.3 (AAL2): idle time at most 1 hour (should) | 2 hours | A tool used with long forms; a should, not a shall |
+| NIST SP 800-63B-4 §2.2.3 (AAL2): at most 24 hours in all (should) | A remembered browser for 30 days | Each browser can be ended on its own, a stolen cookie ends them all, and sudo guards everything critical |
 | ASVS 6.2.9 (level 2): passwords of 64 characters or more | At most 72 bytes | The framework hashes with bcrypt; longer passwords are refused with a message, never cut off |
 | ASVS 6.2.8 (level 1): the password checked as typed | Unicode NFKC, after a try as typed | NIST recommends normalising; without it, passwords that look the same fail on another keyboard |
 | ASVS 7.1.2: a limit of sessions | No limit; every session is listed and can be ended | A choice of the installation instead of a limit |
 | ASVS 6.3.3 (level 2): multi-factor authentication | Required of everyone only with `TwoFactor::Required`; required of managers by default | Each installation chooses, with the safe default |
-| NIST SP 800-63B §3.1.3.1, ASVS 6.3.6 (level 3): mail is no factor | Only while the super admin lets sign-in links sign in everyone (default: only accounts with a second factor) | As strong as a reset link; choosing it needs sudo and is logged |
-| WebAuthn Level 3 §7.1 step 21: attestation checked | `none`, no vendor list | Synced passkeys of the big password managers carry none; NIST SP 800-63B-4 §3.1.7.1 lets AAL2 do without |
+| NIST SP 800-63B-4 §3.1.3.1, ASVS 6.3.6 (level 3): mail is no factor | Only while the super admin lets sign-in links sign in everyone (default: only accounts with a second factor) | As strong as a reset link; choosing it needs sudo and is logged |
+| WebAuthn Level 3 §7.1 step 21: attestation checked | `none`, no vendor list | Synced passkeys of the big password managers carry none; NIST SP 800-63B-4 §3.2.4 asks for it only in federal enterprise systems, and Appendix B lets syncable ones do without |
 | ASVS 6.5.5: out-of-band codes at most 10 minutes | Only while more than 10 minutes are chosen for sign-in links (default 10, at most 15) | Mail can be slow; choosing it needs sudo and is logged |
 
 ## Data sent elsewhere

@@ -1,5 +1,5 @@
 //! The package's mails to an account's owner, in their language, as plain text: each says what happened, what to do
-//! if it wasn't them, and whom to reach (NIST SP 800-63B §4.6).
+//! if it wasn't them, and whom to reach (NIST SP 800-63B-4 §4.6).
 
 use laravel::mail::{Mailable, Message};
 use laravel::time::Timestamp;

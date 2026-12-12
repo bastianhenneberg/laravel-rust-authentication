@@ -1,6 +1,6 @@
 //! A password that appeared in a data breach, found after it signed in.
 //!
-//! Have I Been Pwned answers after the response, in a task of this process (OWASP ASVS 6.2.12, NIST SP 800-63B
+//! Have I Been Pwned answers after the response, in a task of this process (OWASP ASVS 6.2.12, NIST SP 800-63B-4
 //! §3.1.1.2): an outage of the service never slows a sign-in down. The SHA-1 it is asked with never leaves the process,
 //! not even into a queue, since it gives the password away to anyone who tries the common ones. Should the process go
 //! down while it waits for the answer, that sign-in goes unchecked, as during an outage.

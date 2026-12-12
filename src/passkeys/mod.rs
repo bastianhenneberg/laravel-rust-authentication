@@ -7,10 +7,10 @@
 //! (phishing resistance, NIST SP 800-63B-4 §3.2.5). User verification is required on every use; synced passkeys
 //! are welcome, without a check of the vendor (attestation `none`).
 //!
-//! Adding and removing one asks for sudo, goes into the security log and mails the owner (NIST SP 800-63B-4 §4.1,
-//! §4.6); renaming one changes nothing about security and asks for nothing. The first passkey of an account without a
-//! second factor brings recovery codes, as the app does, and ends its other sessions. A passkey whose counter goes
-//! back may have been copied: it is refused and the owner mailed (WebAuthn Level 3 §6.1.1).
+//! Adding and removing one asks for sudo, goes into the security log and mails the owner (NIST SP 800-63B-4 §4.1.2.1,
+//! §4.5, §4.6); renaming one changes nothing about security and asks for nothing. The first passkey of an account
+//! without a second factor brings recovery codes, as the app does, and ends its other sessions. A passkey whose counter
+//! goes back may have been copied: it is refused and the owner mailed (WebAuthn Level 3 §6.1.1).
 
 mod ceremony;
 mod confirm;

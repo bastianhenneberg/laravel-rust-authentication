@@ -37,8 +37,8 @@ pub enum MagicLink {
     /// Accounts with a second factor, which is still asked for after the link: the link only takes the password's
     /// place.
     WithSecondFactor,
-    /// Every account. For an account without a second factor the mailbox alone then signs in, which NIST SP 800-63B
-    /// and OWASP ASVS don't count as authentication; it is as strong as resetting the password by mail.
+    /// Every account. For an account without a second factor the mailbox alone then signs in, which NIST SP 800-63B-4
+    /// §3.1.3.1 and OWASP ASVS don't count as authentication; it is as strong as resetting the password by mail.
     Everyone,
 }
 

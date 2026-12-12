@@ -6,7 +6,7 @@
 //! anew: a stronger hash at sign-in keeps every device known.
 //!
 //! A known device that types a wrong password ten times in a row is forgotten and counts as new from then on, so a
-//! stolen cookie can't guess without end (NIST SP 800-63B §3.2.2: at most 100 failures for the account).
+//! stolen cookie can't guess without end (NIST SP 800-63B-4 §3.2.2: at most 100 failures for the account).
 
 use laravel::cookie::Cookie;
 use laravel::db::{self, col, values};

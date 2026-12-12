@@ -484,7 +484,7 @@ async fn a_new_password_makes_every_device_new(app: Application) -> laravel::Res
     Ok(())
 }
 
-// NIST SP 800-63B §3.2.2: at most 100 wrong passwords in a row for an account.
+// NIST SP 800-63B-4 §3.2.2: at most 100 wrong passwords in a row for an account.
 #[laravel::test(app = common::create)]
 async fn a_hundred_wrong_passwords_lock_new_devices(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;

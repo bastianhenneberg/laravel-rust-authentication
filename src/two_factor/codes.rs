@@ -2,7 +2,7 @@
 //! or `L` as `1`, and case, spaces and dashes don't matter.
 //!
 //! The first four characters, the selector, find the code's row and are no secret; the other fourteen, 70 bits, are
-//! kept as a bcrypt hash of the framework (NIST SP 800-63B §3.1.2.2, §4.2.1.1). One hash is checked per try, and an
+//! kept as a bcrypt hash of the framework (NIST SP 800-63B-4 §3.1.2.2, §4.2.1.1). One hash is checked per try, and an
 //! unknown selector costs a hash all the same, so the time tells nothing.
 
 use laravel::db::{self, col, values};

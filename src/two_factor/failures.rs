@@ -1,6 +1,6 @@
-//! Wrong codes in a row from new devices, of the app and of the recovery codes apart (NIST SP 800-63B §3.2.2 counts per
-//! authenticator). From five the owner gets a mail, at most one an hour: someone who knows the password is trying. At
-//! 100 that kind is spent for new devices, as 100 wrong passwords lock them out: they get no further with it, while
+//! Wrong codes in a row from new devices, of the app and of the recovery codes apart (NIST SP 800-63B-4 §3.2.2 counts
+//! per authenticator). From five the owner gets a mail, at most one an hour: someone who knows the password is trying.
+//! At 100 that kind is spent for new devices, as 100 wrong passwords lock them out: they get no further with it, while
 //! the owner's known devices still sign in with it. Only a code of the same kind that works starts the count anew; a
 //! new password doesn't, or each reset would bring 100 more tries.
 //!
@@ -21,7 +21,7 @@ use crate::{AuthenticationUser, login};
 /// Wrong codes in a row after which the owner hears of them.
 const WARN_FROM: i64 = 5;
 
-/// Wrong codes in a row that spend a kind (NIST SP 800-63B §3.2.2).
+/// Wrong codes in a row that spend a kind (NIST SP 800-63B-4 §3.2.2).
 const MOST: i64 = 100;
 
 /// Which kind of code.

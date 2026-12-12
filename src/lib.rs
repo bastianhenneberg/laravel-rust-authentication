@@ -362,7 +362,7 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
     }
 
     /// Ends every session after `span` since it signed in, however busy it was: 12 hours unless chosen otherwise
-    /// (OWASP ASVS 7.3.2, NIST SP 800-63B §2.2.3). A session idle for longer than `SESSION_LIFETIME` ends before.
+    /// (OWASP ASVS 7.3.2, NIST SP 800-63B-4 §2.2.3). A session idle for longer than `SESSION_LIFETIME` ends before.
     #[must_use]
     pub fn sessions_last(mut self, span: Span) -> Self {
         self.longest_session = span;

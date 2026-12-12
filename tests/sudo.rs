@@ -167,7 +167,7 @@ async fn five_confirmations_a_minute_from_one_client(app: Application) -> larave
     Ok(())
 }
 
-// NIST SP 800-63B §3.2.2, OWASP ASVS 6.3.1: a thief of the session who changes addresses guesses no faster than a
+// NIST SP 800-63B-4 §3.2.2, OWASP ASVS 6.3.1: a thief of the session who changes addresses guesses no faster than a
 // stranger at the sign-in.
 #[laravel::test(app = common::create)]
 async fn a_thief_of_the_session_gets_twenty_tries_an_hour_over_every_address(app: Application) -> laravel::Result<()> {

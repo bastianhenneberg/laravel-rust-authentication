@@ -16,7 +16,7 @@ use crate::{AuthenticationUser, TwoFactorSetup, sessions, sudo};
 pub const SET_UP_FIRST: &str = "Set up two-factor sign-in first.";
 
 /// Holds back every request of a signed-in account that has to have a second factor and has none, until it set one
-/// up (NIST SP 800-63B §3.1.7 for those who manage others).
+/// up (AAL2 for those who manage others, NIST SP 800-63B-4 §2.2.1).
 ///
 /// The service provider adds it to the `web` group. The package's own routes for setting one up, confirming the
 /// password and signing out stay open, and so does the setup page the application named with

@@ -49,8 +49,8 @@ form_urlencoded = "1"
 # has none. It came with the framework through sqlx until laravel-rust 0.3, and is one crate more since.
 unicode-properties = "0.1"
 # Unicode normalisation (MIT/Apache-2.0, the unicode-rs crate): every password is set in NFC, so it signs in from any
-# keyboard (NIST SP 800-63B §3.1.1.2); std has none. It came with the framework through sqlx until laravel-rust 0.3, and
-# is one crate more since, except with the `mcp` feature, whose MCP SDK brings it too.
+# keyboard (NIST SP 800-63B-4 §3.1.1.2); std has none. It came with the framework through sqlx until laravel-rust 0.3,
+# and is one crate more since, except with the `mcp` feature, whose MCP SDK brings it too.
 unicode-normalization = "0.1"
 # What the Laravel for Rust packages share (MIT, laravel-rust-support, with no dependency the framework doesn't bring):
 # the SHA-256 in hex of a password hash a device cookie holds, of a registration link and of a passkey's credential

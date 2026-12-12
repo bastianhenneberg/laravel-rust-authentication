@@ -1,4 +1,4 @@
-//! At most 100 wrong passwords in a row for an account from devices it never signed in from (NIST SP 800-63B §3.2.2,
+//! At most 100 wrong passwords in a row for an account from devices it never signed in from (NIST SP 800-63B-4 §3.2.2,
 //! OWASP ASVS 6.3.1). Then the password signs in only on a device the account knows, until a new password is set from
 //! the account's mail: a stranger can lock out new devices, never the owner's own.
 

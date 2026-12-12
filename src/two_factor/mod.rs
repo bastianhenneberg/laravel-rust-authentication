@@ -3,7 +3,7 @@
 //! The secret is 160 random bits, kept encrypted with `APP_KEY` (RFC 4226 §4 R6), and works only once a first code
 //! confirmed it. Each time step counts once (RFC 6238 §5.2). Wrong codes count per account, five a minute and twenty an
 //! hour, and in a row in the database: from five the owner hears of it, at 100 the app's secret or the recovery codes
-//! are spent for new devices (NIST SP 800-63B §3.2.2), as 100 wrong passwords lock them out, while the owner's known
+//! are spent for new devices (NIST SP 800-63B-4 §3.2.2), as 100 wrong passwords lock them out, while the owner's known
 //! devices go on using them; a new setup or new recovery codes bring them back. Changing anything asks for sudo, which
 //! for an account with a second factor holds a code too.
 
