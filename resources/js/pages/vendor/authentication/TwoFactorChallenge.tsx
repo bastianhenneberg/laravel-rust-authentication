@@ -6,7 +6,7 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { type PageProps } from '@/wayfinder/pages';
 
-import { SixDigitCode } from '../../../vendor/authentication/components/SixDigitCode';
+import { DigitCode } from '../../../vendor/authentication/components/DigitCode';
 import { GuestFrame } from '../../../vendor/authentication/frame';
 import { useTranslation } from '../../../vendor/authentication/i18n';
 import { passkeysWork, whyNot, withPasskey } from '../../../vendor/authentication/passkey';
@@ -105,8 +105,9 @@ export default function TwoFactorChallenge({
                     ) : (
                         <>
                             <FieldLabel htmlFor="code">{t('authentication.challenge.code')}</FieldLabel>
-                            <SixDigitCode
+                            <DigitCode
                                 id="code"
+                                digits={6}
                                 autoFocus
                                 value={form.data.code}
                                 onChange={(code) => form.setData('code', code)}

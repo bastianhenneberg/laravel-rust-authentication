@@ -1,8 +1,9 @@
 import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from '@/components/ui/input-otp';
 
-// The code an authenticator app shows, in two groups of three like the app.
-export function SixDigitCode({
+// A code of six digits from an authenticator app or eight from a mail, in two halves that are easier to compare.
+export function DigitCode({
     id,
+    digits,
     value,
     onChange,
     invalid,
@@ -10,17 +11,20 @@ export function SixDigitCode({
     label,
 }: {
     id: string;
+    digits: 6 | 8;
     value: string;
     onChange: (code: string) => void;
     invalid: boolean;
     autoFocus?: boolean;
     label?: string;
 }) {
+    const half = digits / 2;
+
     return (
         <InputOTP
             id={id}
             autoFocus={autoFocus}
-            maxLength={6}
+            maxLength={digits}
             inputMode="numeric"
             autoComplete="one-time-code"
             value={value}
@@ -29,14 +33,14 @@ export function SixDigitCode({
             aria-label={label}
         >
             <InputOTPGroup>
-                {[0, 1, 2].map((index) => (
+                {Array.from({ length: half }, (_, index) => (
                     <InputOTPSlot key={index} index={index} />
                 ))}
             </InputOTPGroup>
             <InputOTPSeparator />
             <InputOTPGroup>
-                {[3, 4, 5].map((index) => (
-                    <InputOTPSlot key={index} index={index} />
+                {Array.from({ length: half }, (_, index) => (
+                    <InputOTPSlot key={index} index={half + index} />
                 ))}
             </InputOTPGroup>
         </InputOTP>

@@ -15,7 +15,7 @@ use laravel::testing::prelude::*;
 use laravel_rust_authentication::magic_link::code::{INVALID_CODE, OTHER_BROWSER as CODE_IN_OTHER_BROWSER};
 use laravel_rust_authentication::magic_link::{INVALID_LINK, OTHER_BROWSER};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
-use laravel_rust_authentication::{LinkLifetime, MagicLink, MagicLinkMail, Methods};
+use laravel_rust_authentication::{CodesFromMailStopped, LinkLifetime, MagicLink, MagicLinkMail, Methods};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
@@ -98,7 +98,7 @@ async fn mailed_code(mail: &mail::MailFake, nth: usize) -> String {
     let text = queued.get(nth - 1).and_then(|queued| queued.text()).unwrap_or_default();
 
     text.split_whitespace()
-        .find(|word| word.len() == 6 && word.bytes().all(|byte| byte.is_ascii_digit()))
+        .find(|word| word.len() == 8 && word.bytes().all(|byte| byte.is_ascii_digit()))
         .unwrap_or_default()
         .to_owned()
 }
@@ -114,14 +114,14 @@ async fn code_mailed_to(mail: &mail::MailFake, mails: usize, email: &str) -> Str
         .unwrap_or_default();
 
     text.split_whitespace()
-        .find(|word| word.len() == 6 && word.bytes().all(|byte| byte.is_ascii_digit()))
+        .find(|word| word.len() == 8 && word.bytes().all(|byte| byte.is_ascii_digit()))
         .unwrap_or_default()
         .to_owned()
 }
 
 /// A code that isn't `code`.
 fn other_than(code: &str) -> String {
-    if code == "000000" { "000001" } else { "000000" }.to_owned()
+    if code == "00000000" { "00000001" } else { "00000000" }.to_owned()
 }
 
 async fn type_code(app: &Application, browser: Option<&TestResponse>, code: &str) -> TestResponse {
@@ -764,7 +764,11 @@ async fn a_browser_tries_a_code_at_its_newest_link_only(app: Application) -> lar
     let cy_code = code_mailed_to(&mail, 3, "cy@example.com").await;
 
     let wrong = other_than(&cy_code);
-    let wrong = if wrong == ada_code { "000002".to_owned() } else { wrong };
+    let wrong = if wrong == ada_code {
+        "00000002".to_owned()
+    } else {
+        wrong
+    };
     assert_code_refused(&type_code(&app, Some(&asked), &wrong).await, INVALID_CODE);
     assert_eq!(logged(&cy, 2).await?, [Kind::MagicLinkSent, Kind::MagicCodeFailed]);
     assert_eq!(
@@ -811,7 +815,7 @@ async fn a_try_takes_the_same_statements_however_many_links_and_for_an_address_w
     let mut tries = Vec::new();
     for (browser, logged_for) in [(&one, Some(&ada)), (&many, Some(&cy)), (&none, None)] {
         statements.lock().unwrap().clear();
-        assert_code_refused(&type_code(&app, Some(browser), "000000").await, INVALID_CODE);
+        assert_code_refused(&type_code(&app, Some(browser), "00000000").await, INVALID_CODE);
         match logged_for {
             Some(user) => {
                 logged(user, 2).await?;
@@ -933,6 +937,11 @@ async fn a_hundred_wrong_codes_in_a_row_stop_the_accounts_codes_until_a_link_sig
         [Kind::MagicLinkSent, Kind::MagicCodeFailed, Kind::MagicCodesStopped]
     );
     assert_eq!(code_failures(&ada).await?, (100, true));
+    mail.assert_queued_where::<CodesFromMailStopped>(|queued| {
+        queued.has_to("ada@example.com")
+            && queued.subject() == "Codes from the mail stopped"
+            && queued.text().is_some_and(|text| text.contains("100 times in a row"))
+    });
     // Even the right code of a new link, from another browser...
     app.travel(61.seconds());
     let again = ask(&app, "ada@example.com", None).await;
@@ -957,6 +966,65 @@ async fn a_hundred_wrong_codes_in_a_row_stop_the_accounts_codes_until_a_link_sig
     let third = ask(&app, "ada@example.com", None).await;
     let third_code = mailed_code(&mail, 3).await;
     type_code(&app, Some(&third), &third_code).await.assert_no_content();
+
+    Ok(())
+}
+
+// Two tries can read the count past 100 at once, so neither saw it reach 100: the next try that finds the codes stopped
+// without a record of it records the stop, and tells the owner.
+#[laravel::test(app = common::create)]
+async fn a_stop_no_try_recorded_is_recorded_by_the_next_one(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let mut ada = User::named("Ada").await?;
+    update!(ada { locale: "de" }).await?;
+    db::table("authentication_accounts")
+        .insert(values! { user_id: ada.id, code_failures: 100 })
+        .await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+    assert_code_refused(&type_code(&app, Some(&asked), &other_than(&code)).await, INVALID_CODE);
+
+    assert_eq!(
+        kinds_of(&ada).await?,
+        [Kind::MagicLinkSent, Kind::MagicCodeFailed, Kind::MagicCodesStopped]
+    );
+    assert_eq!(code_failures(&ada).await?, (101, true));
+    mail.assert_queued_where::<CodesFromMailStopped>(|queued| {
+        queued.subject() == "Codes aus der Mail gesperrt"
+            && queued
+                .text()
+                .is_some_and(|text| text.contains("100 Mal hintereinander"))
+    });
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn parallel_tries_past_the_hundredth_record_the_stop_once(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    let ada = User::named("Ada").await?;
+    db::table("authentication_accounts")
+        .insert(values! { user_id: ada.id, code_failures: 99 })
+        .await?;
+    let mail = mail::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let wrong = other_than(&mailed_code(&mail, 1).await);
+    laravel::task::map(0..5, 5, async |_| {
+        Ok::<_, laravel::Error>(type_code(&app, Some(&asked), &wrong).await.status())
+    })
+    .await?;
+
+    let stops = kinds_of(&ada)
+        .await?
+        .into_iter()
+        .filter(|kind| *kind == Kind::MagicCodesStopped)
+        .count();
+    assert_eq!(stops, 1);
+    assert_eq!(code_failures(&ada).await?, (104, true));
+    assert_eq!(mail.queued::<CodesFromMailStopped>().len(), 1);
 
     Ok(())
 }
@@ -1002,7 +1070,7 @@ async fn a_code_signs_in_only_while_the_settings_and_the_account_allow_it(app: A
     let mut bob = User::named("Bob").await?;
     let mail = mail::fake();
 
-    type_code(&app, None, "123456").await.assert_not_found();
+    type_code(&app, None, "12345678").await.assert_not_found();
 
     allow(&app, MagicLink::Everyone, 10).await?;
     let ada = ask(&app, "ada@example.com", None).await;
@@ -1036,7 +1104,8 @@ async fn a_code_that_cant_be_one_is_refused_without_a_try(app: Application) -> l
         .await;
     missing.assert_unprocessable();
     assert!(missing.json()["errors"]["code"][0].is_string());
-    for typed in ["12345", "1234567", "12345a", "١٢٣٤٥٦"] {
+    // Six digits are refused too: a code mailed before codes had eight no longer signs in, its link still does...
+    for typed in ["1234567", "123456789", "1234567a", "١٢٣٤٥٦٧٨", "123456"] {
         assert_code_refused(&type_code(&app, Some(&asked), typed).await, INVALID_CODE);
     }
     assert_eq!(code_failures(&ada).await?, (0, false));

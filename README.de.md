@@ -95,30 +95,30 @@ einem Link per Mail und Passkeys. [English](README.md)
   als SHA-256. Die Benutzung wird protokolliert, und die Sitzung bekommt eine neue ID, auch wenn der Code noch folgt.
   Er kommt an der Sperre für neue Geräte vorbei, wie ein Zurücksetzen: Er beweist das Postfach, nicht das Passwort.
 - **Anmelden mit dem Code aus der Mail**, für eine Mail, die auf einem anderen Gerät gelesen wird als dem, das sich
-  anmeldet. Die Mail mit dem Link trägt auch einen Code aus sechs Ziffern aus der Zufallsquelle des Systems (NIST SP
-  800-63B-4 §3.1.3.1), jeder Code gleich wahrscheinlich; die Seite, die den Link angefordert hat, nimmt ihn an, und
-  `POST /magic-link/code` meldet damit an wie der Link: einmal, so lange wie der Link, mit demselben zweiten Faktor
-  danach und nur in dem Browser, der angefragt hat. Die Datenbank kennt SHA-256 aus dem Cookie dieses Browsers und dem
-  Code zusammen, das niemand ohne das Cookie bilden kann, auch nicht aus einer Kopie der Datenbank; verglichen in
-  konstanter Zeit. Ein Code wird nur gegen den neuesten Link des Browsers geprüft, so rät ein Browser, der Links für
+  anmeldet. Die Mail mit dem Link trägt auch einen Code aus acht Ziffern aus der Zufallsquelle des Systems (NIST SP
+  800-63B-4 §3.1.3.2 verlangt sechs), jeder Code gleich wahrscheinlich; die Seite, die den Link angefordert hat, nimmt
+  ihn an, und `POST /magic-link/code` meldet damit an wie der Link: einmal, so lange wie der Link, mit demselben zweiten
+  Faktor danach und nur in dem Browser, der angefragt hat. Die Datenbank kennt SHA-256 aus dem Cookie dieses Browsers
+  und dem Code zusammen, das niemand ohne das Cookie bilden kann, auch nicht aus einer Kopie der Datenbank; verglichen
+  in konstanter Zeit. Ein Code wird nur gegen den neuesten Link des Browsers geprüft, so rät ein Browser, der Links für
   viele Adressen angefordert hat, je Versuch trotzdem nur bei einem Konto. Jeder Versuch wird gezählt, bevor er geprüft
   wird, so kommen parallele Rateversuche nicht vorbei: fünf falsche verbrauchen den Code eines Links (der Link gilt
   weiter), und 100 in Folge sperren die Codes des Kontos aus jedem Browser, bis es sich wieder anmeldet, gleich wie
-  (NIST SP 800-63B-4 §3.2.2), dazu sechs Versuche je Minute und Client. Die Sperre hält nur die Codes auf, nie den
-  Link, das Passwort oder Passkeys, so sperrt ein Ratender den Inhaber nicht aus. Die echte Grenze: Bei fünf Mails je
-  Stunde und Adresse bleiben einem Ratenden 25 Versuche je Stunde und höchstens 100 zwischen zwei Anmeldungen des
-  Inhabers, mit je eins zu einer Million. Meldet sich der Inhaber täglich an, sind das bis zu 100 am Tag, rund 3,6 %
-  im Jahr bei einem Konto, das der Code ohne zweiten Faktor anmeldet. Ein Versuch führt für eine Adresse ohne Konto
-  dieselben Abfragen aus, und das Protokoll eines falschen Codes entsteht neben der Antwort, die nicht darauf wartet.
-  Übrig bleiben etwa 1,5 ms: Bei einem Konto schreibt die Datenbank die Zähler beim Commit auf die Platte, ohne Konto
-  ändert sich nichts. Das braucht viele Proben in einem schnellen Netz, und jede Probe braucht einen Link, also eine
-  Mail an das echte Konto (fünf je Stunde). Der Eintrag eines falschen Codes geht nach bestem Bemühen ins Protokoll:
-  Hält der Server an, bevor er geschrieben ist, fehlt er, die vor der Antwort gezählten Versuche fehlen nie. Den
-  falschen Code, der die Codes des Kontos sperrt, und die Sperre protokolliert der Server vor der Antwort, dieser
-  Eintrag geht nicht verloren. Was keine Bindung verhindert: Jemand fordert einen Link an die Adresse
-  eines anderen an und bringt ihn dazu, den Code vorzulesen. Die Mail sagt darum, ihn nur auf dem Host der Anwendung
-  einzugeben, wo man gerade angefragt hat, und ihn niemandem zu nennen, und ein zweiter Faktor folgt trotzdem.
-  Falsche Codes, die Sperre und die Anmeldung mit einem Code werden protokolliert.
+  (NIST SP 800-63B-4 §3.2.2), dazu sechs Versuche je Minute und Client; der Inhaber bekommt über die Sperre eine Mail
+  (§4.4). Die Sperre hält nur die Codes auf, nie den Link, das Passwort oder Passkeys, so sperrt ein Ratender den
+  Inhaber nicht aus. Die echte Grenze: Bei fünf Mails je Stunde und Adresse bleiben einem Ratenden 25 Versuche je Stunde
+  und höchstens 100 zwischen zwei Anmeldungen des Inhabers, mit je eins zu hundert Millionen. Meldet sich der Inhaber
+  täglich an, sind das bis zu 100 am Tag, rund 0,04 % im Jahr bei einem Konto, das der Code ohne zweiten Faktor
+  anmeldet. Ein Versuch führt für eine Adresse ohne Konto dieselben Abfragen aus, und das Protokoll eines falschen Codes
+  entsteht neben der Antwort, die nicht darauf wartet. Übrig bleiben etwa 1,5 ms: Bei einem Konto schreibt die Datenbank
+  die Zähler beim Commit auf die Platte, ohne Konto ändert sich nichts. Das braucht viele Proben in einem schnellen
+  Netz, und jede Probe braucht einen Link, also eine Mail an das echte Konto (fünf je Stunde). Der Eintrag eines
+  falschen Codes geht nach bestem Bemühen ins Protokoll: Hält der Server an, bevor er geschrieben ist, fehlt er, die vor
+  der Antwort gezählten Versuche fehlen nie. Den falschen Code, der die Codes des Kontos sperrt, und die Sperre
+  protokolliert der Server vor der Antwort, dieser Eintrag geht nicht verloren. Was keine Bindung verhindert: Jemand
+  fordert einen Link an die Adresse eines anderen an und bringt ihn dazu, den Code vorzulesen. Die Mail sagt darum, ihn
+  nur auf dem Host der Anwendung einzugeben, wo man gerade angefragt hat, und ihn niemandem zu nennen, und ein zweiter
+  Faktor folgt trotzdem. Falsche Codes, die Sperre und die Anmeldung mit einem Code werden protokolliert.
 - **Passkeys** (WebAuthn Level 3), mit dem Feature `passkeys` (standardmäßig an), solange die Einstellungen sie
   einschalten und `APP_URL` HTTPS mit Domainnamen ist, oder localhost während der Entwicklung. Ein Konto fügt auf seiner Sicherheitsseite nach Sudo einen hinzu, mit einem
   Namen seiner Wahl, höchstens 20; benennt ihn jederzeit um und entfernt ihn nach Sudo, was seine anderen Browser

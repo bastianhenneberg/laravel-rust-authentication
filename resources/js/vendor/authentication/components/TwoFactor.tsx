@@ -9,7 +9,7 @@ import { type AuthenticationTwoFactorSection } from '@/wayfinder/pages';
 import { FormSection } from '../frame';
 import { type MessageKey, useTranslation } from '../i18n';
 import { RecoveryCodes } from './RecoveryCodes';
-import { SixDigitCode } from './SixDigitCode';
+import { DigitCode } from './DigitCode';
 
 const STATES: Record<AuthenticationTwoFactorSection['status']['state'], MessageKey> = {
     off: 'authentication.two_factor.off',
@@ -62,8 +62,9 @@ export function TwoFactor({ section, confirmed }: { section: AuthenticationTwoFa
                     </a>
                     <Field data-invalid={form.errors.code ? true : undefined}>
                         <FieldLabel htmlFor="two_factor_code">{t('authentication.two_factor.code')}</FieldLabel>
-                        <SixDigitCode
+                        <DigitCode
                             id="two_factor_code"
+                            digits={6}
                             value={form.data.code}
                             onChange={(code) => form.setData('code', code)}
                             invalid={Boolean(form.errors.code)}

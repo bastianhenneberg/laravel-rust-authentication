@@ -6,10 +6,13 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { type PageProps } from '@/wayfinder/pages';
 
-import { SixDigitCode } from '../../../vendor/authentication/components/SixDigitCode';
+import { DigitCode } from '../../../vendor/authentication/components/DigitCode';
 import { useFragment } from '../../../vendor/authentication/fragment';
 import { GuestFrame } from '../../../vendor/authentication/frame';
 import { useTranslation } from '../../../vendor/authentication/i18n';
+
+// As many digits as the code in the mail has.
+const MAIL_CODE_DIGITS = 8;
 
 // Asks for a link to sign in with, and is the page the link opens. Opening it spends nothing, so a mail scanner that
 // fetches the link signs nobody in: only the button sends the token, which stays in the link's fragment. Once this
@@ -93,8 +96,9 @@ function TypeCode({ action }: { action: string }) {
         <form onSubmit={submit} className="grid gap-6">
             <Field data-invalid={form.errors.code ? true : undefined}>
                 <FieldLabel htmlFor="code">{t('authentication.magic_link.code')}</FieldLabel>
-                <SixDigitCode
+                <DigitCode
                     id="code"
+                    digits={MAIL_CODE_DIGITS}
                     autoFocus
                     value={form.data.code}
                     onChange={(code) => form.setData('code', code)}
@@ -104,7 +108,11 @@ function TypeCode({ action }: { action: string }) {
                 <FieldError>{form.errors.code}</FieldError>
             </Field>
 
-            <Button type="submit" className="w-full" disabled={form.processing || form.data.code.length !== 6}>
+            <Button
+                type="submit"
+                className="w-full"
+                disabled={form.processing || form.data.code.length !== MAIL_CODE_DIGITS}
+            >
                 {t('authentication.magic_link.code_submit')}
             </Button>
         </form>

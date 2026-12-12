@@ -76,9 +76,9 @@ pub use account::{AuthenticationUser, Locale, SignUp};
 use breaches::BreachCheck;
 pub use email::{EmailAddress, InvalidEmail};
 pub use mail::{
-    AlreadyRegistered, ConfirmSignUp, ForgottenDevice, KnownPasswordLink, MagicLinkMail, NewDeviceSignIn,
-    NewDevicesLockedOut, PasswordChangedNotice, ResetPasswordLink, SecurityContact, StolenRememberCookie,
-    TwoFactorNews, TwoFactorNotice,
+    AlreadyRegistered, CodesFromMailStopped, ConfirmSignUp, ForgottenDevice, KnownPasswordLink, MagicLinkMail,
+    NewDeviceSignIn, NewDevicesLockedOut, PasswordChangedNotice, ResetPasswordLink, SecurityContact,
+    StolenRememberCookie, TwoFactorNews, TwoFactorNotice,
 };
 pub use manage::ManageProof;
 pub use methods::{

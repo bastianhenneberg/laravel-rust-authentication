@@ -259,10 +259,13 @@ describe.each(['de', 'en'])('the pages of links from a mail (%s)', (locale) => {
         expect(screen.getByText(text(locale, 'authentication.magic_link.code_description'))).toBeTruthy();
         const signIn = screen.getByRole('button', { name: text(locale, 'authentication.magic_link.code_submit') });
         expect(signIn.hasAttribute('disabled')).toBe(true);
-        await userEvent.type(screen.getByLabelText(text(locale, 'authentication.magic_link.code')), '123456');
+        const code = screen.getByLabelText(text(locale, 'authentication.magic_link.code'));
+        await userEvent.type(code, '123456');
+        expect(signIn.hasAttribute('disabled')).toBe(true);
+        await userEvent.type(code, '78');
         await userEvent.click(signIn);
 
-        expect(post).toHaveBeenCalledWith('/magic-link/code', { code: '123456' }, expect.anything());
+        expect(post).toHaveBeenCalledWith('/magic-link/code', { code: '12345678' }, expect.anything());
 
         await userEvent.type(screen.getByLabelText(text(locale, 'authentication.magic_link.email')), 'ada@example.com');
         await userEvent.click(

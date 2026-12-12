@@ -2,19 +2,21 @@
 //!
 //! `POST /magic-link/code` is for a mail read on another device, a phone, than the one that signs in.
 //!
-//! The code is six digits from the system's random source, as NIST SP 800-63B §3.1.3.1 asks of a secret sent out of
-//! band, and like the link it proves the mailbox, nothing more: an account with a second factor is asked for it next.
+//! The code is eight digits from the system's random source, more than the six NIST SP 800-63B-4 §3.1.3.2 asks of a
+//! secret sent out of band, and like the link it proves the mailbox, nothing more: an account with a second factor is
+//! asked for it next.
 //! It works once, as long as its link, and only in the browser whose cookie the link was made with: the database keeps
 //! SHA-256 of that cookie and the code together, which no one without the cookie can make, not even from a copy of
 //! the database. Compared in constant time.
 //!
-//! Six digits can be guessed where 256 bits can't, so every try is counted before it is checked, and parallel guesses
-//! can't slip past the count: five wrong ones spend the code (its link keeps working), and 100 in a row for an account
-//! stop its codes from signing in from any browser, until the account signs in again, in any way (NIST SP 800-63B
-//! §3.2.2). The stop never touches the links, the password or the passkeys: a guesser can hold up the codes only.
+//! Eight digits can be guessed where 256 bits can't, so every try is counted before it is checked, and parallel
+//! guesses can't slip past the count: five wrong ones spend the code (its link keeps working), and 100 in a row for an
+//! account stop its codes from signing in from any browser, until the account signs in again, in any way (NIST SP
+//! 800-63B §3.2.2). The owner gets a mail about the stop (NIST SP 800-63B-4 §4.4). The stop never touches the links,
+//! the password or the passkeys: a guesser can hold up the codes only.
 //!
 //! A guesser who asks for links to someone's address in their own browser gets five mails an hour, so 25 guesses an
-//! hour, and at most 100 between two sign-ins of the owner, each at one in a million. A browser's code is checked
+//! hour, and at most 100 between two sign-ins of the owner, each at one in a hundred million. A browser's code is checked
 //! against its newest link only, so links to many addresses don't make one try many.
 //!
 //! What the cookie can't stop is someone who asks for a link to another's address and gets them to read out the code;
@@ -22,6 +24,7 @@
 
 use laravel::auth::Auth;
 use laravel::db::{self, col, values};
+use laravel::mail;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
@@ -29,12 +32,13 @@ use laravel_rust_support::same_hash;
 
 use super::{OpenLink, TABLE, browser_of, signed_in, switched_on};
 use crate::device::hex_of;
+use crate::mail::{CodesFromMailStopped, SecurityContact};
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
 use crate::{AuthenticationUser, Home, throttle};
 
 /// How many digits a code has.
-const DIGITS: usize = 6;
+const DIGITS: usize = 8;
 
 /// Wrong tries after which a link's code no longer works.
 const TRIES_PER_CODE: i64 = 5;
@@ -101,7 +105,7 @@ pub async fn update<U: AuthenticationUser>(
     let tried = TriedCode::of(&browser, &code).await?;
     if !tried.is_right() {
         match tried.account() {
-            Some(user_id) if tried.stops_the_codes() => codes_stopped(user_id, &origin).await?,
+            Some(user_id) if tried.reached_the_limit() => stop_the_codes::<U>(user_id, &origin).await?,
             Some(user_id) => laravel::task::background(async move { code_failed(user_id, &origin).await })?,
             None => {}
         }
@@ -124,20 +128,21 @@ impl std::fmt::Debug for MailCode {
 }
 
 impl MailCode {
-    /// A new code, every one of the million as likely.
+    /// A new code, every one of the hundred million as likely.
     pub(super) fn new() -> laravel::Result<Self> {
-        // The largest multiple of a million a u32 holds; a draw above it is drawn again, so no code comes up more
-        // often (RFC 4226 §5.3 takes the remainder as it is, which favours the lower codes a little)...
-        const FAIR_BELOW: u32 = u32::MAX - u32::MAX % 1_000_000;
+        const CODES: u32 = 100_000_000;
+        // The largest multiple of a hundred million a u32 holds; a draw above it is drawn again, so no code comes up
+        // more often (RFC 4226 §5.3 takes the remainder as it is, which favours the lower codes a little)...
+        const FAIR_BELOW: u32 = u32::MAX - u32::MAX % CODES;
         loop {
             let draw = getrandom::u32()?;
             if draw < FAIR_BELOW {
-                return Ok(Self(format!("{:06}", draw % 1_000_000)));
+                return Ok(Self(format!("{:0DIGITS$}", draw % CODES)));
             }
         }
     }
 
-    /// `typed` without the spaces and dashes a reader puts in, if it is six digits.
+    /// `typed` without the spaces and dashes a reader puts in, if it is eight digits.
     fn typed(typed: &str) -> Option<Self> {
         let digits: String = typed
             .chars()
@@ -165,8 +170,10 @@ impl MailCode {
 /// time of the answer doesn't tell which addresses have accounts (OWASP Authentication Cheat Sheet).
 #[derive(Debug)]
 struct TriedCode {
-    /// The link, if there is one and this try was counted for it and its account.
+    /// The link, if this try was counted for it and its account still takes codes.
     link: Option<OpenLink>,
+    /// The account whose wrong codes this try counted, if any.
+    account: Option<i64>,
     /// Whether the typed code is the link's, and was checked.
     right: bool,
     /// The account's wrong codes in a row, this try counted.
@@ -192,17 +199,19 @@ impl TriedCode {
             .filter(col("code_failures").lt(TRIES_PER_CODE))
             .update(values! { code_failures: col("authentication_magic_links.code_failures") + 1 })
             .await?;
-        let tries = count_a_try(if counted > 0 { user_id } else { NONE }).await?;
-        let counted = tries.is_some_and(|tries| tries <= MOST_FAILURES);
-        let right = same_hash(&stored, &code.hash_for(browser)) && counted;
+        let account = (counted > 0).then_some(user_id);
+        let tries = count_a_try(account.unwrap_or(NONE)).await?;
+        let takes_codes = tries.is_some_and(|tries| tries <= MOST_FAILURES);
+        let right = same_hash(&stored, &code.hash_for(browser)) && takes_codes;
 
         Ok(Self {
-            link: counted.then_some(OpenLink {
+            link: takes_codes.then_some(OpenLink {
                 id,
                 user_id,
                 browser_hash,
                 email,
             }),
+            account,
             right,
             tries: tries.unwrap_or_default(),
         })
@@ -221,14 +230,13 @@ impl TriedCode {
     }
 
     /// The account this try was counted for.
-    fn account(&self) -> Option<i64> {
-        self.link.as_ref().map(|link| link.user_id)
+    const fn account(&self) -> Option<i64> {
+        self.account
     }
 
-    /// Whether this try was the one that stopped the account's codes: the database counts one at a time, so only one
-    /// try sees the count reach the limit.
-    fn stops_the_codes(&self) -> bool {
-        self.link.is_some() && self.tries == MOST_FAILURES
+    /// Whether the account's wrong codes reached the limit with this try or before it, so its codes are stopped.
+    const fn reached_the_limit(&self) -> bool {
+        self.account.is_some() && self.tries >= MOST_FAILURES
     }
 }
 
@@ -239,20 +247,32 @@ async fn code_failed(user_id: i64, origin: &Origin) -> laravel::Result<()> {
     security_log::record(user_id, Kind::MagicCodeFailed, origin).await
 }
 
-/// Logs the wrong code that stopped the account's codes, and the stop, before the answer: it comes once in 100 tries,
-/// and the owner must find it in the log.
-async fn codes_stopped(user_id: i64, origin: &Origin) -> laravel::Result<()> {
-    security_log::record(user_id, Kind::MagicCodeFailed, origin).await?;
-    db::table(ACCOUNTS)
+/// Notes that the account's codes are stopped, logs the wrong code and the stop before the answer, and mails the owner
+/// (NIST SP 800-63B-4 §4.4). Parallel tries can all count past the limit before one notes the stop, so every try at or
+/// past it tries to note it, and the database lets one through: only that one logs and mails.
+async fn stop_the_codes<U: AuthenticationUser>(user_id: i64, origin: &Origin) -> laravel::Result<()> {
+    let noted = db::table(ACCOUNTS)
         .filter(col("user_id").eq(user_id))
+        .filter(col("codes_stopped_at").is_null())
         .update(values! { codes_stopped_at: Timestamp::from(laravel::now()) })
         .await?;
+    if noted == 0 {
+        return Ok(());
+    }
+    security_log::record(user_id, Kind::MagicCodeFailed, origin).await?;
     tracing::warn!(
         user = user_id,
         "100 wrong codes in a row stopped the account's codes from the mail."
     );
+    security_log::record(user_id, Kind::MagicCodesStopped, origin).await?;
 
-    security_log::record(user_id, Kind::MagicCodesStopped, origin).await
+    let Some(user) = U::find_by_id(user_id).await? else {
+        return Ok(());
+    };
+    let contact = laravel::resolve::<SecurityContact>().await?;
+    mail::to(user.email())
+        .queue(CodesFromMailStopped::new(user.mail_locale(), (*contact).clone()))
+        .await
 }
 
 /// Counts a try at the codes of the account `user_id`, and gives the account's count: the database adds one at a time,
@@ -307,10 +327,10 @@ mod tests {
     use super::MailCode;
 
     #[test]
-    fn a_code_is_six_digits() -> laravel::Result<()> {
+    fn a_code_is_eight_digits() -> laravel::Result<()> {
         for _ in 0..1000 {
             let code = MailCode::new()?;
-            assert_eq!(code.as_str().len(), 6);
+            assert_eq!(code.as_str().len(), 8);
             assert!(code.as_str().bytes().all(|byte| byte.is_ascii_digit()));
         }
 
@@ -326,22 +346,25 @@ mod tests {
             }
         }
 
-        // 6 000 each expected; more than five standard deviations either way...
-        assert!(counts.iter().all(|count| (5_600..=6_400).contains(count)), "{counts:?}");
+        // 8 000 each expected; more than five standard deviations either way...
+        assert!(counts.iter().all(|count| (7_550..=8_450).contains(count)), "{counts:?}");
         Ok(())
     }
 
     #[test]
     fn a_typed_code_may_have_spaces_and_a_dash() {
         assert_eq!(
-            MailCode::typed(" 123 456 ").map(|code| code.0),
-            Some("123456".to_owned())
+            MailCode::typed(" 1234 5678 ").map(|code| code.0),
+            Some("12345678".to_owned())
         );
-        assert_eq!(MailCode::typed("123-456").map(|code| code.0), Some("123456".to_owned()));
-        assert!(MailCode::typed("12345").is_none());
+        assert_eq!(
+            MailCode::typed("1234-5678").map(|code| code.0),
+            Some("12345678".to_owned())
+        );
         assert!(MailCode::typed("1234567").is_none());
-        assert!(MailCode::typed("12345a").is_none());
-        assert!(MailCode::typed("١٢٣٤٥٦").is_none(), "only ASCII digits");
+        assert!(MailCode::typed("123456789").is_none());
+        assert!(MailCode::typed("1234567a").is_none());
+        assert!(MailCode::typed("١٢٣٤٥٦٧٨").is_none(), "only ASCII digits");
     }
 
     #[test]

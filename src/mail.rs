@@ -182,6 +182,50 @@ impl Mailable for NewDevicesLockedOut {
     }
 }
 
+/// The codes from sign-in mails no longer sign in to the account, after 100 wrong ones in a row.
+#[derive(Debug)]
+pub struct CodesFromMailStopped {
+    locale: Locale,
+    contact: SecurityContact,
+}
+
+impl CodesFromMailStopped {
+    pub(crate) fn new(locale: Locale, contact: SecurityContact) -> Self {
+        Self { locale, contact }
+    }
+}
+
+impl Mailable for CodesFromMailStopped {
+    fn build(&self) -> laravel::Result<Message> {
+        let (subject, text) = match self.locale {
+            Locale::German => (
+                "Codes aus der Mail gesperrt",
+                format!(
+                    "Bei deinem Konto wurde 100 Mal hintereinander ein falscher Code aus einer Anmelde-Mail \
+                     eingegeben. Darum melden Codes aus solchen Mails jetzt niemanden mehr an, bis du dich wieder \
+                     anmeldest, egal wie, etwa mit dem Link aus einer solchen Mail oder mit deinem Passwort.\n\n\
+                     Hast du diese Mails nicht angefordert, kennt jemand deine Adresse und versucht, sich als du \
+                     anzumelden. Einen Code hat dabei niemand erraten, und sonst ist an deinem Konto nichts geändert.\n\n{}",
+                    self.contact.line(self.locale)
+                ),
+            ),
+            Locale::English => (
+                "Codes from the mail stopped",
+                format!(
+                    "A wrong code from a sign-in mail was typed 100 times in a row for your account. So codes from \
+                     such mails no longer sign anyone in, until you sign in again in any way, such as with the link \
+                     from such a mail or with your password.\n\n\
+                     If you didn't ask for those mails, someone knows your address and is trying to sign in as you. \
+                     Nobody guessed a code, and nothing else about your account changed.\n\n{}",
+                    self.contact.line(self.locale)
+                ),
+            ),
+        };
+
+        Ok(Message::new().subject(subject).text(text))
+    }
+}
+
 /// A link to choose a new password, for 60 minutes.
 #[derive(Debug)]
 pub struct ResetPasswordLink {
