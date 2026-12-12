@@ -225,7 +225,7 @@ const en = {
     'authentication.passkeys.never_used': 'Not used yet',
     'authentication.passkeys.synced': 'Synced',
     'authentication.passkeys.name': 'Name',
-    'authentication.passkeys.name_hint': 'So you recognise it later, such as “iPhone” or “Work laptop”.',
+    'authentication.passkeys.name_hint': 'So you recognize it later, such as “iPhone” or “Work laptop”.',
     'authentication.passkeys.add': 'Add a passkey',
     'authentication.passkeys.rename': 'Rename',
     'authentication.passkeys.save': 'Save',
@@ -236,7 +236,7 @@ const en = {
     'authentication.passkeys.unsupported': 'This browser can’t make passkeys.',
     'authentication.passkeys.last_one': 'This account has to sign in with a second factor, so its last passkey stays.',
     'authentication.passkeys.cancelled':
-        'No passkey was used: cancelled, timed out, or none for this site on the device.',
+        'No passkey was used: canceled, timed out, or none for this site on the device.',
     'authentication.passkeys.failed': 'The passkey didn’t work. Try again.',
     'authentication.passkeys.codes_hint': 'Recovery codes sign in when no device with your passkeys is at hand.',
     'authentication.passkeys.new_codes_hint': 'Keep them safe: each works once, and they are shown only now.',

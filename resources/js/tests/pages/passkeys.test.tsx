@@ -115,7 +115,7 @@ describe.each(['de', 'en'])('passkeys (%s)', (locale) => {
 
     it('says nothing went through when the person cancels', async () => {
         server([200, OPTIONS]);
-        get.mockRejectedValueOnce(new DOMException('cancelled', 'NotAllowedError'));
+        get.mockRejectedValueOnce(new DOMException('canceled', 'NotAllowedError'));
         render(<Login {...login} />, { wrapper: Ui });
 
         await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.login.passkey') }));

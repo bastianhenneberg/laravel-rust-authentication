@@ -144,7 +144,7 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   umlauts or other scripts, which take two to four bytes each: a long passphrase full of them can hit it before NIST's
   64 characters. The framework hashes with bcrypt only; a hash without that limit, such as Argon2id, would lift it. Every password the package sets is stored in Unicode
   NFKC and compared as typed, then in NFKC, so an umlaut or a letter in full width signs in from any keyboard; a hash
-  set without normalisation before still matches as typed.
+  set without normalization before still matches as typed.
 - **No password attackers try first.** A new password, on every path that sets one, is refused when it is one of
   the most common (10,898 of 15 characters or more, embedded), when it is mostly the name of the application, the
   person or their address (`AuthenticationUser::name`, `context_words`), or when it appeared in a data breach. Both
@@ -565,7 +565,7 @@ multi-factor authentication) only with `TwoFactor::Required`, or for those who m
 | NIST SP 800-63B-4 §2.2.3 (AAL2): idle time at most 1 hour (should) | 2 hours | A tool used with long forms; a should, not a shall |
 | NIST SP 800-63B-4 §2.2.3 (AAL2): at most 24 hours in all (should) | A remembered browser for 30 days | Each browser can be ended on its own, a stolen cookie ends them all, and sudo guards everything critical |
 | ASVS 6.2.9 (level 2): passwords of 64 characters or more | At most 72 bytes | The framework hashes with bcrypt; longer passwords are refused with a message, never cut off |
-| ASVS 6.2.8 (level 1): the password checked as typed | Unicode NFKC, after a try as typed | NIST recommends normalising; without it, passwords that look the same fail on another keyboard |
+| ASVS 6.2.8 (level 1): the password checked as typed | Unicode NFKC, after a try as typed | NIST recommends normalizing; without it, passwords that look the same fail on another keyboard |
 | ASVS 7.1.2: a limit of sessions | No limit; every session is listed and can be ended | A choice of the installation instead of a limit |
 | ASVS 6.3.3 (level 2): multi-factor authentication | Required of everyone only with `TwoFactor::Required`; required of managers by default | Each installation chooses, with the safe default |
 | NIST SP 800-63B-4 §3.1.3.1, ASVS 6.3.6 (level 3): mail is no factor | Only while the super admin lets sign-in links sign in everyone (default: only accounts with a second factor) | As strong as a reset link; choosing it needs sudo and is logged |

@@ -7,7 +7,7 @@ type Options = { publicKey: PublicKeyCredentialRequestOptionsJSON; mediation?: C
 type CreationOptions = { publicKey: PublicKeyCredentialCreationOptionsJSON };
 
 /**
- * Why a passkey didn't go through: the server's message, empty when it gave none, or `null` when the person cancelled
+ * Why a passkey didn't go through: the server's message, empty when it gave none, or `null` when the person canceled
  * it. `answered` when the server refused a passkey the person had picked.
  */
 export class PasskeyError extends Error {
@@ -16,7 +16,7 @@ export class PasskeyError extends Error {
         readonly unknownCredential = false,
         readonly answered = false,
     ) {
-        super(reason ?? 'cancelled');
+        super(reason ?? 'canceled');
     }
 }
 
