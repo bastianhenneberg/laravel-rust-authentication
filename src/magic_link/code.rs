@@ -12,8 +12,9 @@
 //! Eight digits can be guessed where 256 bits can't, so every try is counted before it is checked, and parallel
 //! guesses can't slip past the count: five wrong ones spend the code (its link keeps working), and 100 in a row for an
 //! account stop its codes from signing in from any browser, until the account signs in again, in any way (NIST SP
-//! 800-63B §3.2.2). The owner gets a mail about the stop (NIST SP 800-63B-4 §4.4). The stop never touches the links,
-//! the password or the passkeys: a guesser can hold up the codes only.
+//! 800-63B §3.2.2). The owner gets a mail about the stop, as NIST SP 800-63B-4 §4.5 recommends for an authenticator
+//! that stops working. The stop never touches the links, the password or the passkeys: a guesser can hold up the
+//! codes only.
 //!
 //! A guesser who asks for links to someone's address in their own browser gets five mails an hour, so 25 guesses an
 //! hour, and at most 100 between two sign-ins of the owner, each at one in a hundred million. A browser's code is checked
@@ -248,12 +249,14 @@ async fn code_failed(user_id: i64, origin: &Origin) -> laravel::Result<()> {
 }
 
 /// Notes that the account's codes are stopped, logs the wrong code and the stop before the answer, and mails the owner
-/// (NIST SP 800-63B-4 §4.4). Parallel tries can all count past the limit before one notes the stop, so every try at or
-/// past it tries to note it, and the database lets one through: only that one logs and mails.
+/// (NIST SP 800-63B-4 §4.5). Parallel tries can all count past the limit before one notes the stop, so every try at or
+/// past it tries to note it, and the database lets one through: only that one logs and mails. A try that counted
+/// before the owner signed in and let the codes work again finds the count back below the limit and notes nothing.
 async fn stop_the_codes<U: AuthenticationUser>(user_id: i64, origin: &Origin) -> laravel::Result<()> {
     let noted = db::table(ACCOUNTS)
         .filter(col("user_id").eq(user_id))
         .filter(col("codes_stopped_at").is_null())
+        .filter(col("code_failures").ge(MOST_FAILURES))
         .update(values! { codes_stopped_at: Timestamp::from(laravel::now()) })
         .await?;
     if noted == 0 {

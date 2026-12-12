@@ -1001,21 +1001,33 @@ async fn a_stop_no_try_recorded_is_recorded_by_the_next_one(app: Application) ->
     Ok(())
 }
 
+// The race itself: the try that counts the hundredth is slow to read its count back, and the tries waiting behind it
+// count on meanwhile, so none of them reads exactly 100. The stop is still recorded, and once.
 #[laravel::test(app = common::create)]
-async fn parallel_tries_past_the_hundredth_record_the_stop_once(app: Application) -> laravel::Result<()> {
+async fn tries_that_count_past_the_hundredth_together_record_the_stop_once(app: Application) -> laravel::Result<()> {
     allow(&app, MagicLink::Everyone, 10).await?;
     let ada = User::named("Ada").await?;
     db::table("authentication_accounts")
         .insert(values! { user_id: ada.id, code_failures: 99 })
         .await?;
     let mail = mail::fake();
-
     let asked = ask(&app, "ada@example.com", None).await;
     let wrong = other_than(&mailed_code(&mail, 1).await);
-    laravel::task::map(0..5, 5, async |_| {
+
+    let mut hundredth = db::begin().await?;
+    hundredth
+        .query("UPDATE authentication_accounts SET code_failures = code_failures + 1 WHERE user_id = $1")
+        .bind(ada.id)
+        .statement()
+        .await?;
+    let tries = laravel::task::map(0..5, 5, async |_| {
         Ok::<_, laravel::Error>(type_code(&app, Some(&asked), &wrong).await.status())
-    })
-    .await?;
+    });
+    let counted = async {
+        laravel::task::sleep(300.milliseconds()).await;
+        hundredth.commit().await
+    };
+    laravel::task::try_join!(tries, counted)?;
 
     let stops = kinds_of(&ada)
         .await?
@@ -1023,7 +1035,7 @@ async fn parallel_tries_past_the_hundredth_record_the_stop_once(app: Application
         .filter(|kind| *kind == Kind::MagicCodesStopped)
         .count();
     assert_eq!(stops, 1);
-    assert_eq!(code_failures(&ada).await?, (104, true));
+    assert_eq!(code_failures(&ada).await?, (105, true));
     assert_eq!(mail.queued::<CodesFromMailStopped>().len(), 1);
 
     Ok(())
