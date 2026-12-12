@@ -4,6 +4,13 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.14.1] - 2026-12-12
+
+### Fixed
+
+- The English texts are in US spelling: the hint for a passkey's name (“recognize”) and the message for a passkey that
+  wasn't used (“canceled”).
+
 ## [0.14.0] - 2026-12-12
 
 The feature `mcp` runs on laravel-rust-mcp-access 0.8. A minor release although nothing else changes:
