@@ -12,13 +12,13 @@
 //! Eight digits can be guessed where 256 bits can't, so every try is counted before it is checked, and parallel
 //! guesses can't slip past the count: five wrong ones spend the code (its link keeps working), and 100 in a row for an
 //! account stop its codes from signing in from any browser, until the account signs in again, in any way (NIST SP
-//! 800-63B §3.2.2). The owner gets a mail about the stop, as NIST SP 800-63B-4 §4.5 recommends for an authenticator
-//! that stops working. The stop never touches the links, the password or the passkeys: a guesser can hold up the
-//! codes only.
+//! 800-63B-4 §3.2.2). The owner gets a mail about the stop, as NIST SP 800-63B-4 §4.5 recommends for an
+//! authenticator that stops working. The stop never touches the links, the password or the passkeys: a guesser can
+//! hold up the codes only.
 //!
 //! A guesser who asks for links to someone's address in their own browser gets five mails an hour, so 25 guesses an
-//! hour, and at most 100 between two sign-ins of the owner, each at one in a hundred million. A browser's code is checked
-//! against its newest link only, so links to many addresses don't make one try many.
+//! hour, and at most 100 between two sign-ins of the owner, each at one in a hundred million. A browser's code is
+//! checked against its newest link only, so links to many addresses don't make one try many.
 //!
 //! What the cookie can't stop is someone who asks for a link to another's address and gets them to read out the code;
 //! the mail says to type it only where one just asked for it, and an account with a second factor still needs that.
@@ -44,7 +44,7 @@ const DIGITS: usize = 8;
 /// Wrong tries after which a link's code no longer works.
 const TRIES_PER_CODE: i64 = 5;
 
-/// Wrong codes in a row after which an account's codes no longer sign in (NIST SP 800-63B §3.2.2).
+/// Wrong codes in a row after which an account's codes no longer sign in (NIST SP 800-63B-4 §3.2.2).
 const MOST_FAILURES: i64 = 100;
 
 const ACCOUNTS: &str = "authentication_accounts";
