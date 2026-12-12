@@ -4,6 +4,29 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.14.0] - 2026-12-12
+
+The feature `mcp` runs on laravel-rust-mcp-access 0.8. A minor release although nothing else changes:
+`ManageProof::by_token` takes its `McpRequest` and `McpHolder`, so the package and the application have to share one
+version of it.
+
+### Upgrading from 0.13
+
+1. Raise this dependency to `0.14`; with the feature `mcp`, raise laravel-rust-mcp-access to `0.8` in the same step,
+   together with every other package of the application that runs on it (laravel-rust-audit 0.8 and
+   laravel-rust-monitor 0.8): with two versions of laravel-rust-mcp-access the application doesn't compile. Its own
+   notes say what changes for the endpoint: a client signs in to read and asks for writing when a tool needs it, and a
+   refused host or origin gets a JSON-RPC error. The pages stay as they are.
+
+### Changed
+
+- Requires laravel-rust-mcp-access 0.8 with `mcp`.
+
+### Documentation
+
+- Every NIST citation names SP 800-63B-4, each section checked against its text.
+- Upgrading from 0.12 points to what laravel-rust-mcp-access 0.7 changes for the endpoint.
+
 ## [0.13.0] - 2026-12-12
 
 The code in the mail has eight digits, and the page that takes it has to be written anew: a minor release, as a page
