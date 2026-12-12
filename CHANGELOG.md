@@ -4,6 +4,48 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.13.0] - 2026-12-12
+
+The code in the mail has eight digits, and the page that takes it has to be written anew: a minor release, as a page
+written by 0.12 offers six fields, and the code from the mail no longer signs in there until it is.
+
+### Upgrading from 0.12
+
+1. Raise this dependency to `0.13`; with the feature `mcp`, raise laravel-rust-mcp-access to `0.7` in the same step,
+   together with every other package of the application that runs on it (laravel-rust-monitor 0.7 and
+   laravel-rust-audit 0.7): with two versions of laravel-rust-mcp-access the application doesn't compile.
+2. Run `laravel authentication:ui` again. Until you do, the page of the magic link takes six digits, and the code from
+   the mail doesn't sign in there; the link in the same mail still does. The component for a code is `DigitCode` now,
+   for the six of an authenticator app as for the eight of a mail; the command removes `SixDigitCode.tsx`, so code of
+   the application's own that imports it has to import `DigitCode` with `digits={6}`.
+3. A code of six digits mailed before the update no longer signs in. The link in the same mail still does, and every
+   link runs out within 15 minutes anyway.
+
+### Semver
+
+A minor release, which 0.x allows to break: the written pages' contract changes (eight digits, `DigitCode` instead of
+`SixDigitCode`), and the feature `mcp` requires laravel-rust-mcp-access 0.7, whose `McpRequest` and `McpHolder`
+`ManageProof::by_token` takes. Besides, a new public type, `CodesFromMailStopped`. `cargo semver-checks` sees none of
+this in the Rust API.
+
+### Security
+
+- The code in the mail with a sign-in link has eight digits instead of six: one guess in a hundred million instead of
+  one in a million, at the same limits on tries (NIST SP 800-63B-4 §3.1.3.2 asks for six at least).
+- Parallel wrong codes past the hundredth no longer lose the stop of the account's codes from the security log. Each
+  of them counted past 100 before any saw exactly 100, so none logged the stop; now every try at or past the limit
+  notes the stop in the database, and the one it lets through logs it.
+
+### Added
+
+- The owner gets a mail when 100 wrong codes in a row stop the account's codes from the mail
+  (`CodesFromMailStopped`, queued, in German and English), as NIST SP 800-63B-4 §4.5 recommends for an
+  authenticator that stops working.
+
+### Changed
+
+- The feature `mcp` requires laravel-rust-mcp-access 0.7.
+
 ## [0.12.1] - 2026-12-11
 
 ### Fixed
