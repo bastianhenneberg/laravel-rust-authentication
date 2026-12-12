@@ -13,7 +13,9 @@ written by 0.12 offers six fields, and the code from the mail no longer signs in
 
 1. Raise this dependency to `0.13`; with the feature `mcp`, raise laravel-rust-mcp-access to `0.7` in the same step,
    together with every other package of the application that runs on it (laravel-rust-monitor 0.7 and
-   laravel-rust-audit 0.7): with two versions of laravel-rust-mcp-access the application doesn't compile.
+   laravel-rust-audit 0.7): with two versions of laravel-rust-mcp-access the application doesn't compile. Its own
+   notes say what changes for the endpoint: it answers only for the application's own hosts unless more are named
+   with `trust_hosts`, and with `ui` its pages are written anew with `laravel mcp-access:ui`.
 2. Run `laravel authentication:ui` again. Until you do, the page of the magic link takes six digits, and the code from
    the mail doesn't sign in there; the link in the same mail still does. The component for a code is `DigitCode` now,
    for the six of an authenticator app as for the eight of a mail; the command removes `SixDigitCode.tsx`, so code of
