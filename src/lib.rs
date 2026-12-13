@@ -10,6 +10,7 @@
 //! The package signs users in only after every factor their account has: its types leave no way into a session
 //! that skips one. What signs someone in around it, such as `Auth::login` in application code, ends at the next
 //! request. Which methods an installation offers, its super admin switches in [`Methods`].
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(
     missing_docs,
     missing_debug_implementations,
@@ -437,10 +438,14 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
 /// They bring the framework's `Authenticate` with them, so a guest is sent to the login page and comes back. Mount them
 /// among the application's web routes, under the prefix of its account pages.
 ///
-/// ```ignore
+/// ```no_run
+/// # fn mount<User: laravel_rust_authentication::AuthenticationUser>() {
+/// # laravel::Application::configure().with_routing(|routing, _| {
 /// routing.web(|route| {
 ///     route.prefix("/profile").group(laravel_rust_authentication::account_routes::<User>);
 /// });
+/// # });
+/// # }
 /// ```
 pub fn account_routes<U: AuthenticationUser>(route: &mut Router) {
     route.middleware(Authenticate).group(account_routes_of::<U>);
@@ -472,10 +477,14 @@ fn account_routes_of<U: AuthenticationUser>(route: &mut Router) {
 /// the framework's `Authenticate` and that check with them, and answer `404` to any other account. Mount them among
 /// the application's web routes, under the prefix of its administration.
 ///
-/// ```ignore
+/// ```no_run
+/// # fn mount<User: laravel_rust_authentication::AuthenticationUser>() {
+/// # laravel::Application::configure().with_routing(|routing, _| {
 /// routing.web(|route| {
 ///     route.prefix("/administration").group(laravel_rust_authentication::admin_routes::<User>);
 /// });
+/// # });
+/// # }
 /// ```
 pub fn admin_routes<U: AuthenticationUser>(route: &mut Router) {
     route
@@ -494,10 +503,14 @@ pub fn admin_routes<U: AuthenticationUser>(route: &mut Router) {
 /// finds them: they bring the framework's `Authenticate` and that check with them, and answer `404` to any other
 /// account. Opening something asks for sudo either way.
 ///
-/// ```ignore
+/// ```no_run
+/// # fn mount<User: laravel_rust_authentication::AuthenticationUser>() {
+/// # laravel::Application::configure().with_routing(|routing, _| {
 /// routing.web(|route| {
 ///     route.prefix("/super-admin").group(laravel_rust_authentication::settings_routes::<User>);
 /// });
+/// # });
+/// # }
 /// ```
 pub fn settings_routes<U: AuthenticationUser>(route: &mut Router) {
     route
@@ -525,8 +538,12 @@ pub fn settings_routes<U: AuthenticationUser>(route: &mut Router) {
 /// They are open on purpose, as they are for whoever isn't signed in yet: each checks what it takes itself, a password,
 /// a code or a link, and the attempts are throttled.
 ///
-/// ```ignore
+/// ```no_run
+/// # fn mount<User: laravel_rust_authentication::AuthenticationUser>() {
+/// # laravel::Application::configure().with_routing(|routing, _| {
 /// routing.web(|route| laravel_rust_authentication::routes::<User>(route));
+/// # });
+/// # }
 /// ```
 pub fn routes<U: AuthenticationUser>(route: &mut Router) {
     route

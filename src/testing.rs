@@ -7,7 +7,9 @@
 //! answers every test from a fake that knows no password. A test that needs a hit or an outage puts its own on top
 //! for as long as it holds the handle:
 //!
-//! ```ignore
+//! ```no_run
+//! # use laravel::http::client;
+//! # use laravel_rust_authentication::testing;
 //! let _leaked = testing::breach_service(testing::breached("a sentence everybody leaked"));
 //! let _down = testing::breach_service(client::failed_connection());
 //! ```

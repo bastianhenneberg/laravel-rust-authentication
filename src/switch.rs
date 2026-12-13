@@ -9,10 +9,13 @@ use laravel::feature::flag;
 /// its users in some other way only. What protects a session keeps working either way: a session the package didn't
 /// sign in still ends, and the [settings](crate::Methods) stay as they are.
 ///
-/// ```ignore
+/// ```no_run
 /// use laravel::feature;
 ///
+/// # async fn switch_off() -> laravel::Result<()> {
 /// feature::deactivate(laravel_rust_authentication::pages).await?;
+/// # Ok(())
+/// # }
 /// ```
 #[flag(name = "authentication")]
 pub fn pages() -> bool {
