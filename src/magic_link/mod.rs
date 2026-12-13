@@ -22,7 +22,7 @@ use laravel::rate_limit::{self, Limit};
 use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
 
-use crate::device::{self, hex_of};
+use crate::device;
 use crate::full_page::full_page;
 use crate::login::{Factor, Stay, Verified};
 use crate::mail::{MagicLinkMail, SecurityContact};
@@ -32,6 +32,7 @@ use crate::throttle::TooMany;
 use crate::two_factor::{self, challenge::SecondFactor};
 use crate::{AuthenticationUser, EmailAddress, Home, Locale, MagicLink, Methods, cookies, sessions, throttle, toast};
 use code::MailCode;
+use laravel_rust_support::{same_hash, sha256_hex};
 
 /// The cookie of the browser that asked for a link: encrypted and signed like every cookie of the `web` group.
 const COOKIE: &str = "authentication_magic_link";
@@ -140,7 +141,7 @@ pub async fn update<U: AuthenticationUser>(
     let Some(link) = OpenLink::find(&input.token).await? else {
         invalid!(token => INVALID_LINK);
     };
-    if browser_of(request).map(|browser| hex_of(&browser)).as_deref() != Some(link.browser_hash.as_str()) {
+    if !browser_of(request).is_some_and(|browser| same_hash(&link.browser_hash, &sha256_hex(&browser))) {
         invalid!(token => OTHER_BROWSER);
     }
     let Some(user) = link.spend::<U>().await? else {
@@ -197,7 +198,7 @@ impl OpenLink {
     async fn find(token: &str) -> laravel::Result<Option<Self>> {
         let found = db::table(TABLE)
             .select(["id", "user_id", "browser_hash", "email"])
-            .filter(col("token_hash").eq(hex_of(token)))
+            .filter(col("token_hash").eq(sha256_hex(token)))
             .filter(col("used_at").is_null())
             .filter(col("expires_at").gt(Timestamp::from(laravel::now())))
             .first::<(i64, i64, String, String)>()
@@ -278,8 +279,8 @@ async fn send<U: AuthenticationUser>(email: &EmailAddress, asking: Asking) -> la
     db::table(TABLE)
         .insert(values! {
             user_id: user.auth_id(),
-            token_hash: hex_of(&token),
-            browser_hash: hex_of(&asking.browser),
+            token_hash: sha256_hex(&token),
+            browser_hash: sha256_hex(&asking.browser),
             code_hash: code.hash_for(&asking.browser),
             email: email.as_str(),
             expires_at: expires_at,

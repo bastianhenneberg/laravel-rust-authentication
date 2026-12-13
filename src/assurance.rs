@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::login::Factor;
-use crate::mail::{KnownPasswordLink, SecurityContact};
+use crate::mail::SecurityContact;
 use crate::remember::{self, Restored};
 use crate::security_log::{self, Kind, Origin};
 use crate::{AuthenticationUser, Methods, known_password, passwords, sessions, two_factor};
@@ -90,25 +90,22 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
         // Asking first loads the user, also from a remember cookie, which puts them into the session.
         if let Some(user) = auth.user().await?
             && let Some(signed_in) = session.get::<Value>(SIGNED_IN).filter(|id| !id.is_null())
-            && let Some(reason) = self
+            && let Some(ended) = self
                 .ended(&user, &signed_in, session.get::<Assurance>(Assurance::KEY))
                 .await?
         {
-            tracing::warn!(user = user.auth_id(), reason, "A session was ended.");
+            tracing::warn!(user = user.auth_id(), reason = ended.reason(), "A session was ended.");
             auth.logout().await?;
-            if reason == MAY_NO_LONGER_SIGN_IN {
+            if ended == Ended::MayNoLongerSignIn {
                 session.flash(sessions::DEACTIVATED, true);
             }
-            if reason == KNOWN_PASSWORD {
+            if ended == Ended::KnownPassword {
                 // Ended before the remember cookie below could sign the browser in again.
                 remember::forget_all(user.auth_id()).await?;
                 session.flash(sessions::KNOWN_PASSWORD, true);
                 let passwords = Passwords::<U>::from_request_parts(&mut parts, &()).await?;
                 let contact = (*laravel::resolve::<SecurityContact>().await?).clone();
-                passwords::send_link(&passwords, user.email(), |user: &U, url| {
-                    KnownPasswordLink::new(user.mail_locale(), url, contact.clone())
-                })
-                .await?;
+                passwords::send_known_password_link(&passwords, user.email(), contact).await?;
             }
         }
 
@@ -144,26 +141,21 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
 
 impl<U: AuthenticationUser> RequireAssurance<U> {
     /// Why the session of `user` ends now, if it does.
-    async fn ended(
-        &self,
-        user: &U,
-        signed_in: &Value,
-        assurance: Option<Assurance>,
-    ) -> laravel::Result<Option<&'static str>> {
+    async fn ended(&self, user: &U, signed_in: &Value, assurance: Option<Assurance>) -> laravel::Result<Option<Ended>> {
         let Some(assurance) = assurance.filter(|assurance| assurance.is_for(signed_in)) else {
-            return Ok(Some("signed in around the sign-in package"));
+            return Ok(Some(Ended::AroundThePackage));
         };
         if !user.may_sign_in() {
-            return Ok(Some(MAY_NO_LONGER_SIGN_IN));
+            return Ok(Some(Ended::MayNoLongerSignIn));
         }
         // On the calendar, so a span in days works too.
         if assurance.signed_in_at < Timestamp::from(laravel::now() - self.longest) {
-            return Ok(Some("it lasted as long as a session may"));
+            return Ok(Some(Ended::TooLong));
         }
         if let Some(remembered) = assurance.remembered
             && !remember::still(remembered).await?
         {
-            return Ok(Some("the remembered browser that signed it in was ended"));
+            return Ok(Some(Ended::RememberedBrowserGone));
         }
         // Only a session just signed in asks, so the others cost nothing for it; one signed in with a passkey alone
         // never typed the password, which then has to change on its next sign-in that does.
@@ -172,18 +164,37 @@ impl<U: AuthenticationUser> RequireAssurance<U> {
             && known_password::is_marked(user).await?
             && Methods::in_effect().await?.password_reset()
         {
-            return Ok(Some(KNOWN_PASSWORD));
+            return Ok(Some(Ended::KnownPassword));
         }
 
         Ok(None)
     }
 }
 
-/// Why a session ends that the login then explains.
-const MAY_NO_LONGER_SIGN_IN: &str = "the account may no longer sign in";
+/// Why a session ended at its next request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ended {
+    AroundThePackage,
+    /// The login explains it.
+    MayNoLongerSignIn,
+    TooLong,
+    RememberedBrowserGone,
+    /// The login explains it, too, and the owner gets a link to choose a new password.
+    KnownPassword,
+}
 
-/// Why a session ends whose password appeared in a data breach, which the login explains, too.
-const KNOWN_PASSWORD: &str = "its password appeared in a data breach";
+impl Ended {
+    /// The reason in the log.
+    const fn reason(self) -> &'static str {
+        match self {
+            Self::AroundThePackage => "signed in around the sign-in package",
+            Self::MayNoLongerSignIn => "the account may no longer sign in",
+            Self::TooLong => "it lasted as long as a session may",
+            Self::RememberedBrowserGone => "the remembered browser that signed it in was ended",
+            Self::KnownPassword => "its password appeared in a data breach",
+        }
+    }
+}
 
 /// Whether the request goes to one of the package's routes that sign in.
 fn signs_in<U: AuthenticationUser>(request: &Request) -> bool {

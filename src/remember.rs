@@ -20,11 +20,12 @@ use laravel::mail;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
-use crate::device::{hex_of, key_of};
+use crate::device::key_of;
 use crate::events::RememberedDeviceStolen;
 use crate::mail::{SecurityContact, StolenRememberCookie};
 use crate::security_log::{self, Kind, Origin};
 use crate::{AuthenticationUser, cookies, revoke};
+use laravel_rust_support::{same_hash, sha256_hex};
 
 /// Encrypted and signed like every cookie of the `web` group.
 const COOKIE: &str = "authentication_remember";
@@ -52,7 +53,7 @@ pub(crate) async fn remember<U: AuthenticationUser>(
         .insert(values! {
             user_id: user.auth_id(),
             selector: &selector,
-            verifier_hash: hex_of(&verifier),
+            verifier_hash: sha256_hex(&verifier),
             password_key: key_of(user).await?,
             session_id: session_id,
             user_agent: origin.user_agent(),
@@ -116,16 +117,18 @@ pub(crate) async fn restore<U: AuthenticationUser>(request: &Request) -> laravel
         return Ok(Restored::Nobody);
     }
 
-    // Hashes of 64 random characters: the time a comparison takes tells nothing of use.
-    let presented = hex_of(&verifier);
+    let presented = sha256_hex(&verifier);
     let origin = Origin::of(request);
-    let crossed = row.previous_verifier_hash.as_deref() == Some(presented.as_str())
+    let crossed = row
+        .previous_verifier_hash
+        .as_deref()
+        .is_some_and(|previous| same_hash(previous, &presented))
         && row
             .renewed_at
             .is_some_and(|renewed| renewed >= Timestamp::from(laravel::now() - CROSSING_SECONDS.seconds()))
         && row.renewed_by_user_agent.as_deref() == origin.user_agent()
         && row.renewed_by_ip.as_deref() == origin.ip();
-    if presented != row.verifier_hash && !crossed {
+    if !same_hash(&row.verifier_hash, &presented) && !crossed {
         stolen::<U>(row.user_id, &origin).await?;
         return Ok(Restored::Nobody);
     }
@@ -151,7 +154,7 @@ pub(crate) async fn restore<U: AuthenticationUser>(request: &Request) -> laravel
         .filter(col("id").eq(row.id))
         .filter(col("verifier_hash").eq(&presented))
         .update(values! {
-            verifier_hash: hex_of(&renewed),
+            verifier_hash: sha256_hex(&renewed),
             previous_verifier_hash: &presented,
             renewed_at: now,
             renewed_by_user_agent: origin.user_agent(),

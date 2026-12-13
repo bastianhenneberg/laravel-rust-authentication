@@ -23,13 +23,38 @@ impl SecurityContact {
     }
 }
 
+/// When, in which browser and from which IP address something happened to the account.
+#[derive(Debug)]
+struct Seen {
+    at: Timestamp,
+    browser: String,
+    ip: String,
+}
+
+impl Seen {
+    fn now(origin: &Origin) -> Self {
+        Self {
+            at: laravel::now().into(),
+            browser: describe(origin.user_agent()),
+            ip: origin.ip().unwrap_or("?").to_owned(),
+        }
+    }
+
+    /// The lines that tell it in a mail in `locale`.
+    fn lines(&self, locale: Locale) -> String {
+        let at = self.at.strftime("%Y-%m-%d %H:%M UTC");
+        match locale {
+            Locale::German => format!("Wann: {at}\nGerät: {}\nIP-Adresse: {}", self.browser, self.ip),
+            Locale::English => format!("When: {at}\nDevice: {}\nIP address: {}", self.browser, self.ip),
+        }
+    }
+}
+
 /// Someone signed in to the account from a browser it never signed in from before.
 #[derive(Debug)]
 pub struct NewDeviceSignIn {
     locale: Locale,
-    at: Timestamp,
-    browser: String,
-    ip: String,
+    seen: Seen,
     contact: SecurityContact,
 }
 
@@ -37,9 +62,7 @@ impl NewDeviceSignIn {
     pub(crate) fn new(locale: Locale, origin: &Origin, contact: SecurityContact) -> Self {
         Self {
             locale,
-            at: laravel::now().into(),
-            browser: describe(origin.user_agent()),
-            ip: origin.ip().unwrap_or("?").to_owned(),
+            seen: Seen::now(origin),
             contact,
         }
     }
@@ -47,17 +70,15 @@ impl NewDeviceSignIn {
 
 impl Mailable for NewDeviceSignIn {
     fn build(&self) -> laravel::Result<Message> {
-        let at = self.at.strftime("%Y-%m-%d %H:%M UTC");
         let (subject, text) = match self.locale {
             Locale::German => (
                 "Anmeldung von einem neuen Gerät",
                 format!(
                     "Jemand hat sich gerade von einem Gerät bei deinem Konto angemeldet, das es noch nicht kannte.\n\n\
-                     Wann: {at}\nGerät: {}\nIP-Adresse: {}\n\n\
+                     {}\n\n\
                      Warst du das, ist nichts zu tun.\n\n\
                      Warst du es nicht, ändere sofort dein Passwort: Das meldet jedes andere Gerät ab.\n\n{}",
-                    self.browser,
-                    self.ip,
+                    self.seen.lines(self.locale),
                     self.contact.line(self.locale)
                 ),
             ),
@@ -65,11 +86,10 @@ impl Mailable for NewDeviceSignIn {
                 "Sign-in from a new device",
                 format!(
                     "Someone just signed in to your account from a device it didn't know yet.\n\n\
-                     When: {at}\nDevice: {}\nIP address: {}\n\n\
+                     {}\n\n\
                      If it was you, there is nothing to do.\n\n\
                      If it wasn't you, change your password now: that signs out every other device.\n\n{}",
-                    self.browser,
-                    self.ip,
+                    self.seen.lines(self.locale),
                     self.contact.line(self.locale)
                 ),
             ),
@@ -83,9 +103,7 @@ impl Mailable for NewDeviceSignIn {
 #[derive(Debug)]
 pub struct ForgottenDevice {
     locale: Locale,
-    at: Timestamp,
-    browser: String,
-    ip: String,
+    seen: Seen,
     contact: SecurityContact,
 }
 
@@ -93,9 +111,7 @@ impl ForgottenDevice {
     pub(crate) fn new(locale: Locale, origin: &Origin, contact: SecurityContact) -> Self {
         Self {
             locale,
-            at: laravel::now().into(),
-            browser: describe(origin.user_agent()),
-            ip: origin.ip().unwrap_or("?").to_owned(),
+            seen: Seen::now(origin),
             contact,
         }
     }
@@ -103,18 +119,16 @@ impl ForgottenDevice {
 
 impl Mailable for ForgottenDevice {
     fn build(&self) -> laravel::Result<Message> {
-        let at = self.at.strftime("%Y-%m-%d %H:%M UTC");
         let (subject, text) = match self.locale {
             Locale::German => (
                 "Ein bekanntes Gerät hat zehnmal falsch getippt",
                 format!(
                     "Ein Gerät, das bei deinem Konto schon angemeldet war, hat zehnmal hintereinander ein falsches \
                      Passwort eingegeben. Es gilt jetzt als neues Gerät.\n\n\
-                     Wann: {at}\nGerät: {}\nIP-Adresse: {}\n\n\
+                     {}\n\n\
                      Warst du das, melde dich einfach mit dem richtigen Passwort an.\n\n\
                      Warst du es nicht, hat jemand dieses Gerät oder sein Cookie: Wähle ein neues Passwort.\n\n{}",
-                    self.browser,
-                    self.ip,
+                    self.seen.lines(self.locale),
                     self.contact.line(self.locale)
                 ),
             ),
@@ -123,11 +137,10 @@ impl Mailable for ForgottenDevice {
                 format!(
                     "A device that signed in to your account before typed a wrong password ten times in a row. It \
                      counts as a new device now.\n\n\
-                     When: {at}\nDevice: {}\nIP address: {}\n\n\
+                     {}\n\n\
                      If it was you, just sign in with the right password.\n\n\
                      If it wasn't you, someone has this device or its cookie: choose a new password.\n\n{}",
-                    self.browser,
-                    self.ip,
+                    self.seen.lines(self.locale),
                     self.contact.line(self.locale)
                 ),
             ),
@@ -404,9 +417,7 @@ impl Mailable for KnownPasswordLink {
 #[derive(Debug)]
 pub struct PasswordChangedNotice {
     locale: Locale,
-    at: Timestamp,
-    browser: String,
-    ip: String,
+    seen: Seen,
     contact: SecurityContact,
 }
 
@@ -414,9 +425,7 @@ impl PasswordChangedNotice {
     pub(crate) fn new(locale: Locale, origin: &Origin, contact: SecurityContact) -> Self {
         Self {
             locale,
-            at: laravel::now().into(),
-            browser: describe(origin.user_agent()),
-            ip: origin.ip().unwrap_or("?").to_owned(),
+            seen: Seen::now(origin),
             contact,
         }
     }
@@ -424,18 +433,16 @@ impl PasswordChangedNotice {
 
 impl Mailable for PasswordChangedNotice {
     fn build(&self) -> laravel::Result<Message> {
-        let at = self.at.strftime("%Y-%m-%d %H:%M UTC");
         let (subject, text) = match self.locale {
             Locale::German => (
                 "Dein Passwort wurde geändert",
                 format!(
                     "Das Passwort deines Kontos wurde gerade geändert. Jedes andere Gerät ist damit abgemeldet.\n\n\
-                     Wann: {at}\nGerät: {}\nIP-Adresse: {}\n\n\
+                     {}\n\n\
                      Warst du das, ist nichts zu tun.\n\n\
                      Warst du es nicht, wähle sofort über „Passwort vergessen“ ein neues: Dann ist auch dieses Gerät \
                      abgemeldet. Melde dich außerdem:\n\n{}",
-                    self.browser,
-                    self.ip,
+                    self.seen.lines(self.locale),
                     self.contact.line(self.locale)
                 ),
             ),
@@ -443,12 +450,11 @@ impl Mailable for PasswordChangedNotice {
                 "Your password was changed",
                 format!(
                     "The password of your account was just changed. That signed out every other device.\n\n\
-                     When: {at}\nDevice: {}\nIP address: {}\n\n\
+                     {}\n\n\
                      If it was you, there is nothing to do.\n\n\
                      If it wasn't you, choose a new one with \"Forgot password\" now: that signs out this device, \
                      too. And let someone know:\n\n{}",
-                    self.browser,
-                    self.ip,
+                    self.seen.lines(self.locale),
                     self.contact.line(self.locale)
                 ),
             ),
@@ -795,9 +801,7 @@ impl Mailable for TwoFactorNotice {
 #[derive(Debug)]
 pub struct StolenRememberCookie {
     locale: Locale,
-    at: Timestamp,
-    browser: String,
-    ip: String,
+    seen: Seen,
     contact: SecurityContact,
 }
 
@@ -805,9 +809,7 @@ impl StolenRememberCookie {
     pub(crate) fn new(locale: Locale, origin: &Origin, contact: SecurityContact) -> Self {
         Self {
             locale,
-            at: laravel::now().into(),
-            browser: describe(origin.user_agent()),
-            ip: origin.ip().unwrap_or("?").to_owned(),
+            seen: Seen::now(origin),
             contact,
         }
     }
@@ -815,7 +817,6 @@ impl StolenRememberCookie {
 
 impl Mailable for StolenRememberCookie {
     fn build(&self) -> laravel::Result<Message> {
-        let at = self.at.strftime("%Y-%m-%d %H:%M UTC");
         let (subject, text) = match self.locale {
             Locale::German => (
                 "Ein Anmelde-Cookie deines Kontos wurde kopiert",
@@ -823,11 +824,10 @@ impl Mailable for StolenRememberCookie {
                     "Ein Browser hat sich mit einem alten Cookie von „Angemeldet bleiben“ gemeldet. Das heißt: \
                      Jemand hat das Cookie eines deiner Browser kopiert. Wir haben dein Konto auf allen Geräten \
                      abgemeldet.\n\n\
-                     Wann: {at}\nGerät: {}\nIP-Adresse: {}\n\n\
+                     {}\n\n\
                      Melde dich neu an und wähle über „Passwort vergessen“ ein neues Passwort. Prüfe den Browser, \
                      dem du nicht traust, und melde dich:\n\n{}",
-                    self.browser,
-                    self.ip,
+                    self.seen.lines(self.locale),
                     self.contact.line(self.locale)
                 ),
             ),
@@ -836,11 +836,10 @@ impl Mailable for StolenRememberCookie {
                 format!(
                     "A browser came with an old \"stay signed in\" cookie. That means someone copied the cookie of \
                      one of your browsers. We signed your account out on every device.\n\n\
-                     When: {at}\nDevice: {}\nIP address: {}\n\n\
+                     {}\n\n\
                      Sign in again and choose a new password with \"Forgot password\". Check the browser you don't \
                      trust, and let someone know:\n\n{}",
-                    self.browser,
-                    self.ip,
+                    self.seen.lines(self.locale),
                     self.contact.line(self.locale)
                 ),
             ),

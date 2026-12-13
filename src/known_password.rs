@@ -16,6 +16,7 @@ use crate::breaches;
 use crate::device;
 use crate::password_rules;
 use crate::security_log::{self, Kind, Origin};
+use laravel_rust_support::same_hash;
 
 /// How long after signing in a session asks whether its password turned out to be known: the service answers within
 /// 1.5 seconds, so later requests cost nothing for it.
@@ -54,5 +55,5 @@ pub(crate) fn check_later<U: AuthenticationUser>(user: &U, digest: String, origi
 pub(crate) async fn is_marked<U: AuthenticationUser>(user: &U) -> laravel::Result<bool> {
     let marked = laravel::cache::get::<String>(&key(user.auth_id())).await?;
 
-    Ok(marked.is_some_and(|fingerprint| fingerprint == device::digest(user)))
+    Ok(marked.is_some_and(|fingerprint| same_hash(&fingerprint, &device::digest(user))))
 }

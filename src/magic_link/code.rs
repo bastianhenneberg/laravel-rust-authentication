@@ -29,14 +29,13 @@ use laravel::mail;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
-use laravel_rust_support::same_hash;
 
 use super::{OpenLink, TABLE, browser_of, signed_in, switched_on};
-use crate::device::hex_of;
 use crate::mail::{CodesFromMailStopped, SecurityContact};
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
 use crate::{AuthenticationUser, Home, throttle};
+use laravel_rust_support::{same_hash, sha256_hex};
 
 /// How many digits a code has.
 const DIGITS: usize = 8;
@@ -160,7 +159,7 @@ impl MailCode {
 
     /// The code as stored for the browser whose cookie has the value `browser`.
     pub(super) fn hash_for(&self, browser: &str) -> String {
-        hex_of(&format!("{browser}:{}", self.0))
+        sha256_hex(format!("{browser}:{}", self.0))
     }
 }
 
@@ -183,7 +182,7 @@ struct TriedCode {
 
 impl TriedCode {
     async fn of(browser: &str, code: &MailCode) -> laravel::Result<Self> {
-        let browser_hash = hex_of(browser);
+        let browser_hash = sha256_hex(browser);
         let newest = db::table(TABLE)
             .select(["id", "user_id", "email", "code_hash"])
             .filter(col("browser_hash").eq(browser_hash.as_str()))

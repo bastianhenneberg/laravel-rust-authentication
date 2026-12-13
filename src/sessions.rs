@@ -8,7 +8,6 @@ use laravel::validation::{ValidRequest, invalid};
 
 use crate::events::SignedOut;
 use crate::login::{self, Attempted, Stay};
-use crate::mail::KnownPasswordLink;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::{self, Throttled, TooMany};
 use crate::two_factor::challenge::ShowOnce;
@@ -144,10 +143,7 @@ pub async fn store<U: AuthenticationUser>(
             let email = known.user().email().to_owned();
             let contact = (*contact).clone();
             laravel::task::background(async move {
-                passwords::send_link(&passwords, &email, |user: &U, url| {
-                    KnownPasswordLink::new(user.mail_locale(), url, contact.clone())
-                })
-                .await
+                passwords::send_known_password_link(&passwords, &email, contact).await
             })?;
             invalid!(email => FAILED);
         }

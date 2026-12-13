@@ -14,6 +14,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 
 use crate::{AuthenticationUser, cookies, lockout};
+use laravel_rust_support::{same_hash, sha256_hex};
 
 /// Encrypted and signed like every cookie of the `web` group, so nobody makes one up for an account of their choice.
 const COOKIE: &str = "authentication_device";
@@ -51,7 +52,7 @@ pub(crate) async fn known<U: AuthenticationUser>(
         return Ok(None);
     }
     let forgotten = db::table(DEVICES)
-        .filter(col("device").eq(hex_of(device)))
+        .filter(col("device").eq(sha256_hex(device)))
         .filter(col("forgotten_at").is_not_null())
         .exists()
         .await?;
@@ -63,7 +64,7 @@ pub(crate) async fn known<U: AuthenticationUser>(
 /// one did. Parallel guesses each count: the database adds one at a time.
 pub(crate) async fn failed(user_id: i64, device: &KnownDevice) -> laravel::Result<bool> {
     let now = Timestamp::from(laravel::now());
-    let name = hex_of(device.name());
+    let name = sha256_hex(device.name());
     db::table(DEVICES)
         .upsert(
             values! { user_id: user_id, device: &name, failures: 1, created_at: now, updated_at: now },
@@ -86,7 +87,7 @@ pub(crate) async fn failed(user_id: i64, device: &KnownDevice) -> laravel::Resul
 /// Starts the count of the known `device` anew after the right password.
 pub(crate) async fn succeeded(device: &KnownDevice) -> laravel::Result<()> {
     db::table(DEVICES)
-        .filter(col("device").eq(hex_of(device.name())))
+        .filter(col("device").eq(sha256_hex(device.name())))
         .filter(col("forgotten_at").is_null())
         .delete()
         .await?;
@@ -138,7 +139,7 @@ pub(crate) async fn key_of<U: AuthenticationUser>(user: &U) -> laravel::Result<S
         .await?;
 
     match stored {
-        Some((Some(key), Some(stored))) if stored == digest(user) => Ok(key),
+        Some((Some(key), Some(stored))) if same_hash(&stored, &digest(user)) => Ok(key),
         Some((Some(_), Some(_))) => {
             lockout::lift(user.auth_id()).await?;
             new_key(user).await
@@ -169,10 +170,5 @@ async fn new_key<U: AuthenticationUser>(user: &U) -> laravel::Result<String> {
 
 /// A digest of the password's hash: it tells whether the password changed since the key was made.
 pub(crate) fn digest<U: AuthenticationUser>(user: &U) -> String {
-    hex_of(user.auth_password().map_or("", |hash| hash.as_str()))
-}
-
-/// The SHA-256 of `text` in hex.
-pub(crate) fn hex_of(text: &str) -> String {
-    laravel_rust_support::sha256_hex(text)
+    sha256_hex(user.auth_password().map_or("", |hash| hash.as_str()))
 }

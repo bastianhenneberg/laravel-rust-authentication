@@ -15,11 +15,11 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::InvalidInput;
 
-use crate::device::hex_of;
 use crate::events::FirstPasswordLinkShown;
 use crate::passwords::INVALID_LINK;
 use crate::security_log::{self, Kind, Origin};
 use crate::{AuthenticationUser, EmailAddress};
+use laravel_rust_support::sha256_hex;
 
 const TABLE: &str = "authentication_first_password_links";
 
@@ -57,7 +57,7 @@ pub(crate) async fn make<U: AuthenticationUser>(user: &U, page: &str) -> laravel
         db::table(TABLE)
             .insert(values! {
                 user_id: user.auth_id(),
-                token_hash: hex_of(&token),
+                token_hash: sha256_hex(&token),
                 email: user.email(),
                 expires_at: Timestamp::from(&now + CONSOLE_LINK_MINUTES.minutes()),
                 created_at: Timestamp::from(now),
@@ -107,7 +107,7 @@ impl OpenLink {
     pub(crate) async fn find<U: AuthenticationUser>(token: &str, email: &str) -> laravel::Result<Option<(Self, U)>> {
         let found = db::table(TABLE)
             .select(["id", "user_id"])
-            .filter(col("token_hash").eq(hex_of(token)))
+            .filter(col("token_hash").eq(sha256_hex(token)))
             .filter(col("email").eq(email))
             .filter(col("expires_at").gt(Timestamp::from(laravel::now())))
             .first::<(i64, i64)>()

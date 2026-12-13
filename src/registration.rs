@@ -27,6 +27,7 @@ use crate::passwords::on_app_url;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
 use crate::{AuthenticationUser, EmailAddress, Locale, Methods, SecurityContact, SignUp, throttle, toast};
+use laravel_rust_support::sha256_hex;
 
 /// The message for a name with a control character, such as NUL, which the database refuses, or a format character, such
 /// as a right-to-left override, which turns a name around on an administrator's page.
@@ -214,7 +215,7 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
     }
 
     let Some((sign_up, name, address, password, locale)) = db::table(TABLE)
-        .filter(col("token_hash").eq(digest(&confirmation.token)))
+        .filter(col("token_hash").eq(sha256_hex(&confirmation.token)))
         .filter(col("link_expires_at").gt(Timestamp::from(laravel::now())))
         .select(["id", "name", "email", "password", "locale"])
         .first::<(i64, String, String, String, String)>()
@@ -302,7 +303,7 @@ async fn keep(
             name: name,
             password: password.as_str(),
             locale: locale.code(),
-            token_hash: digest(token),
+            token_hash: sha256_hex(token),
             link_expires_at: Timestamp::from(laravel::now() + LINK_MINUTES.minutes()),
             created_at: now,
             updated_at: now,
@@ -322,10 +323,6 @@ async fn keep(
     }
 
     Ok(())
-}
-
-fn digest(token: &str) -> String {
-    laravel_rust_support::sha256_hex(token)
 }
 
 async fn open() -> laravel::Result<()> {

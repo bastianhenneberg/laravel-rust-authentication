@@ -7,6 +7,7 @@ use laravel::time::Timestamp;
 use webauthn_rs::prelude::{AuthenticationResult, Passkey, Uuid};
 
 use super::PasskeyEntry;
+use laravel_rust_support::sha256_hex;
 
 const TABLE: &str = "authentication_passkeys";
 const HANDLES: &str = "authentication_passkey_handles";
@@ -16,11 +17,6 @@ pub(super) struct Stored {
     pub(super) id: i64,
     pub(super) user_id: i64,
     pub(super) passkey: Passkey,
-}
-
-/// The key a credential ID is found by.
-fn hash_of(credential_id: &[u8]) -> String {
-    laravel_rust_support::sha256_hex(credential_id)
 }
 
 /// The account's user handle, made with its first passkey.
@@ -62,7 +58,7 @@ pub(super) async fn owner_of(handle: Uuid) -> laravel::Result<Option<i64>> {
 /// The passkey with the credential ID `credential_id`, of any account.
 pub(super) async fn find(credential_id: &[u8]) -> laravel::Result<Option<Stored>> {
     let row = db::table(TABLE)
-        .filter(col("credential_hash").eq(hash_of(credential_id)))
+        .filter(col("credential_hash").eq(sha256_hex(credential_id)))
         .select(["id", "user_id", "passkey"])
         .first::<(i64, i64, String)>()
         .await?;
@@ -117,7 +113,7 @@ pub(super) async fn insert(user_id: i64, passkey: &Passkey, described: &Describe
         .insert_get_id(
             values! {
                 user_id: user_id,
-                credential_hash: hash_of(passkey.cred_id()),
+                credential_hash: sha256_hex(passkey.cred_id()),
                 passkey: serde_json::to_string(passkey)?,
                 counter: described.counter,
                 name: described.name,

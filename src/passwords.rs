@@ -19,7 +19,7 @@ use crate::events::{FirstPasswordLinkSent, PasswordChanged};
 use crate::first_password::OpenLink;
 pub use crate::first_password::{CONSOLE_LINK_MINUTES, ConsoleLink};
 use crate::full_page::full_page;
-use crate::mail::{PasswordChangedNotice, ResetPasswordLink};
+use crate::mail::{KnownPasswordLink, PasswordChangedNotice, ResetPasswordLink};
 use crate::password_rules::{Context, normalized, refusal};
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
@@ -572,6 +572,18 @@ fn link_window(email: &str) -> String {
 
 fn one_per_window() -> Limit {
     Limit::per(1, LINK_LASTS_AT_LEAST_MINUTES.minutes())
+}
+
+/// Mails the account of `email` the link to choose a new password, since its password appeared in a data breach.
+pub(crate) async fn send_known_password_link<U: AuthenticationUser>(
+    passwords: &Passwords<U>,
+    email: &str,
+    contact: SecurityContact,
+) -> laravel::Result<()> {
+    send_link(passwords, email, |user: &U, url| {
+        KnownPasswordLink::new(user.mail_locale(), url, contact.clone())
+    })
+    .await
 }
 
 /// Mails the account of `email`, if it may sign in, the link to choose a new password in the mail `mail` makes.

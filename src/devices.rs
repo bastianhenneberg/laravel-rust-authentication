@@ -12,11 +12,11 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde::Serialize;
 
-use crate::device::hex_of;
 use crate::mail::describe;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
 use crate::{AuthenticationUser, remember, revoke, toast};
+use laravel_rust_support::{same_hash, sha256_hex};
 
 /// The message for ending this browser's own session here instead of signing out.
 pub const THIS_DEVICE: &str = "Sign out to end the session of this browser.";
@@ -89,7 +89,7 @@ pub(crate) async fn of<U: AuthenticationUser>(
     session: &Session,
     request: &Request,
 ) -> laravel::Result<Devices> {
-    listed(user, Some(hex_of(&session.id())), remember::selector_of(request)).await
+    listed(user, Some(sha256_hex(session.id())), remember::selector_of(request)).await
 }
 
 /// The devices of `user`, as `GET /devices` lists them, none of them this browser.
@@ -113,7 +113,7 @@ async fn listed<U: AuthenticationUser>(
         .await?
         .into_iter()
         .map(|(id, ip, user_agent, last_active_at)| {
-            let key = hex_of(&id);
+            let key = sha256_hex(&id);
             Ok(SignedIn {
                 this_browser: this_session.as_deref() == Some(key.as_str()),
                 end: laravel::url::route(destroy::<U>, &key)?,
@@ -188,13 +188,13 @@ pub async fn destroy<U: AuthenticationUser>(
     let Some(_sudo) = Sudo::current(&session, &*user) else {
         return sudo::required(&request);
     };
-    if key == hex_of(&session.id()) {
+    if same_hash(&key, &sha256_hex(session.id())) {
         invalid!(key => THIS_DEVICE);
     }
     let Some((id, ..)) = sessions(user.auth_id())
         .await?
         .into_iter()
-        .find(|(id, ..)| hex_of(id) == key)
+        .find(|(id, ..)| same_hash(&key, &sha256_hex(id)))
     else {
         return Err(laravel::abort(StatusCode::NOT_FOUND));
     };
