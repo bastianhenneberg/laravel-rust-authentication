@@ -689,3 +689,51 @@ async fn with_a_session_domain_the_cookies_are_secure_only(app: Application) -> 
 
     Ok(())
 }
+
+fn over_https_with_database_sessions() -> Application {
+    common::configure()
+        .with_envs([
+            ("FEATURE_STORE", "database"),
+            ("SESSION_DRIVER", "database"),
+            ("APP_URL", "https://app.example"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = over_https_with_database_sessions)]
+async fn over_https_the_list_knows_this_browser_and_ending_the_others_keeps_it(
+    app: Application,
+) -> laravel::Result<()> {
+    const PREFIXED: &str = "__Host-authentication_remember";
+    let ada = User::named("Ada").await?;
+    sign_in(&app, "ada@example.com", true).await;
+    let here = sign_in(&app, "ada@example.com", true).await;
+    let here_cookie = here.cookie(PREFIXED).unwrap_or_default();
+
+    let list = app
+        .get("/profile/devices")
+        .with_cookies_from(&here)
+        .cookie(PREFIXED, &here_cookie)
+        .json(json!({}))
+        .await
+        .json();
+    let marked = list["remembered"].as_array().map_or(0, |remembered| {
+        remembered
+            .iter()
+            .filter(|device| device["this_browser"] == true)
+            .count()
+    });
+    assert_eq!(marked, 1, "{list}");
+
+    let here = with_sudo(&app, &here).await;
+    app.delete("/profile/devices")
+        .with_cookies_from(&here)
+        .cookie(PREFIXED, &here_cookie)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+    assert_eq!(remembered_rows(ada.id).await?, 1);
+    app.get("/home").cookie(PREFIXED, &here_cookie).await.assert_ok();
+
+    Ok(())
+}

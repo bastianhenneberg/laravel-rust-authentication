@@ -11,7 +11,10 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
 - **Signing in with a password.** `POST /login` and `POST /logout` (`routes::<User>`). A browser goes back to the page
   it was sent to the login from, if it is one of the application's own, or else home; a JSON client gets `204`. Every
   failure gets one answer, so it tells a guesser nothing: an unknown address, a wrong password, an account that may
-  not sign in, and a locked account alike, with the same work for an unknown address. In Rust: `login::attempt` gives
+  not sign in, and a locked account alike. It also takes as long: an unknown address, an account without a
+  password hash and one hashed with fewer rounds cost the same hashing as a wrong password (OWASP ASVS 6.3.8). Only a
+  hash with more rounds than configured, left from before the rounds were lowered, takes longer until its account signs
+  in again and is hashed anew. In Rust: `login::attempt` gives
   a `Verified` only after every factor of the account, and only `Verified::login` signs in.
 - **Four budgets for guessing**, counted before the password is hashed: 5 a minute per address and IP, 30 a minute per
   IP over every address (an IPv6 client by its /64), so one client can't try leaked pairs on account after account, 20

@@ -4,6 +4,25 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## [0.14.2] - 2026-12-13
+
+A security release: upgrade from any 0.13 or 0.14.
+
+### Security
+
+- A wrong password takes as long for an account as for an unknown address. An account without a bcrypt hash, such as
+  one that awaits its first password, answered at once, and a password whose NFKC form differs from what was typed
+  cost an account two hashes but an unknown address one, so the time told which addresses have an account (OWASP ASVS
+  6.3.8). Now the hashing depends only on what was typed: a stand-in hash with the configured rounds takes the place
+  of a missing one, and a hash with fewer rounds costs as much as one with the configured rounds. A hash with more
+  rounds than configured still takes longer, until its account signs in and it is hashed anew.
+
+### Fixed
+
+- Over HTTPS the list of devices marks this browser among the remembered ones, and `DELETE /devices` keeps it: the
+  remember cookie was looked for without its `__Host-` or `__Secure-` prefix, so this browser was never found and
+  ended with the others.
+
 ## [0.14.1] - 2026-12-12
 
 ### Fixed

@@ -222,7 +222,8 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
     else {
         invalid!(password => NOT_CONFIRMED);
     };
-    if !password_rules::matches(&confirmation.password, &password).await {
+    let password = PasswordHash::from(password);
+    if !password_rules::matches(&confirmation.password, Some(&password)).await? {
         invalid!(password => NOT_CONFIRMED);
     }
     let Ok(email) = EmailAddress::parse(&address) else {
@@ -240,7 +241,7 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
         let user = U::register(SignUp {
             name,
             email,
-            password: PasswordHash::from(password),
+            password,
             locale: Locale::from_code(&locale),
         })
         .await?;

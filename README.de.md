@@ -11,8 +11,10 @@ einem Link per Mail und Passkeys. [English](README.md)
 - **Anmelden mit Passwort.** `POST /login` und `POST /logout` (`routes::<User>`). Ein Browser kehrt zu der Seite
   zurück, von der er zur Anmeldung geschickt wurde, wenn sie zur Anwendung gehört, sonst zur Startseite; ein
   JSON-Client bekommt `204`. Jeder Fehlschlag bekommt dieselbe Antwort und verrät einem Ratenden nichts: unbekannte
-  Adresse, falsches Passwort, ein Konto, das sich nicht anmelden darf, und ein gesperrtes Konto gleich, mit gleicher
-  Arbeit auch bei unbekannter Adresse. In Rust: `login::attempt` gibt erst nach jedem Faktor des Kontos ein
+  Adresse, falsches Passwort, ein Konto, das sich nicht anmelden darf, und ein gesperrtes Konto gleich. Er dauert auch gleich lang:
+  Eine unbekannte Adresse, ein Konto ohne Passwort-Hash und eines mit weniger Runden kosten dasselbe Hashen wie ein
+  falsches Passwort (OWASP ASVS 6.3.8). Nur ein Hash mit mehr Runden als eingestellt, übrig von vor dem Senken der
+  Runden, dauert länger, bis sich sein Konto wieder anmeldet und neu gehasht wird. In Rust: `login::attempt` gibt erst nach jedem Faktor des Kontos ein
   `Verified`, und nur `Verified::login` meldet an.
 - **Vier Budgets fürs Raten**, gezählt vor dem Hashen: 5 pro Minute je Adresse und IP, 30 pro Minute je IP über alle
   Adressen (ein IPv6-Client nach seinem /64), damit ein Client nicht Konto für Konto geleakte Paare durchprobiert, 20

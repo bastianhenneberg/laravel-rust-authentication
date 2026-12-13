@@ -142,17 +142,9 @@ pub async fn attempt<U: AuthenticationUser>(
         });
     }
 
+    let matches = password_rules::matches(password, user.as_ref().and_then(U::auth_password)).await?;
     let Some(user) = user else {
-        // Hashed for an unknown address too, so the answer takes as long...
-        hash::make(password).await?;
         return Ok(Attempted::Failed);
-    };
-    let matches = if let Some(stored) = user.auth_password() {
-        password_rules::matches(password, stored).await
-    } else {
-        // An account without a password takes as long as one with...
-        hash::make(password).await?;
-        false
     };
 
     // A known device passes the lock on new devices; the owner's own browser is never locked out...

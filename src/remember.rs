@@ -277,7 +277,7 @@ pub(crate) async fn forget_this(request: &Request) -> laravel::Result<()> {
 /// The selector of the remembered browser of `request`, if it has a cookie.
 pub(crate) fn selector_of(request: &Request) -> Option<String> {
     request
-        .cookie(COOKIE)
+        .cookie(&cookies::named(COOKIE))
         .and_then(|value| split(&value))
         .map(|(selector, _)| selector)
 }

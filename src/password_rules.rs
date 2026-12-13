@@ -11,9 +11,10 @@
 //! NFKC and also without spaces and punctuation, so `password password` or `p.e.p.p.e.r` don't slip through.
 
 use std::collections::HashSet;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 
-use laravel::hash::{self, Password};
+use laravel::hash::{self, Password, PasswordHash};
+use laravel::task;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::breaches::{self, BreachCheck, Breached};
@@ -35,15 +36,58 @@ fn is_common(lower: &str) -> bool {
 }
 
 /// Whether `password` is the one `stored` is the hash of, typed as it was set or in NFKC.
-pub(crate) async fn matches(password: &Password, stored: impl AsRef<str>) -> bool {
-    let stored = stored.as_ref();
-    if hash::check(password, stored).await {
-        return true;
+///
+/// A wrong password costs as much hashing whether `stored` is a hash, no hash or missing: how long the answer takes
+/// depends on what was typed, never on the account, so the time tells no one which addresses have one (OWASP ASVS
+/// 6.3.8).
+///
+/// # Errors
+///
+/// Fails when the stand-in hash for the configured rounds can't be made.
+pub(crate) async fn matches(password: &Password, stored: Option<&PasswordHash>) -> laravel::Result<bool> {
+    if check(password.as_str(), stored).await? {
+        return Ok(true);
     }
     let normalized = normalized(password);
 
-    normalized.as_str() != password.as_str() && hash::check(&normalized, stored).await
+    Ok(normalized.as_str() != password.as_str() && check(normalized.as_str(), stored).await?)
 }
+
+/// Whether `password` is the one `stored` is the hash of, at the cost of a check with the configured rounds: without a
+/// hash, with one of fewer rounds or with one that isn't bcrypt at all, a check against the stand-in runs beside it.
+async fn check(password: &str, stored: Option<&PasswordHash>) -> laravel::Result<bool> {
+    if let Some(stored) = stored.filter(|stored| !hash::needs_rehash(stored)) {
+        return Ok(hash::check(password, stored).await);
+    }
+    let stand_in = stand_in().await?;
+    let against_stored = async {
+        match stored {
+            Some(stored) => hash::check(password, stored).await,
+            None => false,
+        }
+    };
+
+    Ok(task::join!(against_stored, hash::check(password, &stand_in)).0)
+}
+
+/// A hash with the configured rounds of a password nobody signs in with, made once for each number of rounds.
+async fn stand_in() -> laravel::Result<PasswordHash> {
+    let made = STAND_INS
+        .lock()
+        .ok()
+        .and_then(|made| made.iter().find(|hash| !hash::needs_rehash(hash)).cloned());
+    if let Some(hash) = made {
+        return Ok(hash);
+    }
+    let hash = hash::make("a stand-in for an account without a password").await?;
+    if let Ok(mut made) = STAND_INS.lock() {
+        made.push(hash.clone());
+    }
+
+    Ok(hash)
+}
+
+static STAND_INS: Mutex<Vec<PasswordHash>> = Mutex::new(Vec::new());
 
 /// The message for a password among the most common ones.
 pub const COMMON: &str = "This password is one of the most common ones. Use a sentence of several words instead.";

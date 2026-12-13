@@ -549,10 +549,7 @@ pub async fn check<U: AuthenticationUser>(
             seconds: throttled.seconds,
         });
     }
-    let matches = match user.auth_password() {
-        Some(stored) => crate::password_rules::matches(password, stored).await,
-        None => laravel::hash::make(password).await.map(|_| false)?,
-    };
+    let matches = crate::password_rules::matches(password, user.auth_password()).await?;
     let origin = Origin::of(request);
     if !matches {
         crate::login::wrong_password(user, device.as_ref(), &origin).await?;
