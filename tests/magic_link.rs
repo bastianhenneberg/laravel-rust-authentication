@@ -19,6 +19,7 @@ use laravel_rust_authentication::{CodesFromMailStopped, LinkLifetime, MagicLink,
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 const TABLE: &str = "authentication_magic_links";
@@ -805,8 +806,26 @@ async fn a_try_takes_the_same_statements_however_many_links_and_for_an_address_w
     mailed::mailed::<MagicLinkMail>(&mail, 2).await;
     ask(&app, "cy@example.com", Some(&many)).await.assert_status(202);
     mailed::mailed::<MagicLinkMail>(&mail, 3).await;
+    // The work after the answer ends by looking the address up and finding no account.
+    let looked_up = Arc::new(AtomicUsize::new(0));
+    let counting = Arc::clone(&looked_up);
+    db::listen(move |query| {
+        if query.sql.replace('`', "\"").contains("from \"users\"") {
+            counting.fetch_add(1, Ordering::SeqCst);
+        }
+    });
     let none = ask(&app, "nobody@example.com", None).await;
-    laravel::task::sleep(50.milliseconds()).await;
+    for _ in 0..500 {
+        if looked_up.load(Ordering::SeqCst) > 0 {
+            break;
+        }
+        laravel::task::sleep(10.milliseconds()).await;
+    }
+    assert_eq!(
+        looked_up.load(Ordering::SeqCst),
+        1,
+        "the address was looked up once, after the answer"
+    );
 
     let statements = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&statements);
@@ -816,11 +835,9 @@ async fn a_try_takes_the_same_statements_however_many_links_and_for_an_address_w
     for (browser, logged_for) in [(&one, Some(&ada)), (&many, Some(&cy)), (&none, None)] {
         statements.lock().unwrap().clear();
         assert_code_refused(&type_code(&app, Some(browser), "00000000").await, INVALID_CODE);
-        match logged_for {
-            Some(user) => {
-                logged(user, 2).await?;
-            }
-            None => laravel::task::sleep(50.milliseconds()).await,
+        // A wrong try logs after the answer for an account; for no account nothing comes after it.
+        if let Some(user) = logged_for {
+            logged(user, 2).await?;
         }
         tries.push(statements.lock().unwrap().clone());
     }
