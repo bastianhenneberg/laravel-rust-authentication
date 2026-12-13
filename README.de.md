@@ -34,7 +34,7 @@ was das Paket dann tut, steht unter [Was es kann](#was-es-kann).
 | `passkeys` | ja | Passkeys, über `webauthn-rs`, das fünf Crates unter MPL-2.0 mitbringt (siehe [Lizenz](#lizenz)). Ohne es hat das Paket keine Passkey-Routen, die Seiten zeigen keine, die Einstellungen können sie nicht einschalten, und ein Passkey aus einem Build mit ihnen zählt nichts. Seine Tabellen bleiben, sodass das Feature ab- oder anzuschalten keine Migration braucht und nichts verliert. |
 | `ui` | nein | Die Seiten zum Anmelden, für die Sicherheit des Kontos und die Einstellungen, mit Inertia gerendert, und `laravel authentication:ui`. Ohne es antworten dieselben Routen mit JSON. |
 | `typescript` | nein | `ts_rs::TS` für die Typen, mit denen die Routen antworten, mit dem Präfix `Authentication`, für eine Anwendung, die ihre Seiten selbst gegen das JSON schreibt. `ui` bringt es mit. |
-| `mcp` | nein | `ManageProof::by_token`, für eine Anwendung, die MCP mit `laravel-rust-mcp-access` 0.8 anbietet: Das Token eines Verwalters, das schreiben darf, schickt einen Link zu einem ersten Passwort, wie sein Sudo im Browser. Eine Anmelde-Einstellung zu öffnen bleibt im Browser. |
+| `mcp` | nein | `ManageProof::by_token`, für eine Anwendung, die MCP mit `laravel-rust-mcp-access` 0.9 anbietet: Das Token eines Verwalters, das schreiben darf, schickt einen Link zu einem ersten Passwort, wie sein Sudo im Browser. Eine Anmelde-Einstellung zu öffnen bleibt im Browser. |
 | `testing` | nein | Für die Tests der Anwendung, in ihren `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, ein Have I Been Pwned, das kein Passwort kennt, `testing::breach_service` und `testing::breached` für einen Test, der einen Treffer oder einen Ausfall braucht, und die gespeicherten Einträge des Sicherheitsprotokolls als `security_log::SecurityEvent`, die die Anwendung selbst nur über `security_log::visible` liest. Was es bringt, dient nur Tests und kann sich mit jeder Version ändern, außerhalb der semantischen Versionierung. |
 
 ## 1. Installieren
@@ -43,10 +43,10 @@ Das Crate hinzufügen, mit den Seiten, wenn man sie will, und seinen Hilfen für
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.14", features = ["ui"] }
+laravel-rust-authentication = { version = "0.15", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.14", features = ["testing"] }
+laravel-rust-authentication = { version = "0.15", features = ["testing"] }
 ```
 
 Ohne Passkeys, und damit ohne MPL-2.0-Crate im Baum, an beiden Stellen, weil Cargo sie sonst für die Tests wieder
@@ -54,10 +54,10 @@ hereinholt:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.14", default-features = false, features = ["ui"] }
+laravel-rust-authentication = { version = "0.15", default-features = false, features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.14", default-features = false, features = ["testing"] }
+laravel-rust-authentication = { version = "0.15", default-features = false, features = ["testing"] }
 ```
 
 Mit `ui` führst du danach `laravel authentication:ui` aus: Es schreibt die Seiten nach `resources/js` (siehe
@@ -636,6 +636,7 @@ Seiten zur neuen Version passen; `assert_ui_current` schlägt fehl, bis du es ge
 
 ### Von 0.14 auf 0.15
 
+- `laravel-rust-localization` auf `0.5` und mit `mcp` `laravel-rust-mcp-access` auf `0.9` im selben Schritt anheben.
 - `laravel migrate` ausführen: Eine neue Spalte `authentication_remembered_devices.session_id` hält fest, welche
   Sitzung ein gemerkter Browser hält; das Beenden dieser Sitzung in der Geräteliste beendet auch das „Angemeldet
   bleiben“ des Browsers.

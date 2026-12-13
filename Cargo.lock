@@ -2319,9 +2319,9 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-api-tokens"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3677f5b2ce1295125f5cbf179fdb0e79a249d6b37c42f4eda83baea05a2b722"
+checksum = "51a35930bcdc49dbc72aec5f41d8eaefbf01df828e845876e2d20b99beb5a8fe"
 dependencies = [
  "crc",
  "form_urlencoded",
@@ -2334,7 +2334,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-authentication"
-version = "0.14.2"
+version = "0.15.0"
 dependencies = [
  "base64 0.23.1",
  "email_address",
@@ -2654,9 +2654,9 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-localization"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e0713a1ed827a55fbe2fb6f0907d7eaab8165c2e19d87f168a7687d4b56cd2c"
+checksum = "e0355471fe8dfd542e1bf1730bee9e3dbef9d87c5f14956a7cf5f3c8452fb219"
 dependencies = [
  "fixed_decimal",
  "icu_decimal",
@@ -2694,9 +2694,9 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-mcp-access"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e91cea9f62fa6c97263823be3f7074e06a73cc19852d8b511e6bbec3f476886b"
+checksum = "a73fd320bd54521fd5effb4918de4c7494027da6f4fe45cdf0e73f52d003cea1"
 dependencies = [
  "base64 0.23.1",
  "laravel-rust",

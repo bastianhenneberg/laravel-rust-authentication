@@ -4,7 +4,64 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
-## [0.14.2] - 2026-12-13
+## 0.15.0 – 2026-12-13
+
+Public API without positional flags, the tests on every database the framework supports, an hourly budget per client
+for guessing, and an ended session that stays ended.
+
+### Upgrading
+
+1. Raise this dependency to `0.15`, `laravel-rust-localization` to `0.5`, and with the `mcp` feature
+   `laravel-rust-mcp-access` to `0.9`.
+2. Run `laravel migrate` before the new version serves requests: a new column,
+   `authentication_remembered_devices.session_id`, notes which session a remembered browser holds. Until then every
+   request of a remembered browser fails.
+3. With `ui`, run `laravel authentication:ui` again: the pages changed.
+4. Rename what your code calls:
+   - `check_breached_passwords(false)` is `without_breached_password_check()`, and `refuse_unchecked_passwords(true)`
+     is `refuse_unchecked_passwords()`.
+   - `security_log::Reader::new(..)` is `Reader::account(id)` or `Reader::manager(Option<i64>)`, with `.hiding(..)`
+     for the accounts hidden from a manager.
+   - `Verified::stay_signed_in` and `SecondFactor::ask` take a `Stay`: `Stay::ThirtyDays` or `Stay::ForTheSession`,
+     and `Stay::from_checkbox(bool)` for a form's checkbox.
+   - `login::attempt` takes no `Auth` any more, and `Verified::is_known_device` is gone.
+5. The translation key `authentication.passkeys.cancelled` is `authentication.passkeys.canceled`: an application that
+   overrides it renames its key. (`PasskeyError.message` has said `'canceled'` since 0.14.1.)
+6. Translate the new messages `authentication_account_busy` and `authentication_password_too_long`.
+
+### Security
+
+- Ending a session in the list of devices also ends its browser's staying signed in. Before, a browser that stayed
+  signed in came straight back with its remember cookie, for up to 30 days (OWASP ASVS 7.5.2).
+- Signing in and confirming a password count 300 tries an hour per client over every address, besides the 30 a
+  minute: a client that keeps to the minute gets about 7,200 tries a day instead of 43,200.
+- Every stored hash is compared in constant time.
+- A token is drawn with an error instead of a panic when the system has no randomness.
+
+### Added
+
+- A change to an account that meets another request's change at the same moment starts over up to three times, and
+  then answers `409` with "This account was changed by another request at the same moment. Try again." (German too).
+  PostgreSQL and MySQL make the later request wait; SQLite, without row locks, cancels it.
+- CI tests on MySQL 8.4, MariaDB 11.8 and SQLite besides PostgreSQL, and checks US spelling and unused crates.
+- docs.rs marks what a feature brings, and the examples in the docs compile.
+
+### Changed
+
+- The required second factor redirects only requests for a page; a script or an image gets `403`. In a debug build
+  the developer tools under `/_devtools/` stay open.
+- A password longer than 72 bytes once normalized gets a message at its field instead of a bare `422`.
+- The security log folds the account, browser and address in below what happened on a narrow screen.
+- The pages read a Laravel locale with an underscore, such as `pt_BR`, and replace each placeholder by its whole name,
+  so `:count` leaves `:counter` alone.
+- The READMEs set up in six numbered steps, with migrating, a quick start and updating.
+
+### Fixed
+
+- `laravel authentication:end-sessions` finds an account as signing in does, whatever the case of the address, as
+  the other two commands that take an address did already.
+
+## 0.14.2 – 2026-12-13
 
 A security release: upgrade from any 0.13 or 0.14.
 
@@ -23,14 +80,14 @@ A security release: upgrade from any 0.13 or 0.14.
   remember cookie was looked for without its `__Host-` or `__Secure-` prefix, so this browser was never found and
   ended with the others.
 
-## [0.14.1] - 2026-12-12
+## 0.14.1 – 2026-12-12
 
 ### Fixed
 
 - The English texts are in US spelling: the hint for a passkey's name (“recognize”) and the message for a passkey that
   wasn't used (“canceled”).
 
-## [0.14.0] - 2026-12-12
+## 0.14.0 – 2026-12-12
 
 The feature `mcp` runs on laravel-rust-mcp-access 0.8. A minor release although nothing else changes:
 `ManageProof::by_token` takes its `McpRequest` and `McpHolder`, so the package and the application have to share one
@@ -53,7 +110,7 @@ version of it.
 - Every NIST citation names SP 800-63B-4, each section checked against its text.
 - Upgrading from 0.12 points to what laravel-rust-mcp-access 0.7 changes for the endpoint.
 
-## [0.13.0] - 2026-12-12
+## 0.13.0 – 2026-12-12
 
 The code in the mail has eight digits, and the page that takes it has to be written anew: a minor release, as a page
 written by 0.12 offers six fields, and the code from the mail no longer signs in there until it is.
@@ -97,7 +154,7 @@ this in the Rust API.
 
 - The feature `mcp` requires laravel-rust-mcp-access 0.7.
 
-## [0.12.1] - 2026-12-11
+## 0.12.1 – 2026-12-11
 
 ### Fixed
 
@@ -105,7 +162,7 @@ this in the Rust API.
   save button. The message stood under the second factor, out of sight for whoever had opened the magic link or the
   passkeys further down.
 
-## [0.12.0] - 2026-12-10
+## 0.12.0 – 2026-12-10
 
 The feature `mcp` runs on laravel-rust-mcp-access 0.6. A minor release although nothing else changes:
 `ManageProof::by_token` takes laravel-rust-mcp-access's `McpRequest` and `McpHolder`, so the package and the application
@@ -121,7 +178,7 @@ have to share one version of it, and with 0.5 here and 0.6 in the application th
 - The feature `mcp` requires laravel-rust-mcp-access 0.6; the README named 0.4 for it, one version behind already.
 - The README's examples name version 0.12.
 
-## [0.11.0] - 2026-12-10
+## 0.11.0 – 2026-12-10
 
 The package runs on laravel-rust-localization 0.4, which keeps the texts of a part a build leaves out apart. A minor
 release although nothing else changes: the package and the application have to share one laravel-rust-localization,
@@ -139,7 +196,7 @@ and with two versions in one build the package's texts silently stay English.
 - Requires laravel-rust-localization 0.4.
 - The README's examples name version 0.11.
 
-## [0.10.0] - 2026-12-10
+## 0.10.0 – 2026-12-10
 
 A build without the `passkeys` feature no longer shows or saves passkeys as switched on, wherever the setting came from.
 A minor release: the settings page's prop `methods` lacks `passkeys` in such a build, and its TypeScript type has it as
@@ -162,7 +219,7 @@ optional.
 - In TypeScript, `AuthenticationMethods.passkeys` is optional, as a build without them sends none.
 - The README's examples name version 0.10.
 
-## [0.9.0] - 2026-12-10
+## 0.9.0 – 2026-12-10
 
 A build without the `passkeys` feature shows no passkeys on the settings page either.
 
@@ -179,7 +236,7 @@ keeps working until then; it ignores the prop and shows the passkeys section as 
 - Its explanation of the second factor mentions passkeys only in a build with them.
 - The README's examples name version 0.9.
 
-## [0.8.1] - 2026-12-10
+## 0.8.1 – 2026-12-10
 
 The settings page sets who signs in with a link by mail, and for how many minutes; and that link's mail speaks the
 language of the request where the account never chose one.
@@ -216,7 +273,7 @@ language of the request where the account never chose one.
 A patch release: a trait method with a default, new texts of the pages and a new section on one page. `cargo
 semver-checks` finds nothing to break.
 
-## [0.8.0] - 2026-12-10
+## 0.8.0 – 2026-12-10
 
 The mail with a sign-in link carries a code of six digits besides it, for a mail read on another device than the one
 signing in.
@@ -260,7 +317,7 @@ A minor release, which 0.x allows to break: `magic_link::show` takes one paramet
 names it as the only break). Besides, a new route, new public items, new variants of the non-exhaustive `Kind`, a new
 page prop and a migration.
 
-## [0.7.0] - 2026-12-09
+## 0.7.0 – 2026-12-09
 
 The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 
@@ -311,7 +368,7 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 A minor release: the framework's types are part of the public API, and they are those of laravel-rust 0.3. Every
 function of the package and its signature stay.
 
-## [0.6.4] - 2026-12-09
+## 0.6.4 – 2026-12-09
 
 ### Security
 
@@ -324,7 +381,7 @@ function of the package and its signature stay.
   gives: `429` with `Retry-After` for a JSON client, `THROTTLED` on `email` for a browser, the same for an address with
   an account and one without.
 
-## [0.6.3] - 2026-12-09
+## 0.6.3 – 2026-12-09
 
 ### Fixed
 
@@ -334,7 +391,7 @@ function of the package and its signature stay.
   a guest's sign-up ended in an internal error, and other such characters became part of the account's name. Add the
   message to your `lang/*/validation.json`; the README has it in German.
 
-## [0.6.2] - 2026-12-09
+## 0.6.2 – 2026-12-09
 
 ### Added
 
@@ -358,7 +415,7 @@ function of the package and its signature stay.
 - The README says that the switch holds `true` or `false`: the framework counts any other stored value as on.
 - The README names the `users` table and its `id` and `password` columns among the requirements.
 
-## [0.6.1] - 2026-12-08
+## 0.6.1 – 2026-12-08
 
 ### Fixed
 
@@ -368,7 +425,7 @@ function of the package and its signature stay.
   had taken everything else. Now the passkey and its codes are stored together, either before the reset, which takes
   them along, or not at all: the owner gets `EXPIRED` and starts over.
 
-## [0.6.0] - 2026-12-08
+## 0.6.0 – 2026-12-08
 
 The administration's routes and the account's routes bring their guard with them. An application that mounted
 `settings_routes` without a check of its own let everyone signed in change how the whole installation signs in; now
@@ -427,7 +484,7 @@ it can't mount them without saying who may.
   It ran at midnight on every runner before.
 - Requires laravel-rust-mcp-access 0.4 with `mcp`.
 
-## [0.5.6] - 2026-12-08
+## 0.5.6 – 2026-12-08
 
 ### Fixed
 
@@ -435,7 +492,7 @@ it can't mount them without saying who may.
   off no longer fails one of the two with a database deadlock (`500`). The reset now holds the account's passkeys
   first, as the owner's requests do, so one waits for the other and both answer.
 
-## [0.5.5] - 2026-12-08
+## 0.5.5 – 2026-12-08
 
 Updating from 0.5.4: run `authentication:ui` again, and translate the five new messages under their names (the
 README has them in German); until then they show in the application's translation of `authentication_throttled`,
@@ -472,7 +529,7 @@ the message every limit had before.
 - Switching two-factor sign-in on and getting new recovery codes hash the codes before the transaction that stores
   them, so it holds its database connection and the account's row only as long as the statements take.
 
-## [0.5.4] - 2026-12-08
+## 0.5.4 – 2026-12-08
 
 Updating from 0.5.3 needs no change in the application.
 
@@ -482,7 +539,7 @@ Updating from 0.5.3 needs no change in the application.
   of eight: the eight codes are hashed side by side and stored in one statement. Before, the page showed the setup
   for seconds after the right code, and leaving it meanwhile brought it back still waiting for the first code.
 
-## [0.5.3] - 2026-12-07
+## 0.5.3 – 2026-12-07
 
 Updating from 0.5.2 needs no change in the application but running `authentication:ui` again.
 
@@ -497,7 +554,7 @@ Updating from 0.5.2 needs no change in the application but running `authenticati
 - Recovery codes keep each code on one line on narrow screens.
 - The documentation of `POST /forgot-password` names the limit it has: one link in 15 minutes per account.
 
-## [0.5.2] - 2026-12-07
+## 0.5.2 – 2026-12-07
 
 Updating from 0.5.1 needs no change in the application.
 
@@ -509,7 +566,7 @@ Updating from 0.5.1 needs no change in the application.
   redirect back, such as after setting up a second factor, landed on the link's page again. A plain form and a JSON
   client get the same answer as before.
 
-## [0.5.1] - 2026-12-07
+## 0.5.1 – 2026-12-07
 
 Updating from 0.5.0 needs no change in the application.
 
@@ -539,7 +596,7 @@ Updating from 0.5.0 needs no change in the application.
 - README: resetting a second factor ends the owner's sessions, as it has since 0.4.0; it said they stay.
 - Documentation links to items of an optional feature no longer dangle when the feature is off.
 
-## [0.5.0] - 2026-12-07
+## 0.5.0 – 2026-12-07
 
 Updating from 0.4.0: with the feature `mcp-access`, raise laravel-rust-mcp-access to `0.3` and laravel-rust-api-tokens
 to `0.3` along with it, and run `laravel migrate` for the column the API tokens gain. Without the feature nothing
@@ -550,7 +607,7 @@ changes.
 - The feature `mcp-access` takes laravel-rust-mcp-access 0.3. `ManageProof::by_token` takes its `McpRequest` and
   `McpHolder`, so this is a breaking release for applications with the feature, though the code doesn't change.
 
-## [0.4.0] - 2026-12-07
+## 0.4.0 – 2026-12-07
 
 Updating from 0.3.0, in the application:
 
@@ -623,7 +680,7 @@ A client of `PUT` on the sign-in settings written for 0.3.0 sends no `passkeys`;
 - `useTranslation` in `i18n.ts` gives the same functions from render to render, so an effect that depends on them no
   longer starts over with every keystroke.
 
-## [0.3.0] - 2026-12-06
+## 0.3.0 – 2026-12-06
 
 Updating from 0.2.0, in the application:
 
@@ -663,7 +720,7 @@ on.
 - `authentication:end-sessions` and `authentication:reset-two-factor` end with exit code 1 when they refuse, without
   the panic message `` `1` isn't an HTTP status code `` after their own.
 
-## [0.2.0] - 2026-12-06
+## 0.2.0 – 2026-12-06
 
 Updating from 0.1.0, in the application:
 
@@ -692,7 +749,7 @@ super admin switches them on.
 - `Factor::MagicLink`, `Kind::MagicLinkSent`, `Kind::MagicLinkUsed`, the mail `MagicLinkMail` and the messages
   `authentication_invalid_magic_link` and `authentication_magic_link_other_browser`.
 
-## [0.1.0] - 2026-12-06
+## 0.1.0 – 2026-12-06
 
 ### Added
 

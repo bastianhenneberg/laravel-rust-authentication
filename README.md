@@ -34,7 +34,7 @@ web routes, with `User` your user type implementing `AuthenticationUser`. The si
 | `passkeys` | yes | Passkeys, through `webauthn-rs`, which brings five crates under MPL-2.0 (see [License](#license)). Without it the package has no passkey routes, the pages show none, the settings can't switch them on, and a passkey left from a build with them counts for nothing. Its tables stay, so switching the feature off or on needs no migration and loses nothing. |
 | `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
 | `typescript` | no | `ts_rs::TS` for the types the routes answer with, prefixed `Authentication`, for an application that writes its own pages against the JSON. `ui` brings it along. |
-| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.8: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
+| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.9: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
 | `testing` | no | For the application's tests, in its `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, a Have I Been Pwned that knows no password, `testing::breach_service` and `testing::breached` for a test that needs a hit or an outage, and the security log's stored entries as `security_log::SecurityEvent`, which the application itself only reads through `security_log::visible`. What it brings serves tests only and may change in any release, outside semantic versioning. |
 
 ## 1. Install
@@ -43,10 +43,10 @@ Add the crate, with the pages if you want them, and its helpers for your tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.14", features = ["ui"] }
+laravel-rust-authentication = { version = "0.15", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.14", features = ["testing"] }
+laravel-rust-authentication = { version = "0.15", features = ["testing"] }
 ```
 
 Without passkeys, and so without any MPL-2.0 crate in the tree, in both places, as Cargo would otherwise bring them
@@ -54,10 +54,10 @@ back for the tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.14", default-features = false, features = ["ui"] }
+laravel-rust-authentication = { version = "0.15", default-features = false, features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.14", default-features = false, features = ["testing"] }
+laravel-rust-authentication = { version = "0.15", default-features = false, features = ["testing"] }
 ```
 
 With `ui`, run `laravel authentication:ui` afterwards: it writes the pages into `resources/js` (see [Pages](#pages)).
@@ -600,6 +600,7 @@ can bring migrations, and with `ui` run `laravel authentication:ui` again, so th
 
 ### From 0.14 to 0.15
 
+- Raise `laravel-rust-localization` to `0.5` and, with `mcp`, `laravel-rust-mcp-access` to `0.9` in the same step.
 - Run `laravel migrate`: a new column `authentication_remembered_devices.session_id` notes which session a
   remembered browser holds; ending that session in the list of devices ends the browser's staying signed in too.
 - Renamed: `check_breached_passwords(false)` is `without_breached_password_check()`,
