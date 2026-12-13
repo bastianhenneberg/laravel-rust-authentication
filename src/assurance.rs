@@ -130,6 +130,10 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
             renewed = cookie;
         }
 
+        if let Some(user) = auth.user().await? {
+            remember::follow(&request, user.auth_id(), &session.id()).await?;
+        }
+
         let response = next.run(request).await;
         Ok(match renewed {
             Some(cookie) => response.with_cookie(cookie),

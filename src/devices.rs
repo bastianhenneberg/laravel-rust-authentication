@@ -171,8 +171,10 @@ async fn sessions(user_id: i64) -> laravel::Result<Vec<(String, Option<String>, 
         .await
 }
 
-/// `DELETE /devices/{key}`: signs out the browser whose session has this key, after sudo. A JSON client gets `204`, a
-/// browser goes back.
+/// `DELETE /devices/{key}`: signs out the browser whose session has this key, after sudo.
+///
+/// It also ends the browser's staying signed in, so its cookie doesn't sign it straight back in (OWASP ASVS 7.5.2). A
+/// JSON client gets `204`, a browser goes back.
 ///
 /// # Errors
 ///
@@ -199,9 +201,10 @@ pub async fn destroy<U: AuthenticationUser>(
 
     let config = laravel::config();
     db::table(config.session.table.as_str())
-        .filter(col("id").eq(id))
+        .filter(col("id").eq(&id))
         .delete()
         .await?;
+    remember::forget_session(user.auth_id(), &id).await?;
     ended(user.auth_id(), &request, "authentication.toasts.device_ended").await
 }
 

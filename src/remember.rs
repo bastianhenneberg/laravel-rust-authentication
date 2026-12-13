@@ -37,8 +37,13 @@ const LASTS_DAYS: i64 = 30;
 /// How long the verifier before the last renewal still signs in, for requests that crossed.
 const CROSSING_SECONDS: i64 = 60;
 
-/// Remembers this browser for `user`, for 30 days, and returns the cookie for the answer.
-pub(crate) async fn remember<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<Cookie> {
+/// Remembers this browser, signed in with the session `session_id`, for `user`, for 30 days, and returns the cookie for
+/// the answer.
+pub(crate) async fn remember<U: AuthenticationUser>(
+    user: &U,
+    origin: &Origin,
+    session_id: &str,
+) -> laravel::Result<Cookie> {
     let selector = laravel::str::random(40);
     let verifier = laravel::str::random(64);
     let now = Timestamp::from(laravel::now());
@@ -49,6 +54,7 @@ pub(crate) async fn remember<U: AuthenticationUser>(user: &U, origin: &Origin) -
             selector: &selector,
             verifier_hash: hex_of(&verifier),
             password_key: key_of(user).await?,
+            session_id: session_id,
             user_agent: origin.user_agent(),
             ip: origin.ip(),
             expires_at: expires_at,
@@ -270,6 +276,34 @@ pub(crate) async fn forget_this(request: &Request) -> laravel::Result<()> {
     if let Some((selector, _)) = request.cookie(&cookies::named(COOKIE)).and_then(|value| split(&value)) {
         db::table(TABLE).filter(col("selector").eq(selector)).delete().await?;
     }
+
+    Ok(())
+}
+
+/// Notes `session_id` as the session of the remembered browser of `request`, if it is one of `user_id`'s: a new ID,
+/// as signing in or confirming with sudo gives one, is noted at the browser's next request.
+pub(crate) async fn follow(request: &Request, user_id: i64, session_id: &str) -> laravel::Result<()> {
+    let Some(selector) = selector_of(request) else {
+        return Ok(());
+    };
+    db::table(TABLE)
+        .filter(col("selector").eq(selector))
+        .filter(col("user_id").eq(user_id))
+        .filter(db::any([col("session_id").is_null(), col("session_id").ne(session_id)]))
+        .update(values! { session_id: session_id })
+        .await?;
+
+    Ok(())
+}
+
+/// Ends the remembered browser of `user_id` whose session was `session_id`, if one was: a session ended on its own
+/// doesn't come back through the browser's cookie.
+pub(crate) async fn forget_session(user_id: i64, session_id: &str) -> laravel::Result<()> {
+    db::table(TABLE)
+        .filter(col("user_id").eq(user_id))
+        .filter(col("session_id").eq(session_id))
+        .delete()
+        .await?;
 
     Ok(())
 }

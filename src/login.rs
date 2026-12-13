@@ -346,7 +346,7 @@ impl<U: AuthenticationUser> Verified<U> {
         }
 
         let remember = if self.stay == Stay::ThirtyDays {
-            Some(remember::remember(&self.user, &self.origin).await?)
+            Some(remember::remember(&self.user, &self.origin, &session.id()).await?)
         } else {
             None
         };

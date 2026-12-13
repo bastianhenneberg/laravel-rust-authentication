@@ -428,6 +428,58 @@ async fn ending_one_device_keeps_the_others(app: Application) -> laravel::Result
     Ok(())
 }
 
+// OWASP ASVS 7.5.2: ending a session in the list ends it, the browser's remember cookie doesn't sign it straight back in.
+#[laravel::test(app = with_database_sessions)]
+async fn an_ended_session_takes_its_remembered_browser_along(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let thief = sign_in(&app, "ada@example.com", true).await;
+    let here = sign_in(&app, "ada@example.com", true).await;
+    let here_cookie = here.cookie(REMEMBER).unwrap_or_default();
+    let here = with_sudo(&app, &here).await;
+    let key = other_key(&devices(&app, &here).await);
+
+    app.delete(format!("/profile/devices/{key}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    app.get("/home")
+        .with_cookies_from(&thief)
+        .await
+        .assert_redirect_to("/login");
+    assert_eq!(remembered_rows(ada.id).await?, 1);
+    come_back(&app, &here_cookie).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn a_session_the_cookie_signed_in_again_ends_with_it_too(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let cookie = remembered(&app, "ada@example.com").await;
+    // The browser was closed, and its session ran out: the cookie signs it in with a new one.
+    db::table("sessions").delete().await?;
+    let thief = come_back(&app, &cookie).await;
+    thief.assert_ok();
+    let here = with_sudo(&app, &sign_in(&app, "ada@example.com", false).await).await;
+    let key = other_key(&devices(&app, &here).await);
+
+    app.delete(format!("/profile/devices/{key}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    app.get("/home")
+        .with_cookies_from(&thief)
+        .await
+        .assert_redirect_to("/login");
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+
+    Ok(())
+}
+
 #[laravel::test(app = with_database_sessions)]
 async fn nobody_ends_another_accounts_session_or_their_own_here(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
