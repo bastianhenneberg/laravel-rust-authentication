@@ -174,7 +174,7 @@ pub async fn store<U: AuthenticationUser>(
                 .queue(AlreadyRegistered::new(user.mail_locale(), login, (*contact).clone()))
                 .await?;
         } else {
-            let token = laravel::str::random(40);
+            let token = laravel_rust_support::random_token(40)?;
             keep(&registration.name, email, &password, locale, &token).await?;
             let page = on_app_url(&laravel::url::route(update::<U>, ())?);
             mail::to(email.as_str())

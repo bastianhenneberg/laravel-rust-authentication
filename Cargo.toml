@@ -58,7 +58,7 @@ unicode-normalization = "0.1"
 # the SHA-256 in hex of a password hash a device cookie holds, of a registration link and of a passkey's credential
 # ID; whom the sign-in limits count, an IPv6 client by its /64; and `laravel authentication:ui` with
 # `assert_ui_current`.
-laravel-rust-support = "0.1"
+laravel-rust-support = "0.1.2"
 # SHA-1 (MIT/Apache-2.0, RustCrypto, in the framework's tree already), which Have I Been Pwned's range API is built on:
 # only the first five hex characters of a password's SHA-1 leave the server. Not used to protect anything.
 sha1 = "0.11"

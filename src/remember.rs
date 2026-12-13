@@ -44,8 +44,8 @@ pub(crate) async fn remember<U: AuthenticationUser>(
     origin: &Origin,
     session_id: &str,
 ) -> laravel::Result<Cookie> {
-    let selector = laravel::str::random(40);
-    let verifier = laravel::str::random(64);
+    let selector = laravel_rust_support::random_token(40)?;
+    let verifier = laravel_rust_support::random_token(64)?;
     let now = Timestamp::from(laravel::now());
     let expires_at = Timestamp::from(laravel::now() + LASTS_DAYS.days());
     db::table(TABLE)
@@ -145,7 +145,7 @@ pub(crate) async fn restore<U: AuthenticationUser>(request: &Request) -> laravel
         });
     }
 
-    let renewed = laravel::str::random(64);
+    let renewed = laravel_rust_support::random_token(64)?;
     // Only one of two requests with the same cookie renews it; the other still signs in, with the verifier from before.
     let won = db::table(TABLE)
         .filter(col("id").eq(row.id))

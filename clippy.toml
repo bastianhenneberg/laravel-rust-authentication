@@ -5,3 +5,7 @@ allow-panic-in-tests = true
 
 # The standard's own spelling, as in its title.
 doc-valid-idents = ["WebAuthn", ".."]
+# Panics when the system has no randomness: a request would end in a panic instead of an error.
+disallowed-methods = [
+    { path = "laravel::str::random", reason = "panics without randomness; draw with `laravel_rust_support::random_token` and `?`" },
+]

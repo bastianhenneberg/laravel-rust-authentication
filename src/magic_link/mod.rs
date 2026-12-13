@@ -89,7 +89,10 @@ pub async fn store<U: AuthenticationUser>(
     }
 
     // Asking again in the same browser keeps its cookie, so the link of the first mail still works there.
-    let browser = browser_of(request).unwrap_or_else(|| laravel::str::random(64));
+    let browser = match browser_of(request) {
+        Some(browser) => browser,
+        None => laravel_rust_support::random_token(64)?,
+    };
     let asking = Asking {
         browser: browser.clone(),
         origin: Origin::of(request),
@@ -266,7 +269,7 @@ async fn send<U: AuthenticationUser>(email: &EmailAddress, asking: Asking) -> la
         return Ok(());
     }
 
-    let token = laravel::str::random(64);
+    let token = laravel_rust_support::random_token(64)?;
     let code = MailCode::new()?;
     code::count_for(user.auth_id()).await?;
     let minutes = methods.magic_link_minutes();

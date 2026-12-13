@@ -96,7 +96,7 @@ pub(crate) async fn succeeded(device: &KnownDevice) -> laravel::Result<()> {
 
 /// The cookie that makes this browser a known device for `user`, once it signed in. Each one starts fresh budgets.
 pub(crate) async fn remember<U: AuthenticationUser>(user: &U) -> laravel::Result<Cookie> {
-    let device = laravel::str::random(40);
+    let device = laravel_rust_support::random_token(40)?;
     let key = key_of(user).await?;
 
     Ok(cookies::new(COOKIE, format!("{device}:{}:{key}", user.auth_id())).forever())
@@ -154,7 +154,7 @@ async fn new_key<U: AuthenticationUser>(user: &U) -> laravel::Result<String> {
         .delete()
         .await?;
     let now = Timestamp::from(laravel::now());
-    let key = laravel::str::random(40);
+    let key = laravel_rust_support::random_token(40)?;
     let digest = digest(user);
     db::table(TABLE)
         .upsert(

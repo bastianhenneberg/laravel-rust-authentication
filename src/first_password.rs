@@ -50,7 +50,7 @@ pub(crate) async fn make<U: AuthenticationUser>(user: &U, page: &str) -> laravel
         return Ok(None);
     }
 
-    let token = laravel::str::random(64);
+    let token = laravel_rust_support::random_token(64)?;
     let now = laravel::now();
     db::transaction(async |_| {
         drop_open(user.auth_id()).await?;
