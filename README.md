@@ -6,7 +6,329 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
 
 **Early release.** This package is young, and its API may still change before 1.0. Versions follow semver: a change that breaks your code comes with a new minor version (0.x) and a note in CHANGELOG.md. It is already in use in a real application. Report vulnerabilities privately as described in [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-authentication/blob/main/SECURITY.md).
 
-## What is there
+## Quick start
+
+Add the crate, register `AuthenticationServiceProvider`, run `laravel migrate` and mount `routes::<User>` among your
+web routes, with `User` your user type implementing `AuthenticationUser`. The six steps below say each in full, from
+[1. Install](#1-install) to [6. Switch it on](#6-switch-it-on); what the package then does is in
+[What it does](#what-it-does).
+
+## Requirements
+
+- laravel-rust 0.3, laravel-rust-localization 0.5 if the application uses it (with 0.4 there would be two copies, and
+  the package's texts would stay English), Rust 1.99, PostgreSQL (or another database the framework supports). The
+  tests run on PostgreSQL 18, MySQL 8.4, MariaDB 11.8 and SQLite. For MariaDB the connection
+  URL starts with `mariadb://`: with `mysql://` the framework writes MySQL 8's syntax, which MariaDB refuses as soon as
+  a setting is saved.
+- The accounts in a table `users`, with their ID in `id` and their password hash in `password`: the package's tables
+  refer to it, and a password hashed anew as it signs in is written there directly, so nothing that follows the
+  account's changes, such as an audit log, takes it for a new one.
+- With `ui`: `laravel-rust-wayfinder` 0.3 in the application, for the pages' types, and `react` 19 and
+  `@inertiajs/react` 3.
+
+| Feature | Default | What it does |
+| --- | --- | --- |
+| `passkeys` | yes | Passkeys, through `webauthn-rs`, which brings five crates under MPL-2.0 (see [License](#license)). Without it the package has no passkey routes, the pages show none, the settings can't switch them on, and a passkey left from a build with them counts for nothing. Its tables stay, so switching the feature off or on needs no migration and loses nothing. |
+| `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
+| `typescript` | no | `ts_rs::TS` for the types the routes answer with, prefixed `Authentication`, for an application that writes its own pages against the JSON. `ui` brings it along. |
+| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.8: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
+| `testing` | no | For the application's tests, in its `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, a Have I Been Pwned that knows no password, `testing::breach_service` and `testing::breached` for a test that needs a hit or an outage, and the security log's stored entries as `security_log::SecurityEvent`, which the application itself only reads through `security_log::visible`. What it brings serves tests only and may change in any release, outside semantic versioning. |
+
+## 1. Install
+
+Add the crate, with the pages if you want them, and its helpers for your tests:
+
+```toml
+[dependencies]
+laravel-rust-authentication = { version = "0.14", features = ["ui"] }
+
+[dev-dependencies]
+laravel-rust-authentication = { version = "0.14", features = ["testing"] }
+```
+
+Without passkeys, and so without any MPL-2.0 crate in the tree, in both places, as Cargo would otherwise bring them
+back for the tests:
+
+```toml
+[dependencies]
+laravel-rust-authentication = { version = "0.14", default-features = false, features = ["ui"] }
+
+[dev-dependencies]
+laravel-rust-authentication = { version = "0.14", default-features = false, features = ["testing"] }
+```
+
+With `ui`, run `laravel authentication:ui` afterwards: it writes the pages into `resources/js` (see [Pages](#pages)).
+
+## 2. Register the provider
+
+Register the provider and mount the routes:
+
+```rust
+use laravel_rust_authentication::AuthenticationServiceProvider;
+
+Application::configure()
+    .with_providers(|providers| {
+        providers.add(
+            AuthenticationServiceProvider::<User>::new()
+                .home(dashboard::show)
+                .security_contact("it@example.com")
+                // Whether mail goes out, such as after a test mail went through.
+                // `MailStatus` is your application's own type.
+                .mail_works(|| async { Ok(MailStatus::current().await?.is_working()) }),
+        );
+    })
+    .with_routing(|routing, _| {
+        routing.web(|route| {
+            laravel_rust_authentication::routes::<User>(route);
+            route.prefix("/profile").group(laravel_rust_authentication::account_routes::<User>);
+            route.prefix("/administration").group(laravel_rust_authentication::admin_routes::<User>);
+            route.prefix("/super-admin").group(laravel_rust_authentication::settings_routes::<User>);
+        });
+    })
+```
+
+With `ui`, also let the framework find the package's login page, so a guest is sent there:
+
+```rust
+.with_auth(|auth| {
+    auth.discover("laravel_rust_authentication");
+})
+```
+
+Translate the package's messages by the names in `MESSAGES`, such as `validation.authentication_failed`: register
+each with the framework, then put the translations under those names in your language files.
+
+```rust,ignore
+.with_localization_config(|localization| {
+    for (name, english) in laravel_rust_authentication::MESSAGES {
+        localization.add_validation_template(*name, *english);
+    }
+})
+```
+
+In German, for `lang/de/validation.json`:
+
+<!-- messages:de -->
+```json
+{
+    "authentication_failed": "Diese Zugangsdaten passen zu keinem Konto.",
+    "authentication_throttled": "Zu viele Anmeldeversuche. Versuche es in :seconds Sekunden noch einmal.",
+    "authentication_throttled_one_second": "Zu viele Anmeldeversuche. Versuche es in 1 Sekunde noch einmal.",
+    "authentication_confirmations_throttled": "Zu viele Bestätigungsversuche. Versuche es in :seconds Sekunden noch einmal.",
+    "authentication_confirmations_throttled_one_second": "Zu viele Bestätigungsversuche. Versuche es in 1 Sekunde noch einmal.",
+    "authentication_requests_throttled": "Zu viele Anfragen. Versuche es in :seconds Sekunden noch einmal.",
+    "authentication_requests_throttled_one_second": "Zu viele Anfragen. Versuche es in 1 Sekunde noch einmal.",
+    "authentication_invalid_link": "Dieser Link zum Wählen eines neuen Passworts gilt nicht mehr. Fordere einen neuen an.",
+    "authentication_invalid_first_password_link": "Dieser Link zum ersten Passwort gilt nicht mehr. Bitte um einen neuen Link.",
+    "authentication_invalid_magic_link": "Dieser Link zum Anmelden gilt nicht mehr. Fordere einen neuen an.",
+    "authentication_magic_link_other_browser": "Öffne diesen Link in dem Browser, in dem du ihn angefordert hast.",
+    "authentication_invalid_magic_code": "Mit diesem Code meldest du dich nicht an. Prüfe ihn oder fordere einen neuen Link an.",
+    "authentication_magic_code_other_browser": "Gib den Code in dem Browser ein, in dem du den Link angefordert hast.",
+    "authentication_wrong_password": "Das Passwort ist falsch.",
+    "authentication_confirm_first": "Bestätige zuerst dein Passwort.",
+    "authentication_not_confirmed": "Diese Registrierung lässt sich mit diesem Passwort nicht bestätigen.",
+    "authentication_invisible_characters": "Das Feld :attribute darf keine Steuerzeichen oder unsichtbaren Zeichen enthalten.",
+    "authentication_password_too_long": "Dieses Passwort ist länger als 72 Bytes, mehr nimmt der Passwort-Hash nicht. Buchstaben jenseits von einfachem ASCII zählen je zwei bis vier Bytes: Nimm weniger Wörter.",
+    "authentication_common_password": "Dieses Passwort gehört zu den häufigsten. Nimm stattdessen einen Satz aus mehreren Wörtern.",
+    "authentication_context_password": "Ohne den Namen dieser Anwendung, deinen Namen und deine Adresse ist dieses Passwort zu kurz. Nimm stattdessen einen Satz aus mehreren Wörtern.",
+    "authentication_breached_password": "Dieses Passwort stand in einem Datenleck, deshalb probieren Angreifer es zuerst. Nimm stattdessen einen Satz aus mehreren Wörtern.",
+    "authentication_unchecked_password": "Dieses Passwort lässt sich gerade nicht gegen Datenlecks prüfen. Versuch es gleich noch einmal.",
+    "authentication_account_busy": "Eine andere Anfrage hat dieses Konto im selben Moment geändert. Versuch es noch einmal.",
+    "authentication_wrong_code": "Der Code stimmt nicht.",
+    "authentication_code_required": "Gib einen Code aus deiner Authenticator-App oder einen Ersatzcode ein.",
+    "authentication_two_factor_on": "Die Zwei-Faktor-Anmeldung ist schon an.",
+    "authentication_two_factor_not_pending": "Beginne zuerst mit der Einrichtung der Zwei-Faktor-Anmeldung.",
+    "authentication_two_factor_off": "Die Zwei-Faktor-Anmeldung ist aus.",
+    "authentication_two_factor_required": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, deshalb lässt er sich nicht abschalten.",
+    "authentication_sign_in_again": "Melde dich noch einmal an.",
+    "authentication_set_up_two_factor": "Richte zuerst die Zwei-Faktor-Anmeldung ein.",
+    "authentication_this_device": "Melde dich ab, um die Sitzung dieses Browsers zu beenden.",
+    "authentication_loosening_needs_sudo": "Eine Anmelde-Einstellung zu öffnen verlangt das im Browser bestätigte Passwort.",
+    "authentication_off_while_managers_need_it": "Die Zwei-Faktor-Anmeldung kann nicht aus sein, solange Verwalter sie brauchen. Schalte das zuerst ab.",
+    "authentication_passkey_failed": "Der Passkey hat nicht funktioniert. Versuch es noch einmal oder melde dich anders an.",
+    "authentication_passkey_expired": "Das hat zu lange gedauert. Versuch es noch einmal.",
+    "authentication_too_many_passkeys": "Ein Konto hat höchstens 20 Passkeys. Entferne zuerst einen.",
+    "authentication_invalid_passkey_name": "Gib dem Passkey einen Namen mit höchstens 100 Zeichen, ohne Steuer- oder unsichtbare Zeichen.",
+    "authentication_last_passkey": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, und dies ist sein letzter Passkey.",
+    "authentication_passkeys_unavailable": "Passkeys brauchen das Feature passkeys und APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung."
+}
+```
+
+The pages show these messages as the server sends them, so a language without them shows English. A JSON client
+that has to wait gets `429` with the message of what it did too often in the request's language too: signing in
+(`authentication_throttled`), confirming (`authentication_confirmations_throttled`) or asking for work or a mail
+(`authentication_requests_throttled`), each with a `_one_second` form for the last second. Where the application
+translates only `authentication_throttled`, as before 0.5.5, every limit falls back to that translation.
+
+## 3. Migrate
+
+The package brings its own migrations, which its provider registers. The pages' switch (see
+[6. Switch it on](#6-switch-it-on)) is a feature flag, kept in the framework's `features` table, which a new
+application doesn't have. Add a migration for it, unless your application has one already:
+
+```rust,ignore
+// database/migrations/2026_01_01_000000_create_features_table.rs
+laravel::feature::table!();
+```
+
+Then migrate, after installing and after every update:
+
+```sh
+laravel migrate
+```
+
+## 4. Connect users
+
+Implement `AuthenticationUser` for your user type: its address, its name, whether it may sign in, the language of its
+mails, how to find it by address and by key, the addresses of a list of accounts in one query (`emails_of`), how to
+make an account of a confirmed sign-up, whether it looks after other accounts, which of them it may weaken, and which
+accounts are hidden from it (`hidden_accounts`). Which language a mail speaks:
+
+- **The link to sign in** speaks `chosen_mail_locale`. For an account that never chose a language (`None`) it speaks
+  the language of the request that asked for it: the one the application's localization chose for that request, else
+  the one the browser's `Accept-Language` prefers, matched against German and English only. The link and its code work
+  only in that browser, so the mail speaks to whoever asked. The answer is the same for every address, and as fast.
+- **Every other mail of the package** speaks `mail_locale`: the link to reset a password, the notice that an address
+  already has an account, and every notice about the account. (The link to a first password goes out in the
+  application's own mail, in the language it chooses.) A reset link works in any browser, so whoever asks for one
+  doesn't choose its language; what an account without a language gets, such as the installation's language, the
+  application says in `mail_locale`.
+- **The confirmation of a sign-up** speaks the language of the sign-up's request, which becomes the account's.
+
+`chosen_mail_locale` answers `mail_locale` unless the application implements it, so every mail speaks `mail_locale`
+until it does.
+
+## 5. What only your application knows
+
+The package relies on your application for these:
+
+- Never call `Auth::login` itself: the session check ends such a session, but only on its next request.
+- Answer `may_sign_in` honestly, for deactivated accounts and accounts no person signs in to.
+- Store addresses in lower case, as `EmailAddress` gives them, with an international domain in ASCII: an account
+  stored as `ada@exämple.com` isn't found under `ada@xn--exmple-cua.com`. Convert such addresses when moving to the
+  package.
+- Answer `manages_accounts` and `may_change_sign_in_settings` from the application's own permissions, such as
+  `may_change_sign_in_settings` for the super admin alone. Both have no default: the compiler asks for them, and
+  `admin_routes` and `settings_routes` answer `404` to whom they turn away.
+- Answer `may_manage` by permission and rank, so a manager of users can't reset a super admin; without it, no
+  manager resets anyone's second factor. Before a reset, make sure who asks: call them back on a number you know, or
+  see them in person. Whoever resets for a stranger hands the account to anyone who knows its password.
+- Name the page that sets up a second factor with `two_factor_setup`, or a browser that has to set one up gets `403`.
+- Without `ui`: serve `GET /two-factor-challenge`, a page that asks for the code and posts it to
+  `POST /two-factor-challenge`, and show the recovery code from `two_factor::challenge::new_recovery_code`, or the
+  first set from `two_factor::new_recovery_codes`, on the page after signing in. The `ui` feature brings both pages.
+- Tell the package with `mail_works` whether mail goes out, if it can fail: while it says no, resetting and registering
+  are off, as their links would never arrive, and the settings page says why. Without it, mail counts as working. It
+  is asked on every visit to the sign-in, forgot-password and sign-up pages and their requests, so answer from
+  something stored, such as the last test mail, never by sending one.
+- Answer `awaits_first_password` with no once the account has a password of its own: listen for `PasswordChanged`
+  and clear the application's marker there. Otherwise the first-password link keeps working while resetting is
+  switched off.
+- Let no test ask Have I Been Pwned over the network: with the `testing` feature, build the test application's
+  provider with `fake_breach_service()`. Switching the check off instead would leave the way through it untested.
+- Answer `emails_of` with the addresses of the accounts asked for, in one query: everyone's log names each account by
+  it.
+- Answer `hidden_accounts` with the accounts a reader may not see, such as the super admins for the administrators
+  of a customer: everyone's log leaves them out, `?user=` answers `404` for them as for a key without an account, and
+  an entry they caused for someone else no longer names them (`by_user_id`, `by_token_id`), in the browser as in JSON.
+  `None` shows every account.
+- Load nothing from other hosts on the pages links from a mail open (`/magic-link`, `/reset-password`,
+  `/register/confirmation`): no fonts, analytics or scripts from elsewhere. Their token is in the fragment, which the
+  page takes out of the address bar at once and no `Referer` carries, but a script from elsewhere could read it first.
+- Hold API and MCP tokens to the same second factor: a token whose owner must have one
+  (`two_factor::required_for`) and has none (`two_factor::enabled_since`) works no more. The package only guards
+  sessions.
+- End the application's own tokens where the package ends sessions: listen for `PasswordChanged` with
+  `#[listener(at_dispatch)]`, so it runs in the same transaction, and revoke them there. The package knows no
+  tokens, and `revoke_everything` doesn't end them either. With `laravel-rust-api-tokens` that is one call, and it
+  also ends the agents `laravel-rust-oauth` connected, whose grants live only as long as their token:
+
+  ```rust,ignore
+  #[listener(at_dispatch)]
+  pub async fn revoke_tokens_after_a_new_password(event: Event<PasswordChanged>) -> laravel::Result<()> {
+      if let Some(user) = User::query().find(event.user_id).await? {
+          user.revoke_tokens().await?;
+      }
+
+      Ok(())
+  }
+  ```
+
+  `PasswordChanged` comes for a password changed in the profile and for one chosen through a link, not when
+  signing in hashes the same password anew.
+- Change an address only after sudo, confirm the new one with a link sent to it, and tell the old one: the package
+  signs in by address but doesn't change it. Log each change with `security_log::address_changed`, which names
+  whoever moved someone else's account. Where an administrator sets an address without a link, the sudo and the mail
+  to the old address are all that stand between a stolen session and the account.
+- Call `revoke_everything` in the transaction that deactivates or deletes an account.
+- A list of accounts reads who has a second factor with `two_factor::enabled_since`, in one query. A tool no browser
+  uses, such as one for MCP, reads `two_factor::status_of` and `devices::list`: the status without the secret of a
+  waiting setup, the devices without one of them being this browser. Changing them stays in the browser, after sudo.
+
+## 6. Switch it on
+
+The package's pages answer while the feature flag `authentication` is on, which it is by default. Switch it off,
+for an application that signs its users in some other way only, and the routes of `routes::<User>` but
+`POST /logout` answer `404`. What protects a session keeps working either way: a session the package didn't sign in
+still ends, and the settings stay as they are.
+
+```rust,ignore
+laravel::feature::deactivate(laravel_rust_authentication::pages).await?;
+```
+
+## Pages
+
+With the `ui` feature the pages come with the crate: the login, the code step, the new recovery code after signing in
+with one, the forgotten password and its reset, registration and its confirmation, the account's security page and
+log, everyone's log and the sign-in settings. Run `laravel authentication:ui` after installing and after every update:
+it writes them to `resources/js/pages/vendor/authentication` and `resources/js/vendor/authentication`, replacing what
+an earlier version wrote, and Vite builds them with your own pages. Check the files in.
+
+The command replaces and removes only files that start with its line `// Generated by laravel-rust-authentication …`.
+A file of your own where a page goes, or a symbolic link on the way, stops it before it writes anything, with a
+message naming the path; a file of your own in those folders stays where it is.
+
+So that no update goes unnoticed, add a test:
+
+```rust,ignore
+#[test]
+fn the_pages_of_the_packages_are_current() {
+    laravel_rust_authentication::assert_ui_current("resources/js");
+}
+```
+
+The pages read their props from `@/wayfinder/pages`, which `laravel wayfinder:generate` writes from the package's Rust
+types; their names begin with `Authentication`. They import shadcn/ui's components `alert`, `badge`, `button`,
+`checkbox`, `field`, `input`, `input-otp`, `label`, `radio-group` and `switch` from `@/components/ui`. While one is
+missing, the command writes nothing and names the ones to add.
+
+The lists are drawn by your application's table, so they look like all of your lists: render the package's pages
+inside `AuthenticationUi` and hand it your table, and your logo for the pages a guest sees.
+
+```tsx
+import { AuthenticationUi } from '@/vendor/authentication/ui';
+
+<AuthenticationUi DataTable={DataTable} Logo={AppLogo}>{page}</AuthenticationUi>
+```
+
+`DataTable` takes `AuthenticationTableProps` from the same file: columns, rows, a label, the text for no rows and the
+links to the pages before and after.
+
+The reset and confirmation links carry their token in the URL's fragment, which no server and no `Referer` sees. Their
+pages read it in the browser, take it out of the address bar and Inertia's history entry and send it in the request's
+body; the server answers those pages with `Referrer-Policy: no-referrer` besides.
+
+The account's pages, which can hold recovery codes or the secret of an authenticator app, are kept encrypted in the
+browser's history and in no cache (`Cache-Control: no-store`), and signing out drops the history's key, so the back
+button after signing out shows none of them. Inertia encrypts with the browser's Web Crypto API, which works only over
+HTTPS and on `localhost`.
+
+After a change the package flashes a toast, `flash.toast`, whose `message` is a key of its wording, such as
+`authentication.toasts.password_changed`. The wording of the toasts alone is in `@/vendor/authentication/toasts`
+(`toasts`, by language), small enough to load with every page. The package brings its wording in German and English
+(`vendor/authentication/i18n`); any text can be overridden under the same key in the translations your pages share.
+
+## What it does
 
 - **Signing in with a password.** `POST /login` and `POST /logout` (`routes::<User>`). A browser goes back to the page
   it was sent to the login from, if it is one of the application's own, or else home; a JSON client gets `204`. Every
@@ -49,7 +371,8 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
 - **The account's devices.** Among `account_routes`, `GET /devices` lists the browsers signed in now (browser, IP,
   last activity, under a key that isn't the session ID) and the remembered ones. `DELETE /devices/{key}`, `DELETE
   /remembered-devices/{id}` and `DELETE /devices` (every other one) end them, only after sudo, so whoever took over a
-  session can't throw the owner out (OWASP ASVS 7.5.2).
+  session can't throw the owner out (OWASP ASVS 7.5.2). Ending a session also ends its browser's staying signed in, so
+  its remember cookie doesn't sign it straight back in.
 - **A session check.** `Auth::login` is public framework API: application code, another package or the framework's
   remember cookie can sign a user in without the package. The service provider adds a check to the `web` group that
   ends such a session at its next request. A test request signed in with `acting_as` passes.
@@ -263,283 +586,24 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   must be checked by another. Outside a developer's machine and tests it needs `SESSION_DRIVER=database` too: only a
   session in the database can be ended from elsewhere.
 
-## Requirements
+## Updating
 
-- laravel-rust 0.3, laravel-rust-localization 0.4 if the application uses it (with 0.3 there would be two copies, and
-  the package's texts would stay English), Rust 1.99, PostgreSQL (or another database the framework supports). The
-  tests run on PostgreSQL; migrations and signing in with a link were also tried on MySQL 8, MariaDB 11 and SQLite. For MariaDB the connection
-  URL starts with `mariadb://`: with `mysql://` the framework writes MySQL 8's syntax, which MariaDB refuses as soon as
-  a setting is saved.
-- The accounts in a table `users`, with their ID in `id` and their password hash in `password`: the package's tables
-  refer to it, and a password hashed anew as it signs in is written there directly, so nothing that follows the
-  account's changes, such as an audit log, takes it for a new one.
-- With `ui`: `laravel-rust-wayfinder` 0.3 in the application, for the pages' types, and `react` 19 and
-  `@inertiajs/react` 3.
+Read the "Upgrading" part of CHANGELOG.md for every version you skip. Then run `laravel migrate`, as a new version
+can bring migrations, and with `ui` run `laravel authentication:ui` again, so the pages match the new version;
+`assert_ui_current` fails until you do.
 
-| Feature | Default | What it does |
-| --- | --- | --- |
-| `passkeys` | yes | Passkeys, through `webauthn-rs`, which brings five crates under MPL-2.0 (see [License](#license)). Without it the package has no passkey routes, the pages show none, the settings can't switch them on, and a passkey left from a build with them counts for nothing. Its tables stay, so switching the feature off or on needs no migration and loses nothing. |
-| `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
-| `typescript` | no | `ts_rs::TS` for the types the routes answer with, prefixed `Authentication`, for an application that writes its own pages against the JSON. `ui` brings it along. |
-| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.8: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
-| `testing` | no | For the application's tests, in its `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, a Have I Been Pwned that knows no password, `testing::breach_service` and `testing::breached` for a test that needs a hit or an outage, and the security log's stored entries as `security_log::SecurityEvent`, which the application itself only reads through `security_log::visible`. What it brings serves tests only and may change in any release, outside semantic versioning. |
+### From 0.14 to 0.15
 
-## Install
-
-Add the crate, with the pages if you want them, and its helpers for your tests:
-
-```toml
-[dependencies]
-laravel-rust-authentication = { version = "0.14", features = ["ui"] }
-
-[dev-dependencies]
-laravel-rust-authentication = { version = "0.14", features = ["testing"] }
-```
-
-Without passkeys, and so without any MPL-2.0 crate in the tree, in both places, as Cargo would otherwise bring them
-back for the tests:
-
-```toml
-[dependencies]
-laravel-rust-authentication = { version = "0.14", default-features = false, features = ["ui"] }
-
-[dev-dependencies]
-laravel-rust-authentication = { version = "0.14", default-features = false, features = ["testing"] }
-```
-
-Implement `AuthenticationUser` for your user type: its address, its name, whether it may sign in, the language of its
-mails, how to find it by address and by key, the addresses of a list of accounts in one query (`emails_of`), how to
-make an account of a confirmed sign-up, whether it looks after other accounts, which of them it may weaken, and which
-accounts are hidden from it (`hidden_accounts`). Which language a mail speaks:
-
-- **The link to sign in** speaks `chosen_mail_locale`. For an account that never chose a language (`None`) it speaks
-  the language of the request that asked for it: the one the application's localization chose for that request, else
-  the one the browser's `Accept-Language` prefers, matched against German and English only. The link and its code work
-  only in that browser, so the mail speaks to whoever asked. The answer is the same for every address, and as fast.
-- **Every other mail of the package** speaks `mail_locale`: the link to reset a password, the notice that an address
-  already has an account, and every notice about the account. (The link to a first password goes out in the
-  application's own mail, in the language it chooses.) A reset link works in any browser, so whoever asks for one
-  doesn't choose its language; what an account without a language gets, such as the installation's language, the
-  application says in `mail_locale`.
-- **The confirmation of a sign-up** speaks the language of the sign-up's request, which becomes the account's.
-
-`chosen_mail_locale` answers `mail_locale` unless the application implements it, so every mail speaks `mail_locale`
-until it does.
-
-Then register the provider and mount the routes:
-
-```rust
-use laravel_rust_authentication::AuthenticationServiceProvider;
-
-Application::configure()
-    .with_providers(|providers| {
-        providers.add(
-            AuthenticationServiceProvider::<User>::new()
-                .home(dashboard::show)
-                .security_contact("it@example.com")
-                // Whether mail goes out, such as after a test mail went through.
-                .mail_works(|| async { Ok(MailStatus::current().await?.is_working()) }),
-        );
-    })
-    .with_routing(|routing, _| {
-        routing.web(|route| {
-            laravel_rust_authentication::routes::<User>(route);
-            route.prefix("/profile").group(laravel_rust_authentication::account_routes::<User>);
-            route.prefix("/administration").group(laravel_rust_authentication::admin_routes::<User>);
-            route.prefix("/super-admin").group(laravel_rust_authentication::settings_routes::<User>);
-        });
-    })
-```
-
-With `ui`, also let the framework find the package's login page, so a guest is sent there:
-
-```rust
-.with_auth(|auth| {
-    auth.discover("laravel_rust_authentication");
-})
-```
-
-Translate the package's messages by the names in `MESSAGES`, such as `validation.authentication_failed`: register
-each with the framework, then put the translations under those names in your language files.
-
-```rust,ignore
-.with_localization_config(|localization| {
-    for (name, english) in laravel_rust_authentication::MESSAGES {
-        localization.add_validation_template(*name, *english);
-    }
-})
-```
-
-In German, for `lang/de/validation.json`:
-
-<!-- messages:de -->
-```json
-{
-    "authentication_failed": "Diese Zugangsdaten passen zu keinem Konto.",
-    "authentication_throttled": "Zu viele Anmeldeversuche. Versuche es in :seconds Sekunden noch einmal.",
-    "authentication_throttled_one_second": "Zu viele Anmeldeversuche. Versuche es in 1 Sekunde noch einmal.",
-    "authentication_confirmations_throttled": "Zu viele Bestätigungsversuche. Versuche es in :seconds Sekunden noch einmal.",
-    "authentication_confirmations_throttled_one_second": "Zu viele Bestätigungsversuche. Versuche es in 1 Sekunde noch einmal.",
-    "authentication_requests_throttled": "Zu viele Anfragen. Versuche es in :seconds Sekunden noch einmal.",
-    "authentication_requests_throttled_one_second": "Zu viele Anfragen. Versuche es in 1 Sekunde noch einmal.",
-    "authentication_invalid_link": "Dieser Link zum Wählen eines neuen Passworts gilt nicht mehr. Fordere einen neuen an.",
-    "authentication_invalid_first_password_link": "Dieser Link zum ersten Passwort gilt nicht mehr. Bitte um einen neuen Link.",
-    "authentication_invalid_magic_link": "Dieser Link zum Anmelden gilt nicht mehr. Fordere einen neuen an.",
-    "authentication_magic_link_other_browser": "Öffne diesen Link in dem Browser, in dem du ihn angefordert hast.",
-    "authentication_invalid_magic_code": "Mit diesem Code meldest du dich nicht an. Prüfe ihn oder fordere einen neuen Link an.",
-    "authentication_magic_code_other_browser": "Gib den Code in dem Browser ein, in dem du den Link angefordert hast.",
-    "authentication_wrong_password": "Das Passwort ist falsch.",
-    "authentication_confirm_first": "Bestätige zuerst dein Passwort.",
-    "authentication_not_confirmed": "Diese Registrierung lässt sich mit diesem Passwort nicht bestätigen.",
-    "authentication_invisible_characters": "Das Feld :attribute darf keine Steuerzeichen oder unsichtbaren Zeichen enthalten.",
-    "authentication_password_too_long": "Dieses Passwort ist länger als 72 Bytes, mehr nimmt der Passwort-Hash nicht. Buchstaben jenseits von einfachem ASCII zählen je zwei bis vier Bytes: Nimm weniger Wörter.",
-    "authentication_common_password": "Dieses Passwort gehört zu den häufigsten. Nimm stattdessen einen Satz aus mehreren Wörtern.",
-    "authentication_context_password": "Ohne den Namen dieser Anwendung, deinen Namen und deine Adresse ist dieses Passwort zu kurz. Nimm stattdessen einen Satz aus mehreren Wörtern.",
-    "authentication_breached_password": "Dieses Passwort stand in einem Datenleck, deshalb probieren Angreifer es zuerst. Nimm stattdessen einen Satz aus mehreren Wörtern.",
-    "authentication_unchecked_password": "Dieses Passwort lässt sich gerade nicht gegen Datenlecks prüfen. Versuch es gleich noch einmal.",
-    "authentication_account_busy": "Eine andere Anfrage hat dieses Konto im selben Moment geändert. Versuch es noch einmal.",
-    "authentication_wrong_code": "Der Code stimmt nicht.",
-    "authentication_code_required": "Gib einen Code aus deiner Authenticator-App oder einen Ersatzcode ein.",
-    "authentication_two_factor_on": "Die Zwei-Faktor-Anmeldung ist schon an.",
-    "authentication_two_factor_not_pending": "Beginne zuerst mit der Einrichtung der Zwei-Faktor-Anmeldung.",
-    "authentication_two_factor_off": "Die Zwei-Faktor-Anmeldung ist aus.",
-    "authentication_two_factor_required": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, deshalb lässt er sich nicht abschalten.",
-    "authentication_sign_in_again": "Melde dich noch einmal an.",
-    "authentication_set_up_two_factor": "Richte zuerst die Zwei-Faktor-Anmeldung ein.",
-    "authentication_this_device": "Melde dich ab, um die Sitzung dieses Browsers zu beenden.",
-    "authentication_loosening_needs_sudo": "Eine Anmelde-Einstellung zu öffnen verlangt das im Browser bestätigte Passwort.",
-    "authentication_off_while_managers_need_it": "Die Zwei-Faktor-Anmeldung kann nicht aus sein, solange Verwalter sie brauchen. Schalte das zuerst ab.",
-    "authentication_passkey_failed": "Der Passkey hat nicht funktioniert. Versuch es noch einmal oder melde dich anders an.",
-    "authentication_passkey_expired": "Das hat zu lange gedauert. Versuch es noch einmal.",
-    "authentication_too_many_passkeys": "Ein Konto hat höchstens 20 Passkeys. Entferne zuerst einen.",
-    "authentication_invalid_passkey_name": "Gib dem Passkey einen Namen mit höchstens 100 Zeichen, ohne Steuer- oder unsichtbare Zeichen.",
-    "authentication_last_passkey": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, und dies ist sein letzter Passkey.",
-    "authentication_passkeys_unavailable": "Passkeys brauchen das Feature passkeys und APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung."
-}
-```
-
-The pages show these messages as the server sends them, so a language without them shows English. A JSON client
-that has to wait gets `429` with the message of what it did too often in the request's language too: signing in
-(`authentication_throttled`), confirming (`authentication_confirmations_throttled`) or asking for work or a mail
-(`authentication_requests_throttled`), each with a `_one_second` form for the last second. Where the application
-translates only `authentication_throttled`, as before 0.5.5, every limit falls back to that translation.
-
-## What the application must do itself
-
-- Never call `Auth::login` itself: the session check ends such a session, but only on its next request.
-- Answer `may_sign_in` honestly, for deactivated accounts and accounts no person signs in to.
-- Store addresses in lower case, as `EmailAddress` gives them, with an international domain in ASCII: an account
-  stored as `ada@exämple.com` isn't found under `ada@xn--exmple-cua.com`. Convert such addresses when moving to the
-  package.
-- Answer `manages_accounts` and `may_change_sign_in_settings` from the application's own permissions, such as
-  `may_change_sign_in_settings` for the super admin alone. Both have no default: the compiler asks for them, and
-  `admin_routes` and `settings_routes` answer `404` to whom they turn away.
-- Answer `may_manage` by permission and rank, so a manager of users can't reset a super admin; without it, no
-  manager resets anyone's second factor. Before a reset, make sure who asks: call them back on a number you know, or
-  see them in person. Whoever resets for a stranger hands the account to anyone who knows its password.
-- Name the page that sets up a second factor with `two_factor_setup`, or a browser that has to set one up gets `403`.
-- Without `ui`: serve `GET /two-factor-challenge`, a page that asks for the code and posts it to
-  `POST /two-factor-challenge`, and show the recovery code from `two_factor::challenge::new_recovery_code`, or the
-  first set from `two_factor::new_recovery_codes`, on the page after signing in. The `ui` feature brings both pages.
-- Tell the package with `mail_works` whether mail goes out, if it can fail: while it says no, resetting and registering
-  are off, as their links would never arrive, and the settings page says why. Without it, mail counts as working. It
-  is asked on every visit to the sign-in, forgot-password and sign-up pages and their requests, so answer from
-  something stored, such as the last test mail, never by sending one.
-- Answer `awaits_first_password` with no once the account has a password of its own: listen for `PasswordChanged`
-  and clear the application's marker there. Otherwise the first-password link keeps working while resetting is
-  switched off.
-- Let no test ask Have I Been Pwned over the network: with the `testing` feature, build the test application's
-  provider with `fake_breach_service()`. Switching the check off instead would leave the way through it untested.
-- Answer `emails_of` with the addresses of the accounts asked for, in one query: everyone's log names each account by
-  it.
-- Answer `hidden_accounts` with the accounts a reader may not see, such as the super admins for the administrators
-  of a customer: everyone's log leaves them out, `?user=` answers `404` for them as for a key without an account, and
-  an entry they caused for someone else no longer names them (`by_user_id`, `by_token_id`), in the browser as in JSON.
-  `None` shows every account.
-- Load nothing from other hosts on the pages links from a mail open (`/magic-link`, `/reset-password`,
-  `/register/confirmation`): no fonts, analytics or scripts from elsewhere. Their token is in the fragment, which the
-  page takes out of the address bar at once and no `Referer` carries, but a script from elsewhere could read it first.
-- Hold API and MCP tokens to the same second factor: a token whose owner must have one
-  (`two_factor::required_for`) and has none (`two_factor::enabled_since`) works no more. The package only guards
-  sessions.
-- End the application's own tokens where the package ends sessions: listen for `PasswordChanged` with
-  `#[listener(at_dispatch)]`, so it runs in the same transaction, and revoke them there. The package knows no
-  tokens, and `revoke_everything` doesn't end them either. With `laravel-rust-api-tokens` that is one call, and it
-  also ends the agents `laravel-rust-oauth` connected, whose grants live only as long as their token:
-
-  ```rust,ignore
-  #[listener(at_dispatch)]
-  pub async fn revoke_tokens_after_a_new_password(event: Event<PasswordChanged>) -> laravel::Result<()> {
-      if let Some(user) = User::query().find(event.user_id).await? {
-          user.revoke_tokens().await?;
-      }
-
-      Ok(())
-  }
-  ```
-
-  `PasswordChanged` comes for a password changed in the profile and for one chosen through a link, not when
-  signing in hashes the same password anew.
-- Change an address only after sudo, confirm the new one with a link sent to it, and tell the old one: the package
-  signs in by address but doesn't change it. Log each change with `security_log::address_changed`, which names
-  whoever moved someone else's account. Where an administrator sets an address without a link, the sudo and the mail
-  to the old address are all that stand between a stolen session and the account.
-- Call `revoke_everything` in the transaction that deactivates or deletes an account.
-- A list of accounts reads who has a second factor with `two_factor::enabled_since`, in one query. A tool no browser
-  uses, such as one for MCP, reads `two_factor::status_of` and `devices::list`: the status without the secret of a
-  waiting setup, the devices without one of them being this browser. Changing them stays in the browser, after sudo.
-
-## Pages
-
-With the `ui` feature the pages come with the crate: the login, the code step, the new recovery code after signing in
-with one, the forgotten password and its reset, registration and its confirmation, the account's security page and
-log, everyone's log and the sign-in settings. Run `laravel authentication:ui` after installing and after every update:
-it writes them to `resources/js/pages/vendor/authentication` and `resources/js/vendor/authentication`, replacing what
-an earlier version wrote, and Vite builds them with your own pages. Check the files in.
-
-The command replaces and removes only files that start with its line `// Generated by laravel-rust-authentication …`.
-A file of your own where a page goes, or a symbolic link on the way, stops it before it writes anything, with a
-message naming the path; a file of your own in those folders stays where it is.
-
-So that no update goes unnoticed, add a test:
-
-```rust,ignore
-#[test]
-fn the_pages_of_the_packages_are_current() {
-    laravel_rust_authentication::assert_ui_current("resources/js");
-}
-```
-
-The pages read their props from `@/wayfinder/pages`, which `laravel wayfinder:generate` writes from the package's Rust
-types; their names begin with `Authentication`. They import shadcn/ui's components `alert`, `badge`, `button`,
-`checkbox`, `field`, `input`, `input-otp`, `label`, `radio-group` and `switch` from `@/components/ui`. While one is
-missing, the command writes nothing and names the ones to add.
-
-The lists are drawn by your application's table, so they look like all of your lists: render the package's pages
-inside `AuthenticationUi` and hand it your table, and your logo for the pages a guest sees.
-
-```tsx
-import { AuthenticationUi } from '@/vendor/authentication/ui';
-
-<AuthenticationUi DataTable={DataTable} Logo={AppLogo}>{page}</AuthenticationUi>
-```
-
-`DataTable` takes `AuthenticationTableProps` from the same file: columns, rows, a label, the text for no rows and the
-links to the pages before and after.
-
-The reset and confirmation links carry their token in the URL's fragment, which no server and no `Referer` sees. Their
-pages read it in the browser, take it out of the address bar and Inertia's history entry and send it in the request's
-body; the server answers those pages with `Referrer-Policy: no-referrer` besides.
-
-The account's pages, which can hold recovery codes or the secret of an authenticator app, are kept encrypted in the
-browser's history and in no cache (`Cache-Control: no-store`), and signing out drops the history's key, so the back
-button after signing out shows none of them. Inertia encrypts with the browser's Web Crypto API, which works only over
-HTTPS and on `localhost`.
-
-After a change the package flashes a toast, `flash.toast`, whose `message` is a key of its wording, such as
-`authentication.toasts.password_changed`. The wording of the toasts alone is in `@/vendor/authentication/toasts`
-(`toasts`, by language), small enough to load with every page. The package brings its wording in German and English
-(`vendor/authentication/i18n`); any text can be overridden under the same key in the translations your pages share.
+- Run `laravel migrate`: a new column `authentication_remembered_devices.session_id` notes which session a
+  remembered browser holds; ending that session in the list of devices ends the browser's staying signed in too.
+- Renamed: `check_breached_passwords(false)` is `without_breached_password_check()`,
+  `refuse_unchecked_passwords(true)` is `refuse_unchecked_passwords()`, and `Reader::new(..)` is
+  `Reader::account(id)` or `Reader::manager(Option<i64>)`, with `.hiding(..)`. `Verified::stay_signed_in(bool)` and
+  `SecondFactor::ask(session, bool)` take `Stay::ThirtyDays` or `Stay::ForTheSession` (`Stay::from_checkbox(bool)`
+  for a form's checkbox). `login::attempt` lost its `auth` argument, and `Verified::is_known_device` is gone.
+- The translation key `authentication.passkeys.cancelled` is now `authentication.passkeys.canceled`: an application
+  that overrides it renames its key. `PasskeyError.message` is `'canceled'`.
+- New messages to translate: `authentication_account_busy` and `authentication_password_too_long`.
 
 ## Limitations
 
@@ -629,4 +693,4 @@ crate = "crypto-glue"
 allow = ["MPL-2.0"]
 ```
 
-`default-features = false` leaves them out (see [Install](#install)).
+`default-features = false` leaves them out (see [1. Install](#1-install)).
