@@ -133,7 +133,7 @@ impl MailCode {
     pub(super) fn new() -> laravel::Result<Self> {
         const CODES: u32 = 100_000_000;
         // The largest multiple of a hundred million a u32 holds; a draw above it is drawn again, so no code comes up
-        // more often (RFC 4226 §5.3 takes the remainder as it is, which favours the lower codes a little)...
+        // more often (RFC 4226 §5.3 takes the remainder as it is, which favors the lower codes a little).
         const FAIR_BELOW: u32 = u32::MAX - u32::MAX % CODES;
         loop {
             let draw = getrandom::u32()?;
@@ -349,7 +349,7 @@ mod tests {
             }
         }
 
-        // 8 000 each expected; more than five standard deviations either way...
+        // 8 000 each expected; more than five standard deviations either way.
         assert!(counts.iter().all(|count| (7_550..=8_450).contains(count)), "{counts:?}");
         Ok(())
     }

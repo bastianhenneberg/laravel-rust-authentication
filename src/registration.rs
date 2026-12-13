@@ -161,12 +161,12 @@ pub async fn store<U: AuthenticationUser>(
         invalid!(password => refusal);
     }
 
-    // Hashed in every case, so an address with an account doesn't answer faster...
+    // Hashed in every case, so an address with an account doesn't answer faster.
     let password = hash::make(normalized(&registration.password)).await?;
     let locale = Locale::of_request(request);
     let existing = U::find_by_email(email).await?;
 
-    // Without a mail nothing is kept: a sign-up without a link can't be confirmed...
+    // Without a mail nothing is kept: a sign-up without a link can't be confirmed.
     if may_mail(email).await? {
         if let Some(user) = existing {
             let login = on_app_url(&laravel::url::route(crate::sessions::store::<U>, ())?);
@@ -208,7 +208,7 @@ pub async fn store<U: AuthenticationUser>(
 pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmation>) -> laravel::Result<Response> {
     open().await?;
     let request = confirmation.request();
-    // The link names no address, and its 256 bits can't be guessed: six tries a minute per client are for typing...
+    // The link names no address, and its 256 bits can't be guessed: six tries a minute per client are for typing.
     if let Some(throttled) = throttle::client(request, "register-confirmation", "").await? {
         return throttle::refuse(request, "password", throttled, TooMany::Confirmations);
     }
@@ -232,7 +232,7 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
 
     let origin = Origin::of(request);
     db::transaction(async |_| {
-        // Only one of two confirmations at the same time goes on...
+        // Only one of two confirmations at the same time goes on.
         let taken = db::table(TABLE).filter(col("id").eq(sign_up)).delete().await?;
         if taken == 0 || U::find_by_email(&email).await?.is_some() {
             invalid!(password => NOT_CONFIRMED);

@@ -88,7 +88,7 @@ pub async fn store<U: AuthenticationUser>(
         return throttle::refuse(request, "email", throttled, TooMany::Requests);
     }
 
-    // Asking again in the same browser keeps its cookie, so the link of the first mail still works there...
+    // Asking again in the same browser keeps its cookie, so the link of the first mail still works there.
     let browser = browser_of(request).unwrap_or_else(|| laravel::str::random(64));
     let asking = Asking {
         browser: browser.clone(),
@@ -130,7 +130,7 @@ pub async fn update<U: AuthenticationUser>(
 ) -> laravel::Result<Response> {
     switched_on().await?;
     let request = input.request();
-    // A link names no address, and its 256 bits can't be guessed: six tries a minute per client are for typing...
+    // A link names no address, and its 256 bits can't be guessed: six tries a minute per client are for typing.
     if let Some(throttled) = throttle::client(request, "magic-link-redeem", "").await? {
         return throttle::refuse(request, "token", throttled, TooMany::SignIns);
     }

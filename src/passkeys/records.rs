@@ -39,7 +39,7 @@ pub(super) async fn handle_for(user_id: i64) -> laravel::Result<Uuid> {
         return Ok(handle);
     }
     let handle = Uuid::new_v4();
-    // Two requests at once keep whichever came first...
+    // Two requests at once keep whichever came first.
     db::table(HANDLES)
         .upsert(
             values! { user_id: user_id, handle: handle.to_string() },

@@ -41,7 +41,7 @@ impl Assertion {
             invalid!(passkey => FAILED);
         };
         // WebAuthn leaves the check to the relying party, and webauthn-rs makes it only when a passkey is added: a page
-        // of another site that frames this one doesn't sign in with it...
+        // of another site that frames this one doesn't sign in with it.
         let framed = serde_json::from_slice::<serde_json::Value>(&credential.response.client_data_json)
             .is_ok_and(|client_data| client_data["crossOrigin"] == true);
         if framed {
@@ -128,7 +128,7 @@ pub async fn store<U: AuthenticationUser>(
     let Some(stored) = records::find(credential_id).await? else {
         return Ok(unknown());
     };
-    // The handle the passkey carries must be its own account's: one account's passkey never signs in another...
+    // The handle the passkey carries must be its own account's: one account's passkey never signs in another.
     if records::owner_of(handle).await? != Some(stored.user_id) {
         invalid!(passkey => FAILED);
     }
@@ -138,7 +138,7 @@ pub async fn store<U: AuthenticationUser>(
     let origin = Origin::of(request);
     let result = webauthn.finish_discoverable_authentication_v2(&credential, state, &stored.passkey);
     checked(&user, &stored, result, &origin).await?;
-    // Only after the passkey signed, so an answer nobody signed never fills the account's log...
+    // Only after the passkey signed, so an answer nobody signed never fills the account's log.
     if !user.may_sign_in() {
         login::refused(&user, &origin).await?;
         invalid!(passkey => FAILED);

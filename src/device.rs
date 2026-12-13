@@ -72,7 +72,7 @@ pub(crate) async fn failed(user_id: i64, device: &KnownDevice) -> laravel::Resul
         )
         .await?;
 
-    // Only one request forgets it, so the owner hears of it once...
+    // Only one request forgets it, so the owner hears of it once.
     let forgotten = db::table(DEVICES)
         .filter(col("device").eq(&name))
         .filter(col("failures").ge(MOST_FAILURES))
@@ -148,7 +148,7 @@ pub(crate) async fn key_of<U: AuthenticationUser>(user: &U) -> laravel::Result<S
 }
 
 async fn new_key<U: AuthenticationUser>(user: &U) -> laravel::Result<String> {
-    // Every cookie of the old key is void now, the forgotten ones too...
+    // Every cookie of the old key is void now, the forgotten ones too.
     db::table(DEVICES)
         .filter(col("user_id").eq(user.auth_id()))
         .delete()

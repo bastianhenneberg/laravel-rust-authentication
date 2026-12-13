@@ -203,7 +203,7 @@ impl Context {
             .chain(more.into_iter().map(|word| word.to_lowercase()))
             .filter(|word| word.chars().count() >= 3)
             .collect();
-        // Longest first, so a word inside another one leaves nothing of it behind...
+        // Longest first, so a word inside another one leaves nothing of it behind.
         words.sort_by_key(|word| std::cmp::Reverse(word.chars().count()));
         words.dedup();
 

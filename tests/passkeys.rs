@@ -167,7 +167,7 @@ async fn an_unreadable_passkeys_setting_is_off_and_an_old_form_keeps_it(app: App
     let session = with_sudo(&app, &session).await;
     add(&app, &session, key, "MacBook").await.assert_created();
 
-    // A form written for 0.3.0 sends no `passkeys`: they stay on...
+    // A form written for 0.3.0 sends no `passkeys`: they stay on.
     app.put("/super-admin/authentication")
         .with_cookies_from(&session)
         .json(json!({
@@ -271,7 +271,7 @@ async fn adding_a_passkey_needs_a_session_and_sudo(app: Application) -> laravel:
 }
 
 // Signing in without an address finds only a passkey the authenticator keeps; a security key or Windows Hello keeps
-// one only when asked to...
+// one only when asked to.
 #[laravel::test(app = common::create)]
 async fn a_new_passkey_is_one_the_authenticator_keeps(app: Application) -> laravel::Result<()> {
     passkeys_on(&app).await?;
@@ -344,7 +344,7 @@ async fn a_first_passkey_is_logged_mailed_brings_recovery_codes_and_ends_other_s
     assert_eq!(listed[0]["last_used_at"], Value::Null);
     assert!(listed[0].get("passkey").is_none());
 
-    // A second one brings no new codes, and ends nothing...
+    // A second one brings no new codes, and ends nothing.
     let elsewhere = app
         .post("/login")
         .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
@@ -388,7 +388,7 @@ async fn a_name_is_required_short_and_kept_on_retry(app: Application) -> laravel
             .await;
         assert_refused(&refused, "name", "The name field is required.");
     }
-    // A right-to-left override turns the name around, a zero width space hides in it...
+    // A right-to-left override turns the name around, a zero width space hides in it.
     for name in [&"a".repeat(101), "line\nbreak", "\u{202E}yekssap", "pass\u{200B}key"] {
         let refused = app
             .post("/profile/passkeys")
@@ -397,7 +397,7 @@ async fn a_name_is_required_short_and_kept_on_retry(app: Application) -> laravel
             .await;
         assert_refused(&refused, "name", INVALID_NAME);
     }
-    // A name to correct doesn't spend the request...
+    // A name to correct doesn't spend the request.
     app.post("/profile/passkeys")
         .with_cookies_from(&session)
         .json(json!({ "name": "a".repeat(100), "credential": credential }))
@@ -462,7 +462,7 @@ async fn a_new_passkey_goes_to_the_account_that_asked_for_it(app: Application) -
         .await;
     let credential = Authenticator::new(1).register(&options.json());
 
-    // Someone else signs in on the same browser before the device answers...
+    // Someone else signs in on the same browser before the device answers.
     let grace_session = app
         .post("/login")
         .with_cookies_from(&options)
@@ -517,7 +517,7 @@ async fn a_registration_challenge_does_not_sign_in(app: Application) -> laravel:
         .json(json!({}))
         .await;
 
-    // The answer to the challenge of a new passkey, sent to the sign-in in the same session...
+    // The answer to the challenge of a new passkey, sent to the sign-in in the same session.
     let refused = app
         .post("/login/passkey")
         .with_cookies_from(&session)
@@ -549,7 +549,7 @@ async fn a_passkey_is_renamed_by_its_owner_only(app: Application) -> laravel::Re
         .json(json!({ "name": "Stolen" }))
         .await
         .assert_unauthorized();
-    // Renaming changes nothing about who signs in, so it needs no sudo...
+    // Renaming changes nothing about who signs in, so it needs no sudo.
     let ada_session = sign_in_with(&app, key).await;
     let renamed = app
         .patch(format!("/profile/passkeys/{id}"))
@@ -612,7 +612,7 @@ async fn removing_a_passkey_needs_sudo_mails_and_ends_other_sessions(app: Applic
     let bob = User::named("Bob").await?;
     let bob_session = with_sudo(&app, &signed_in(&app, "bob@example.com").await).await;
     let elsewhere = password_then_passkey(&app, "ada@example.com").await;
-    // A browser that stays signed in, as one with a copied passkey would...
+    // A browser that stays signed in, as one with a copied passkey would.
     let options = app.post("/login/passkey/options").json(json!({})).await;
     app.post("/login/passkey")
         .with_cookies_from(&options)
@@ -761,7 +761,7 @@ async fn a_page_that_imitates_the_application_gets_nothing(app: Application) -> 
     unverified.verified = false;
     assert_refused(&sign_in_with(&app, &mut unverified).await, "passkey", FAILED);
 
-    // The application's own page, in a frame of another site...
+    // The application's own page, in a frame of another site.
     let mut framed = key.clone();
     framed.top_origin = Some("https://evil.example".to_owned());
     assert_refused(&sign_in_with(&app, &mut framed).await, "passkey", FAILED);
@@ -792,7 +792,7 @@ async fn a_challenge_works_once_and_for_five_minutes(app: Application) -> larave
         .await;
     assert_refused(&replayed, "passkey", EXPIRED);
 
-    // A refused answer spends the challenge too, so a second try needs new options...
+    // A refused answer spends the challenge too, so a second try needs new options.
     let options = app.post("/login/passkey/options").json(json!({})).await;
     let mut phished = key.clone();
     phished.origin = "https://evil.example".to_owned();
@@ -834,7 +834,7 @@ async fn a_counter_going_back_is_refused_and_mailed(app: Application) -> laravel
     let mail = mail::fake();
     let events = event::fake();
 
-    // A copy made before the last sign-in counts from where the original was then...
+    // A copy made before the last sign-in counts from where the original was then.
     let mut copy = key.clone();
     copy.counter = 1;
     let refused = sign_in_with(&app, &mut copy).await;
@@ -860,7 +860,7 @@ async fn a_counter_another_request_passed_meanwhile_is_refused(app: Application)
     with_passkey(&app, "ada@example.com", key).await;
     sign_in_with(&app, key).await.assert_ok();
 
-    // A sign-in with a copy at 5 lands while this one, read at 1, is checked: the stored counter is past it now...
+    // A sign-in with a copy at 5 lands while this one, read at 1, is checked: the stored counter is past it now.
     db::query!("UPDATE authentication_passkeys SET counter = 5 WHERE user_id = {ada.id}")
         .update()
         .await?;
@@ -903,7 +903,7 @@ async fn an_answer_without_a_counter_never_takes_a_counter_back(app: Application
     let key = &mut Authenticator::new(1);
     with_passkey(&app, "ada@example.com", key).await;
 
-    // A sign-in with a copy that counts lands while this one, read at 0, is checked...
+    // A sign-in with a copy that counts lands while this one, read at 0, is checked.
     db::query!("UPDATE authentication_passkeys SET counter = 5 WHERE user_id = {ada.id}")
         .update()
         .await?;
@@ -945,7 +945,7 @@ async fn a_passkey_of_another_account_does_not_sign_in(app: Application) -> lara
     with_passkey(&app, "ada@example.com", ada_key).await;
     with_passkey(&app, "bob@example.com", bob_key).await;
 
-    // Ada's passkey, answering with Bob's user handle...
+    // Ada's passkey, answering with Bob's user handle.
     ada_key.claim_handle(bob_key.user_handle().unwrap_or_default());
     let refused = sign_in_with(&app, ada_key).await;
 
@@ -981,7 +981,7 @@ async fn a_deactivated_account_cannot_use_its_passkey(app: Application) -> larav
     let key = &mut Authenticator::new(1);
     with_passkey(&app, "ada@example.com", key).await;
     update!(ada { is_active: false }).await?;
-    // An answer the passkey didn't sign, as one from a phishing page, is refused before the account is looked at...
+    // An answer the passkey didn't sign, as one from a phishing page, is refused before the account is looked at.
     let forged = &mut key.clone();
     forged.origin = "https://phishing.example".to_owned();
     assert_refused(&sign_in_with(&app, forged).await, "passkey", FAILED);
@@ -1013,7 +1013,7 @@ async fn signing_in_with_a_passkey_is_throttled(app: Application) -> laravel::Re
     }
     app.post("/login/passkey").json(&answer).await.assert_status(429);
 
-    // Another passkey from the same place, as a colleague's in the same office, still gets its turn...
+    // Another passkey from the same place, as a colleague's in the same office, still gets its turn.
     for colleague in 0..24 {
         let other = json!({ "credential": { "id": format!("colleague-{colleague}") } });
         assert_refused(&app.post("/login/passkey").json(&other).await, "passkey", EXPIRED);
@@ -1037,7 +1037,7 @@ async fn a_passkey_passes_the_lock_on_new_devices(app: Application) -> laravel::
     .update()
     .await?;
 
-    // The lock holds off guessing the password; a passkey can't be guessed...
+    // The lock holds off guessing the password; a passkey can't be guessed, so it still signs in.
     sign_in_with(&app, key).await.assert_ok();
 
     Ok(())
@@ -1071,7 +1071,7 @@ async fn the_password_alone_never_signs_in_an_account_with_a_passkey(app: Applic
     );
     assert_eq!(allowed[0]["id"], key.credential_id());
 
-    // Another account's passkey doesn't take the code's place...
+    // Another account's passkey doesn't take the code's place.
     User::named("Bob").await?;
     let bob_key = &mut Authenticator::new(2);
     with_passkey(&app, "bob@example.com", bob_key).await;
@@ -1121,7 +1121,7 @@ async fn confirming_with_a_passkey_gives_sudo(app: Application) -> laravel::Resu
         .await
         .assert_status(423);
 
-    // The password alone confirms nothing for an account with a second factor...
+    // The password alone confirms nothing for an account with a second factor.
     let password_only = app
         .post("/profile/confirm-password")
         .with_cookies_from(&session)
@@ -1179,7 +1179,7 @@ async fn switching_passkeys_off_keeps_those_added_as_a_factor(app: Application) 
         .json(json!({}))
         .await
         .assert_not_found();
-    // ...but the password still needs the passkey after it, and sudo still takes it...
+    // ...but the password still needs the passkey after it, and sudo still takes it.
     let signed = password_then_passkey(&app, "ada@example.com").await;
     let options = app
         .post("/profile/confirm-password/passkey/options")
@@ -1201,7 +1201,7 @@ async fn a_passkey_fulfils_the_rule_for_managers(app: Application) -> laravel::R
     let mut ada = User::named("Ada").await?;
     update!(ada { is_admin: true }).await?;
 
-    // Held back until it has a second factor, a manager still reaches the way to add a passkey...
+    // Held back until it has a second factor, a manager still reaches the way to add a passkey.
     let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
     home(&app, &session).await.assert_forbidden();
     let key = &mut Authenticator::new(1);
@@ -1214,7 +1214,7 @@ async fn a_passkey_fulfils_the_rule_for_managers(app: Application) -> laravel::R
     Ok(())
 }
 
-// Once the passkey is the second factor, the security page lets the app go; the passkey, the last one, stays...
+// Once the passkey is the second factor, the security page lets the app go; the passkey, the last one, stays.
 #[cfg(feature = "ui")]
 #[laravel::test(app = common::create)]
 async fn the_security_page_lets_the_app_go_once_a_passkey_is_the_second_factor(
@@ -1245,7 +1245,7 @@ async fn the_security_page_lets_the_app_go_once_a_passkey_is_the_second_factor(
         .equals("confirmation.needs_code", true)
         .equals("passkeys.recovery_codes_left", 8);
 
-    // The codes belong to the passkeys now, not to the app that is off...
+    // The codes belong to the passkeys now, not to the app that is off.
     let renewed = app
         .post("/profile/two-factor/recovery-codes")
         .with_cookies_from(&session)
@@ -1281,7 +1281,7 @@ async fn a_magic_link_for_accounts_with_a_second_factor_counts_passkeys(app: App
         .json(json!({ "email": "ada@example.com" }))
         .await;
 
-    // The mail goes out after the answer, and none for Bob, who has no second factor...
+    // The mail goes out after the answer, and none for Bob, who has no second factor.
     mailed::mailed::<MagicLinkMail>(&mail, 1).await;
     laravel::task::sleep(200.milliseconds()).await;
     let queued = mail.queued::<MagicLinkMail>();
@@ -1717,7 +1717,7 @@ async fn switching_the_app_off_keeps_passkeys_and_recovery_codes(app: Applicatio
         .count()
         .await?;
 
-    // Required of everyone, the app may go while a passkey stays...
+    // Required of everyone, the app may go while a passkey stays.
     app.delete("/profile/two-factor")
         .with_cookies_from(&session)
         .json(json!({}))
@@ -1750,7 +1750,7 @@ async fn the_user_handle_is_random_and_since_counts_passkeys(app: Application) -
         .unwrap_or_default();
     assert_eq!(stored_handle.len(), 36, "a UUID");
     assert_eq!(stored_handle.as_bytes()[14], b'4', "version 4, random");
-    // ...and it is what the browser keeps, rather than the account's id or address...
+    // ...and it is what the browser keeps, rather than the account's id or address.
     let uuid = stored_handle.replace('-', "");
     let bytes: Vec<u8> = (0..uuid.len())
         .step_by(2)
@@ -1929,7 +1929,7 @@ async fn removing_the_only_passkey_while_adding_one_brings_no_set_once_the_budge
             codes,
             "round {seed}"
         );
-        // Back to one passkey, the start of the next round: not the last factor, so it spends nothing...
+        // Back to one passkey, the start of the next round: not the last factor, so it spends nothing.
         let ids = app.scope(async || passkey_ids(ada.id).await).await?;
         if let [first, _] = ids[..] {
             app.delete(format!("/profile/passkeys/{first}"))

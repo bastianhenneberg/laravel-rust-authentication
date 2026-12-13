@@ -39,7 +39,7 @@ async fn without_the_feature_there_are_no_passkeys(app: Application) -> laravel:
     let refused = switched_on.err().map_or_default(|error| error.to_string());
     assert!(refused.contains(PASSKEYS_UNAVAILABLE), "{refused}");
 
-    // One a build with them left behind...
+    // One a build with them left behind.
     db::table("authentication_passkeys")
         .insert(values! {
             user_id: ada.id,
@@ -54,7 +54,7 @@ async fn without_the_feature_there_are_no_passkeys(app: Application) -> laravel:
     Ok(())
 }
 
-// Stored as a build with them may have left them, or as an application switches them on in a migration...
+// Stored as a build with them may have left them, or as an application switches them on in a migration.
 #[laravel::test(app = common::create)]
 async fn passkeys_stored_as_on_are_off_and_unnamed(app: Application) -> laravel::Result<()> {
     app.scope(Methods::current).await?;
@@ -131,7 +131,7 @@ async fn passkeys_of(user: &User) -> laravel::Result<u64> {
         .await
 }
 
-// It counts for nothing now, but would sign in again with the feature back, so it is what a reset is for...
+// It counts for nothing now, but would sign in again with the feature back, so it is what a reset is for.
 #[laravel::test(app = common::create)]
 async fn a_reset_takes_an_account_with_only_passkeys_left_behind(app: Application) -> laravel::Result<()> {
     let bob = User::named("Bob").await?;

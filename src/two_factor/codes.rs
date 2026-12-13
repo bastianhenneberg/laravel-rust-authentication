@@ -127,7 +127,7 @@ fn readable(code: &str) -> String {
 /// Uses up the recovery code `typed`, if it is one of the account's; only one of two requests at the same time does.
 pub(super) async fn redeem(user_id: i64, typed: &str) -> laravel::Result<bool> {
     let Some(code) = normalized(typed) else {
-        // Hashed all the same, so a mistyped code takes as long...
+        // Hashed all the same, so a mistyped code takes as long.
         hash::make(STAND_IN).await?;
         return Ok(false);
     };
@@ -165,7 +165,7 @@ fn random_code() -> laravel::Result<String> {
     let mut bytes = [0_u8; LENGTH];
     getrandom::fill(&mut bytes)?;
 
-    // 256 is a multiple of 32, so every character is as likely...
+    // 256 is a multiple of 32, so every character is as likely.
     Ok(bytes
         .iter()
         .map(|byte| char::from(ALPHABET[usize::from(byte % 32)]))

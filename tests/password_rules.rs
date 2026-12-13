@@ -200,7 +200,7 @@ async fn fourteen_characters_are_refused_in_every_mode(app: Application) -> lara
         reset_to(&app, fourteen).await.assert_invalid(&["password"]);
         let changed = change_to(&app, fourteen).await;
         if mode == "required" {
-            // Held back until the account set up a second factor...
+            // Held back until the account set up a second factor.
             changed.assert_forbidden();
         } else {
             changed.assert_invalid(&["password"]);
@@ -328,7 +328,7 @@ async fn breached_password_refused(app: Application) -> laravel::Result<()> {
     reset_to(&app, BREACHED_ONE)
         .await
         .assert_invalid_messages(&[("password", BREACHED)]);
-    // Once for each new password, and once for the sign-in before the change...
+    // Once for each new password, and once for the sign-in before the change.
     http.assert_sent_count(3);
 
     Ok(())
@@ -448,7 +448,7 @@ async fn a_breached_password_signs_in_and_is_signed_out_on_the_next_request(app:
     let _http = client::fake().with("api.pwnedpasswords.com/range/*", listing(PASSWORD, 52));
     let mail = mail::fake();
 
-    // The answer doesn't wait for the service; the browser even asked to stay signed in...
+    // The answer doesn't wait for the service; the browser even asked to stay signed in.
     let signed_in = app
         .post("/login")
         .json(json!({ "email": "ada@example.com", "password": PASSWORD, "remember": true }))
@@ -456,7 +456,7 @@ async fn a_breached_password_signs_in_and_is_signed_out_on_the_next_request(app:
     signed_in.assert_no_content();
     logged(Kind::KnownPassword, 1).await?;
 
-    // ...and its next request ends the session, says why and mails the way back...
+    // ...and its next request ends the session, says why and mails the way back.
     let ended = app.get("/home").with_cookies_from(&signed_in).json(json!({})).await;
     ended.assert_unauthorized();
     assert_eq!(ended.session("authentication.known_password"), Some(&json!(true)));
@@ -467,7 +467,7 @@ async fn a_breached_password_signs_in_and_is_signed_out_on_the_next_request(app:
                 text.contains("http://localhost/reset-password#token=") && text.contains("security@example.com")
             })
     });
-    // ...where the remembered browser doesn't sign in again...
+    // ...where the remembered browser doesn't sign in again.
     app.get("/home")
         .with_cookies_from(&ended)
         .json(json!({}))
@@ -660,7 +660,7 @@ async fn a_stranger_cant_spoil_the_owners_link(app: Application) -> laravel::Res
         .unwrap_or_default()
         .to_owned();
 
-    // A stranger asks for links every minute; none replaces Ada's for 15 minutes...
+    // A stranger asks for links every minute; none replaces Ada's for 15 minutes.
     for minute in 1..=14 {
         app.travel(1.minutes());
         app.post("/forgot-password")
@@ -680,7 +680,7 @@ async fn a_stranger_cant_spoil_the_owners_link(app: Application) -> laravel::Res
         .await
         .assert_no_content();
 
-    // ...after them, a link asked for replaces the waiting one again...
+    // ...after them, a link asked for replaces the waiting one again.
     app.travel(15.minutes());
     app.post("/forgot-password")
         .json(json!({ "email": "ada@example.com" }))
@@ -712,7 +712,7 @@ async fn disguised_common_and_context_passwords_are_refused(app: Application) ->
             .assert_invalid_messages(&[("password", message)]);
     }
 
-    // A sentence with spaces keeps them as characters...
+    // A sentence with spaces keeps them as characters.
     change_to(&app, "my cat is happy").await.assert_no_content();
 
     Ok(())

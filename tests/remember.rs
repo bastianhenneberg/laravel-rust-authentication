@@ -81,7 +81,7 @@ async fn a_remembered_browser_comes_back_signed_in(app: Application) -> laravel:
         .count()
         .await?;
     assert_eq!(logged, 1);
-    // From then on the session carries it, without asking the cookie again...
+    // From then on the session carries it, without asking the cookie again.
     app.get("/home").with_cookies_from(&back).await.assert_ok();
     assert_eq!(
         SecurityEvent::query()
@@ -111,7 +111,7 @@ async fn remember_ends_after_30_days(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     let mut cookie = remembered(&app, "ada@example.com").await;
 
-    // Used every few days, it still ends 30 days after signing in...
+    // Used every few days, it still ends 30 days after signing in.
     for _ in 0..5 {
         app.travel(5.days());
         let back = come_back(&app, &cookie).await;
@@ -173,7 +173,7 @@ async fn a_stolen_remember_cookie_ends_every_remembered_device(app: Application)
     let mail = mail::fake();
     let events = event::fake();
 
-    // The owner's browser comes back first and gets a new verifier; the thief's copy is the old one...
+    // The owner's browser comes back first and gets a new verifier; the thief's copy is the old one.
     come_back(&app, &stolen).await.assert_ok();
     app.travel(2.minutes());
     come_back(&app, &stolen)
@@ -221,7 +221,7 @@ async fn remember_checks_may_sign_in_and_password(app: Application) -> laravel::
     let bob_cookie = remembered(&app, "bob@example.com").await;
 
     update!(ada { is_active: false }).await?;
-    // A password set around the package, such as by an administrator...
+    // A password set around the package, such as by an administrator, also ends what a browser remembered.
     update!(bob {
         password: "another long enough password"
     })
@@ -306,7 +306,7 @@ async fn a_remembered_session_ends_like_any_other_after_twelve_hours_and_comes_b
     User::named("Ada").await?;
     let signed_in = sign_in(&app, "ada@example.com", true).await;
 
-    // Busy all along: the absolute limit ends the session, the cookie, kept by the browser, starts a new one...
+    // Busy all along: the absolute limit ends the session, the cookie, kept by the browser, starts a new one.
     let mut cookie = signed_in.cookie(REMEMBER).unwrap_or_default();
     let mut last = signed_in;
     for _ in 0..13 {
@@ -352,7 +352,7 @@ async fn the_device_list_shows_sessions_and_remembered_browsers(app: Application
     assert_eq!(remembered.len(), 1);
     assert_eq!(remembered[0]["this_browser"], true);
     assert_eq!(remembered_rows(ada.id).await?, 1);
-    // A key names a session without giving its ID away...
+    // A key names a session without giving its ID away.
     let session_ids: Vec<String> = db::table("sessions").select(["id"]).get().await?;
     assert!(sessions.iter().all(|device| {
         let key = device["key"].as_str().unwrap_or_default();
@@ -537,7 +537,7 @@ async fn a_theft_ends_every_session_of_the_account_the_thiefs_too(app: Applicati
     let copied = remembered(&app, "ada@example.com").await;
     let desk = sign_in(&app, "ada@example.com", false).await;
 
-    // The thief comes first: his browser gets a session and the new verifier...
+    // The thief comes first: his browser gets a session and the new verifier.
     let thief = come_back(&app, &copied).await;
     thief.assert_ok();
     app.travel(2.minutes());
@@ -615,7 +615,7 @@ fn over_https() -> Application {
         .with_envs([
             ("FEATURE_STORE", "database"),
             ("SESSION_SECURE_COOKIE", "true"),
-            // `__Host-` asks for every path, whatever the session's...
+            // `__Host-` asks for every path, whatever the session's.
             ("SESSION_PATH", "/app"),
         ])
         .create()

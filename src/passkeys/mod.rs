@@ -139,7 +139,7 @@ async fn remove<U: AuthenticationUser>(
     let user = sudo.user();
     let user_id = user.auth_id();
     let throttled = laravel::db::transaction(async |_| {
-        // Held first, as switching the app off holds them too, so neither counts on the other factor staying...
+        // Held first, as switching the app off holds them too, so neither counts on the other factor staying.
         let held = records::held(user_id).await?;
         if !held.contains(&id) {
             return Err(laravel::abort(StatusCode::NOT_FOUND));
@@ -149,7 +149,7 @@ async fn remove<U: AuthenticationUser>(
             invalid!(passkey => LAST_ONE);
         }
         // Without a second factor its recovery codes stand for nothing, and the next passkey brings a new set: counted
-        // here, where they go, so adding and removing costs a set however the requests overtake one another...
+        // here, where they go, so adding and removing costs a set however the requests overtake one another.
         if last_factor && let Some(throttled) = two_factor::new_set_budget(request, user_id).await? {
             return Ok(Some(throttled));
         }
@@ -327,7 +327,7 @@ pub async fn store<U: AuthenticationUser>(
     let Some(_sudo) = Sudo::current(&session, &*user) else {
         return sudo::required(request);
     };
-    // Checked before the request is taken, so a name to correct doesn't spend the passkey the device just made...
+    // Checked before the request is taken, so a name to correct doesn't spend the passkey the device just made.
     let Some(name) = PasskeyName::new(&input.name) else {
         invalid!(name => INVALID_NAME);
     };
@@ -346,7 +346,7 @@ pub async fn store<U: AuthenticationUser>(
             invalid!(passkey => FAILED);
         }
     };
-    // WebAuthn's longest credential ID; a longer one would only fill the session of the account's every sudo...
+    // WebAuthn's longest credential ID; a longer one would only fill the session of the account's every sudo.
     if passkey.cred_id().len() > MOST_ID_BYTES || records::find(passkey.cred_id()).await?.is_some() {
         invalid!(passkey => FAILED);
     }
@@ -369,7 +369,7 @@ pub async fn store<U: AuthenticationUser>(
     .await?;
     if first_factor {
         revoke::end_other_sessions(user_id, &session).await?;
-        // A browser that stays signed in signed in without the new factor...
+        // A browser that stays signed in signed in without the new factor, so it has to sign in again.
         remember::forget_all(user_id).await?;
     }
     security_log::record(user_id, Kind::PasskeyAdded, &Origin::of(request)).await?;
@@ -396,7 +396,7 @@ fn described<'a>(
     passkey: &Passkey,
 ) -> records::Described<'a> {
     // The crate keeps the flags and the counter of the passkey it checked to itself; its stored form, which it keeps
-    // stable for every database, has them...
+    // stable for every database, has them.
     let stored = serde_json::to_value(passkey).unwrap_or_default();
     let flag = |name: &str| stored["cred"][name].as_bool().unwrap_or_default();
 
@@ -473,7 +473,7 @@ pub async fn destroy<U: AuthenticationUser>(
         return throttle::refuse(&request, "passkey", throttled, TooMany::Requests);
     }
     revoke::end_other_sessions(user.auth_id(), &session).await?;
-    // A browser that stays signed in may have signed in with it, as one with a copy of it would...
+    // A browser that stays signed in may have signed in with it, as one with a copy of it would.
     remember::forget_all(user.auth_id()).await?;
 
     if request.wants_json() {

@@ -45,7 +45,7 @@ async fn never_stored_they_are_the_defaults(app: Application) -> laravel::Result
 }
 
 // Each setting is one the package acts on: a switch without a function behind it would let a super admin open
-// something that isn't there, with sudo, a log entry and a mail for nothing...
+// something that isn't there, with sudo, a log entry and a mail for nothing.
 #[test]
 fn every_setting_is_one_the_package_acts_on() {
     let settings = serde_json::to_value(Methods::default()).unwrap_or_default();
@@ -365,7 +365,7 @@ async fn turning_the_manager_rule_off_needs_sudo_and_is_logged(app: Application)
     Ok(())
 }
 
-// A client written for 0.1.0 doesn't know the settings of the sign-in links: what it saves leaves them as they are...
+// A client written for 0.1.0 doesn't know the settings of the sign-in links: what it saves leaves them as they are.
 #[laravel::test(app = common::create)]
 async fn saving_without_the_sign_in_link_settings_keeps_them(app: Application) -> laravel::Result<()> {
     common::User::named("Ada").await?;
@@ -595,7 +595,7 @@ async fn switching_the_second_factor_off_needs_sudo_and_never_strands_the_manage
         .json(json!({ "email": "ada@example.com", "password": common::PASSWORD }))
         .await;
 
-    // Off is an opening: without sudo it waits for the password...
+    // Off is an opening: without sudo it waits for the password.
     app.put("/super-admin/authentication")
         .with_cookies_from(&signed_in)
         .json(form("off", false))
@@ -603,7 +603,7 @@ async fn switching_the_second_factor_off_needs_sudo_and_never_strands_the_manage
         .assert_status(423);
     assert_eq!(read(&app).await?.two_factor(), TwoFactor::Optional);
 
-    // ...with sudo, off is refused while managers need a second factor, since none of them could set one up...
+    // ...with sudo, off is refused while managers need a second factor, since none of them could set one up.
     let sudo = signed_in_with_sudo(&app).await;
     let events = event::fake();
     let stranding = app
@@ -639,7 +639,7 @@ async fn switching_the_second_factor_off_needs_sudo_and_never_strands_the_manage
 
 #[laravel::test(app = common::create)]
 async fn a_token_cannot_switch_the_second_factor_off(app: Application) -> laravel::Result<()> {
-    // The rule for managers already off, so that switching the second factor off is the only opening...
+    // The rule for managers already off, so that switching the second factor off is the only opening.
     store(
         &app,
         &json!({ "two_factor": "optional", "managers_need_second_factor": false }),
@@ -762,7 +762,7 @@ async fn a_saved_change_is_dispatched_with_the_settings_before_and_after(app: Ap
                     .with_registration(true)
                     .with_magic_link(MagicLink::WithSecondFactor)
     });
-    // The settings an audit log writes down are switches and choices only, never a secret...
+    // The settings an audit log writes down are switches and choices only, never a secret.
     for changed in events.dispatched::<SettingsChanged>() {
         for settings in [changed.before, changed.after] {
             let serde_json::Value::Object(fields) = serde_json::to_value(settings)? else {

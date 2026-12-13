@@ -54,7 +54,7 @@ impl EmailAddress {
             return Err(InvalidEmail);
         };
         let local = local.to_lowercase();
-        // As the framework checks it: non-ASCII letters are allowed (RFC 6531) and stand in as one ASCII letter...
+        // As the framework checks it: non-ASCII letters are allowed (RFC 6531) and stand in as one ASCII letter.
         let checked: String = local.chars().map(|c| if c.is_ascii() { c } else { 'a' }).collect();
         if local.len() > 64
             || local.len() + 1 + domain.len() > 254

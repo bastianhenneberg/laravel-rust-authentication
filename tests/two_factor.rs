@@ -60,7 +60,7 @@ async fn status(app: &Application, session: &TestResponse) -> Value {
 }
 
 fn code_at(otpauth_url: &str, second: i64) -> String {
-    // No code for a broken link, which no right code matches...
+    // No code for a broken link, which no right code matches.
     Totp::from_url(otpauth_url)
         .map_or_default(|totp| totp.generate(u64::try_from(second).unwrap_or_default()).to_string())
 }
@@ -399,7 +399,7 @@ async fn a_recovery_code_signs_in_once_and_a_new_one_takes_its_place(app: Applic
     let mail = mail::fake();
     let events = event::fake();
     let used = enabled.recovery_codes[0].clone();
-    // Typed in lower case, without dashes, and with O for 0, as Crockford's alphabet reads it...
+    // Typed in lower case, without dashes, and with O for 0, as Crockford's alphabet reads it.
     let typed = used.replace('-', "").replace('0', "o").to_lowercase();
 
     let signed = challenge(&app, &password_step(&app, "ada@example.com").await, &typed).await;
@@ -428,7 +428,7 @@ async fn a_recovery_code_signs_in_once_and_a_new_one_takes_its_place(app: Applic
 }
 
 // A second factor that came over from before the package has its secret, but no recovery codes: the first sign-in
-// with the app hands out a set, logged and mailed without them, and only that once...
+// with the app hands out a set, logged and mailed without them, and only that once.
 #[laravel::test(app = common::create)]
 async fn a_second_factor_without_recovery_codes_gets_a_set_on_its_next_sign_in(
     app: Application,
@@ -650,7 +650,7 @@ async fn a_hundred_wrong_recovery_codes_lock_them_for_new_devices_only(app: Appl
         .await
         .assert_no_content();
 
-    // New recovery codes count anew, also on new devices...
+    // New recovery codes count anew, also on new devices.
     let fresh = app
         .post("/profile/two-factor/recovery-codes")
         .with_cookies_from(&enabled.session)
@@ -948,7 +948,7 @@ async fn a_manager_is_held_back_in_the_language_of_their_account(app: Applicatio
     update!(ada { locale: "de" }).await?;
     manager("Bob").await?;
 
-    // The package's middleware answers before the application's own sets the request to the account's language...
+    // The package's middleware answers before the application's own sets the request to the account's language.
     for (email, message) in [
         ("ada@example.com", "Richte zuerst die Anmeldung in zwei Schritten ein."),
         ("bob@example.com", "Set up two-step sign-in first."),
@@ -974,7 +974,7 @@ async fn a_manager_reaches_only_the_setup_until_a_second_factor_is_on(app: Appli
         .await
         .assert_redirect_to(route!(common::two_factor_setup)?);
     // ...where the redirect ends: the page itself isn't held back, or it would lead to itself forever; only to look at
-    // it, though, not to send anything to its address...
+    // it, though, not to send anything to its address.
     app.get(route!(common::two_factor_setup)?)
         .with_cookies_from(&session)
         .await
@@ -1316,7 +1316,7 @@ async fn codes_for_many_accounts_share_thirty_tries_a_minute_per_client(app: App
             .json(json!({ "code": "000000" }))
     };
 
-    // Five each, as many as one account allows a client...
+    // Five each, as many as one account allows a client.
     for account in &waiting[..6] {
         for _ in 0..5 {
             assert_refused(&guess(account, [203, 0, 113, 1]).await, WRONG_CODE);
@@ -1395,7 +1395,7 @@ async fn a_stranger_with_the_password_cant_hold_the_owner_back(app: Application)
     let device = known_device(&app, "ada@example.com").await;
     let enabled = enabled(&app, "ada@example.com").await?;
 
-    // One right password, then wrong codes from ever new addresses, until the budget of new devices is spent...
+    // One right password, then wrong codes from ever new addresses, until the budget of new devices is spent.
     let waiting = password_step(&app, "ada@example.com").await;
     let mut refused = 0;
     for stranger in 1..=30 {
@@ -1453,7 +1453,7 @@ async fn wrong_codes_from_a_known_device_spend_nothing(app: Application) -> lara
         .await
         .assert_no_content();
 
-    // From a new device the hundredth spends it...
+    // From a new device the hundredth spends it.
     db::table(TABLE)
         .filter(col("user_id").eq(ada.id))
         .update(values! { totp_failures: 99 })
@@ -1473,7 +1473,7 @@ async fn ten_wrong_codes_in_a_row_make_a_known_device_new(app: Application) -> l
     let mail = mail::fake();
 
     for round in 0..10 {
-        // Within the device's own budget of five a minute...
+        // Within the device's own budget of five a minute.
         if round == 5 {
             app.travel(1.minutes());
         }
@@ -1583,7 +1583,7 @@ async fn a_reset_is_dispatched_with_what_went(app: Application) -> laravel::Resu
     reset(&app, &session, &bob).await.assert_no_content();
     reset(&app, &session, &bob).await.assert_unprocessable();
 
-    // It names what went, never the secret or a code...
+    // It names what went, never the secret or a code.
     let secret = bobs
         .otpauth_url
         .split("secret=")
@@ -1733,7 +1733,7 @@ async fn switching_off_and_on_again_runs_out_after_three_rounds_a_minute(app: Ap
 #[laravel::test(app = common::create)]
 async fn ten_new_sets_of_recovery_codes_an_hour_over_every_address(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
-    // Switching the app on was the first set...
+    // Switching the app on was the first set.
     let session = enabled(&app, "ada@example.com").await?.session;
     let new_codes = async |address: u8| {
         app.post("/profile/two-factor/recovery-codes")

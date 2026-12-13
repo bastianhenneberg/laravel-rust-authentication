@@ -57,7 +57,7 @@ pub(crate) async fn check_digest(digest: &str) -> Breached {
         return Breached::Unknown;
     };
 
-    // Padding lines count 0...
+    // Padding lines count 0, so only a count above it is a breach.
     let found = response.text().lines().any(|line| {
         line.split_once(':').is_some_and(|(candidate, count)| {
             candidate.eq_ignore_ascii_case(suffix) && count.trim().parse::<u64>().is_ok_and(|count| count > 0)

@@ -111,7 +111,7 @@ async fn the_pages_for_guests_show_what_the_settings_offer(app: Application) -> 
         .equals("forgot_password", Value::Null)
         .equals("register", "http://localhost/register");
     app.get("/forgot-password").await.assert_not_found();
-    // There for the link to a first password, without a way to ask for a new one...
+    // There for the link to a first password, without a way to ask for a new one.
     app.get("/reset-password")
         .await
         .assert_inertia()
@@ -136,7 +136,7 @@ async fn the_pages_for_guests_show_what_the_settings_offer(app: Application) -> 
         .equals("redeem", "http://localhost/magic-link/redeem")
         .equals("code", Value::Null)
         .equals("login", "http://localhost/login");
-    // The browser that asked for a link may type the mail's code...
+    // The browser that asked for a link may type the mail's code.
     let asked = app
         .post("/magic-link")
         .json(json!({ "email": "nobody@example.com" }))
@@ -146,7 +146,7 @@ async fn the_pages_for_guests_show_what_the_settings_offer(app: Application) -> 
         .await
         .assert_inertia()
         .equals("code", "http://localhost/magic-link/code");
-    // While mail doesn't go out, no link would arrive...
+    // While mail doesn't go out, no link would arrive, so the login offers none.
     laravel::cache::put(common::MAIL_BROKEN, true, 1.hours()).await?;
     app.get("/login")
         .await
@@ -378,7 +378,7 @@ async fn the_login_says_once_why_a_deactivated_account_was_signed_out(app: Appli
         .assert_inertia()
         .equals("deactivated", false);
 
-    // A session that ends for another reason, such as its twelve hours, or signing out leave nothing to explain...
+    // A session that ends for another reason, such as its twelve hours, or signing out leave nothing to explain.
     let mut busy = bobs;
     for _ in 0..11 {
         app.travel(1.hours());
@@ -404,7 +404,7 @@ async fn the_login_says_once_why_a_deactivated_account_was_signed_out(app: Appli
     Ok(())
 }
 
-// An account whose second factor came over from before the package, with its secret but without its recovery codes...
+// An account whose second factor came over from before the package, with its secret but without its recovery codes.
 #[laravel::test(app = common::create)]
 async fn a_second_factor_without_recovery_codes_shows_its_first_set_before_anything_else(
     app: Application,
@@ -728,7 +728,7 @@ async fn everyones_log_names_each_account_by_its_address_in_one_query(app: Appli
         .await?;
     let queries = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&queries);
-    // The cache sweeps expired entries now and then, by lottery: that is no query of the page...
+    // The cache sweeps expired entries now and then, by lottery: that is no query of the page.
     db::listen(move |query| {
         let swept = query.sql.contains("cache_locks") || query.sql.contains("\"expiration\" <=");
         if !swept {
@@ -742,7 +742,7 @@ async fn everyones_log_names_each_account_by_its_address_in_one_query(app: Appli
     };
 
     let (_, alone) = visit().await;
-    // Written straight to the log, so no work after a sign-in runs while the page is counted...
+    // Written straight to the log, so no work after a sign-in runs while the page is counted.
     for name in ["Bob", "Cleo", "Dan"] {
         let user = User::named(name).await?;
         db::table("authentication_events")

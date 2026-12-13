@@ -45,7 +45,7 @@ pub(crate) async fn failed(user_id: i64) -> laravel::Result<Failure> {
         )
         .await?;
 
-    // Only one request turns the lock on, so the owner hears of it once...
+    // Only one request turns the lock on, so the owner hears of it once.
     let locked_now = db::table(TABLE)
         .filter(col("user_id").eq(user_id))
         .filter(col("password_failures").ge(MOST_FAILURES))

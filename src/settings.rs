@@ -40,7 +40,7 @@ impl Settings {
             .with_two_factor(self.two_factor)
             .with_managers_need_second_factor(self.managers_need_second_factor)
             .with_magic_link(self.magic_link.unwrap_or(current.magic_link()))
-            // `between(5, 15)` lets only a lifetime through...
+            // `between(5, 15)` lets only a lifetime through, so the fallback is never taken.
             .with_magic_link_minutes(self.magic_link_minutes.map_or(current.magic_link_minutes(), |minutes| {
                 LinkLifetime::minutes(minutes).unwrap_or(LinkLifetime::RECOMMENDED)
             }))

@@ -356,7 +356,7 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
         .with_migrations(migrations())
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
-            // The pages are marked in the test binary, not in an `app` crate...
+            // The pages are marked in the test binary, not in an `app` crate.
             auth.discover(env!("CARGO_CRATE_NAME"));
             #[cfg(feature = "ui")]
             auth.discover("laravel_rust_authentication");

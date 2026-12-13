@@ -34,7 +34,7 @@ fn key(user_id: i64) -> String {
 /// Fails while the application shuts down.
 pub(crate) fn check_later<U: AuthenticationUser>(user: &U, digest: String, origin: Origin) -> laravel::Result<()> {
     let user_id = user.auth_id();
-    // The mark holds the password's fingerprint, so a new password sets it aside...
+    // The mark holds the password's fingerprint, so a new password sets it aside.
     let fingerprint = device::digest(user);
 
     laravel::task::background(async move {
@@ -42,7 +42,7 @@ pub(crate) fn check_later<U: AuthenticationUser>(user: &U, digest: String, origi
         if password_rules::judge(answer, Some(user_id), &origin).await? {
             tracing::warn!(user = user_id, "A password that appeared in a data breach signed in.");
             security_log::record(user_id, Kind::KnownPassword, &origin).await?;
-            // A later sign-in with the same password is checked anew anyway...
+            // A later sign-in with the same password is checked anew anyway.
             laravel::cache::put(&key(user_id), fingerprint, 24.hours()).await?;
         }
 

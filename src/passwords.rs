@@ -234,7 +234,7 @@ pub async fn store<U: AuthenticationUser>(
         return throttle::refuse(request, "email", throttled, TooMany::Requests);
     }
 
-    // Not a queued job: the framework makes the token only in a request, and keeps it out of plain job payloads...
+    // Not a queued job: the framework makes the token only in a request, and keeps it out of plain job payloads.
     let email = forgotten.email.as_str().to_owned();
     let contact = (*contact).clone();
     laravel::task::background(async move {
@@ -315,7 +315,8 @@ pub async fn update<U: AuthenticationUser>(
     })
     .await
     .map_err(|error| {
-        // Spent by a parallel reset in the meantime; the framework's message would be another...
+        // Spent by a parallel reset in the meantime; the framework's message would be another, so it answers as an
+        // invalid link.
         if error.is::<InvalidInput>() {
             InvalidInput::new().with("email", chosen.invalid_link()).into()
         } else {
@@ -596,7 +597,7 @@ where
 
     passwords
         .send_reset_link_with(email, async |user, token| {
-            // A deactivated account must not get back in this way...
+            // A deactivated account must not get back in this way.
             if !user.may_sign_in() {
                 return Ok(());
             }

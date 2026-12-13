@@ -225,7 +225,7 @@ impl Methods {
         let stored = feature::value(methods).await?;
         if !feature::active(methods_stored).await? {
             // Noted only once the settings are stored, by this or an earlier read: a request reading them for the first
-            // time at the same moment would otherwise take the note for settings that are gone...
+            // time at the same moment would otherwise take the note for settings that are gone.
             feature::activate(methods_stored).await?;
         }
 
@@ -465,7 +465,7 @@ impl Methods {
         )]
         let Self {
             registration,
-            // Switching it off closes registration, the only thing it guards, so it opens nothing...
+            // Switching it off closes registration, the only thing it guards, so it opens nothing.
             email_verification: _,
             password_reset,
             two_factor,
@@ -473,7 +473,7 @@ impl Methods {
             magic_link,
             magic_link_minutes,
             new_device_mail,
-            // Neither way opens anything: on brings a sign-in with both factors at once, off closes one...
+            // Neither way opens anything: on brings a sign-in with both factors at once, off closes one.
             passkeys: _,
         } = *self;
 
@@ -614,7 +614,7 @@ const UNREADABLE: &str = "unreadable";
 // Kept as plain JSON, so that any JSON reaches `Methods::read`, which reads it setting by setting. The store asks this
 // for settings it doesn't have and for settings it can't read as JSON, and stores what it returns in their place: only
 // where none were ever stored does it give the defaults. Otherwise it answers with a value that closes everything, so
-// no reader fails, not even one that reads every feature at once...
+// no reader fails, not even one that reads every feature at once.
 #[flag(name = "authentication_methods")]
 async fn methods() -> laravel::Result<Option<Value>> {
     if feature::active(methods_stored).await? {

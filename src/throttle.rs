@@ -99,7 +99,7 @@ impl Attempt {
 
     fn of(what: &str, whose: &str, subject: &str, request: &Request, device: Option<&KnownDevice>) -> Self {
         // Counted by the device alone, so a stranger behind the same IP (an office, a shared Wi-Fi) can't hold it up,
-        // and a thief with the cookie gains nothing by changing addresses...
+        // and a thief with the cookie gains nothing by changing addresses.
         if let Some(device) = device {
             return Self {
                 client: format!("authentication:{what}:{}", device.name()),
@@ -125,7 +125,7 @@ impl Attempt {
 
         match &self.budget {
             // The client's budget first: once it ran out, its tries no longer spend the budgets of the addresses it
-            // goes through, which their owners need on a new device...
+            // goes through, which their owners need on a new device.
             Budget::Address { address, every_address } => {
                 if let Some(throttled) = take(every_address, CLIENT_ALL_PER_MINUTE).await? {
                     return Ok(Some(throttled));

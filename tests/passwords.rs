@@ -103,7 +103,7 @@ async fn every_address_gets_the_same_answer(app: Application) -> laravel::Result
 
     forgot(&app, "nobody@example.com").await.assert_status(202);
     forgot(&app, "eve@example.com").await.assert_status(202);
-    // Ada's link goes out after theirs were dealt with...
+    // Ada's link goes out after theirs were dealt with.
     forgot(&app, "ada@example.com").await.assert_status(202);
     mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
     laravel::task::sleep(50.milliseconds()).await;
@@ -114,7 +114,7 @@ async fn every_address_gets_the_same_answer(app: Application) -> laravel::Result
     Ok(())
 }
 
-// A reset link works in any browser, so whoever asks for one doesn't choose its language, unlike a link to sign in...
+// A reset link works in any browser, so whoever asks for one doesn't choose its language, unlike a link to sign in.
 #[laravel::test(app = common::create)]
 async fn a_reset_link_speaks_the_accounts_language_whatever_the_request_asks_for(
     app: Application,
@@ -596,11 +596,11 @@ async fn only_a_manager_who_may_look_after_the_account_sends_its_first_password_
     let other_manager = administrator(&app, "Cleo").await?;
     let mail = mail::fake();
 
-    // Confirmed who she is, but manages no accounts...
+    // Confirmed who she is, but manages no accounts.
     first_password_link_by(&app, "ada@example.com", &newcomer)
         .await
         .assert_forbidden();
-    // A manager, but not of another manager...
+    // A manager, but not of another manager.
     first_password_link_by(&app, "bob@example.com", &other_manager)
         .await
         .assert_forbidden();
@@ -700,7 +700,7 @@ async fn a_first_password_link_from_the_console_works_once_while_resetting_is_sw
         .json(json!({ "email": "newcomer@example.com", "password": NEW_PASSWORD }))
         .await
         .assert_no_content();
-    // Spent, and its account chose its password: no second use, with resetting switched off or on...
+    // Spent, and its account chose its password: no second use, with resetting switched off or on.
     reset(&app, &token, &email, "yet another long enough password")
         .await
         .assert_not_found();
@@ -857,7 +857,7 @@ async fn a_first_password_link_from_the_console_also_works_just_after_a_mailed_o
     let (token, email) = console_link(&app, "newcomer@example.com").await;
     reset(&app, &token, &email, NEW_PASSWORD).await.assert_no_content();
 
-    // The password is chosen: the mailed link opens nothing any more...
+    // The password is chosen: the mailed link opens nothing any more.
     reset(&app, &mailed, &email, "yet another long enough password")
         .await
         .assert_invalid_messages(&[("email", INVALID_LINK)]);
@@ -1009,7 +1009,7 @@ async fn after_a_reset_the_page_with_the_link_is_left_for_good(app: Application)
     let (bob_token, bob_email) = fragment(&mail);
     let chosen = |token: &str, email: &str| json!({ "token": token, "email": email, "password": NEW_PASSWORD, "password_confirmation": NEW_PASSWORD });
 
-    // The page's own visit loads the login as a new document, which keeps neither its policy nor the token...
+    // The page's own visit loads the login as a new document, which keeps neither its policy nor the token.
     let from_the_page = full_page::inertia_visit(app.put("/reset-password").json(chosen(&ada_token, &ada_email))).await;
     full_page::assert_full_page(&from_the_page, "/login");
     assert!(

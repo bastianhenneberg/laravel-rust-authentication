@@ -106,7 +106,7 @@ pub(super) async fn failed<U: AuthenticationUser>(
     .dispatch()
     .await?;
 
-    // Only one request sends the warning of the hour, and only one spends...
+    // Only one request sends the warning of the hour, and only one spends the codes.
     let an_hour_ago = Timestamp::from(laravel::now() - 1.hours());
     let warned = db::table(TABLE)
         .filter(col("user_id").eq(user_id))

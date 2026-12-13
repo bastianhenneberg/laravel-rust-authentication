@@ -35,7 +35,7 @@ pub async fn destroy<U: AuthenticationUser>(
     let Some(sudo) = Sudo::current(&session, &*manager) else {
         return sudo::required(&request);
     };
-    // An account hidden from the manager answers as one that doesn't exist, so trying keys tells nothing...
+    // An account hidden from the manager answers as one that doesn't exist, so trying keys tells nothing.
     let target = match U::find_by_id(user).await? {
         Some(target) if !crate::account::hides(&*manager, user).await? => target,
         _ => return Err(laravel::abort(StatusCode::NOT_FOUND)),
@@ -80,12 +80,12 @@ pub(crate) async fn reset_unchecked<U: AuthenticationUser>(
     let user_id = user.auth_id();
     db::transaction(async |_| {
         // Held first, as adding or removing a passkey and switching the app off hold them first: in another order the
-        // owner removing the last passkey meanwhile would wait for the reset while the reset waits for the owner...
+        // owner removing the last passkey meanwhile would wait for the reset while the reset waits for the owner.
         #[cfg(feature = "passkeys")]
         crate::passkeys::held(user_id).await?;
         let authenticator_app = is_on(user_id).await?;
         forget(user_id).await?;
-        // A lost phone usually takes its passkeys along, and one left behind would sign the stranger in...
+        // A lost phone usually takes its passkeys along, and one left behind would sign the stranger in.
         #[cfg(feature = "passkeys")]
         let passkeys = crate::passkeys::reset(user, by).await?;
         #[cfg(not(feature = "passkeys"))]

@@ -26,7 +26,7 @@ fn sources(folder: &Path) -> std::io::Result<Vec<String>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(folder)? {
         let path = entry?.path();
-        // Without the feature its messages aren't the package's...
+        // Without the feature its messages aren't the package's.
         if cfg!(not(feature = "passkeys")) && path.ends_with("passkeys") {
             continue;
         }
@@ -84,7 +84,7 @@ fn the_readme_has_every_message_in_german() {
     let german = german().expect("the README has the German list as JSON after its marker");
 
     let names: Vec<&str> = MESSAGES.iter().map(|(name, _)| *name).collect();
-    // The README lists every message there is; without the feature, the passkeys' aren't the package's...
+    // The README lists every message there is; without the feature, the passkeys' aren't the package's.
     let listed: Vec<&str> = german
         .keys()
         .map(String::as_str)

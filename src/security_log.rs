@@ -349,7 +349,7 @@ pub async fn visible<U: AuthenticationUser>(
             }
             if let Whose::Account(id) = whose {
                 // A key without an account answers as a hidden one does, so nobody tells the hidden apart by trying
-                // keys...
+                // keys.
                 laravel::abort_if(U::find_by_id(id).await?.is_none(), 404)?;
                 if let Some(hidden) = &reader.hidden {
                     laravel::abort_if(

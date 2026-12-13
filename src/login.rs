@@ -164,7 +164,7 @@ pub async fn attempt<U: AuthenticationUser>(
         return Ok(Attempted::Failed);
     };
 
-    // A known device passes the lock on new devices; the owner's own browser is never locked out...
+    // A known device passes the lock on new devices; the owner's own browser is never locked out.
     let new_device = device.is_none();
     let origin = Origin::of(request);
     if !matches {
@@ -176,7 +176,7 @@ pub async fn attempt<U: AuthenticationUser>(
         return Ok(Attempted::Failed);
     }
     // Asked before anything counts as a success: a known password costs a try like a wrong one, so nothing tells it
-    // apart...
+    // apart.
     if password_rules::is_common_password(password) {
         security_log::record(user.auth_id(), Kind::KnownPassword, &origin).await?;
         if Methods::in_effect().await?.password_reset() {
@@ -187,12 +187,12 @@ pub async fn attempt<U: AuthenticationUser>(
     lockout::succeeded(user.auth_id()).await?;
     let user = rehashed(password, user).await?;
     // Have I Been Pwned answers after the response, so an outage never slows a sign-in down; a password it knows ends
-    // the session on its next request...
+    // the session on its next request.
     if let Some(digest) = password_rules::breach_digest(password).await? {
         known_password::check_later(&user, digest, origin.clone())?;
     }
     // The device's wrong tries in a row end only with every factor: the right password alone would start them anew
-    // before each wrong code...
+    // before each wrong code.
     if two_factor::has_second_factor(user.auth_id()).await? {
         return Ok(Attempted::SecondFactor(SecondFactor::new(user)));
     }
@@ -281,14 +281,15 @@ async fn rehashed<U: AuthenticationUser>(password: &Password, user: U) -> larave
     let Some(stored) = user.auth_password().filter(|stored| hash::needs_rehash(stored)) else {
         return Ok(user);
     };
-    // The sign-in also takes the password in Unicode's normal form; only the password as typed is the one to hash...
+    // The sign-in also takes the password in Unicode's normal form; only the password as typed is the one to hash, so
+    // it is checked once more.
     if password.as_str().len() > hash::MAX_PASSWORD_BYTES || !hash::check(password, stored).await {
         return Ok(user);
     }
 
     let before = device::digest(&user);
     let stronger = hash::make(password).await?;
-    // Only over the hash that was checked: a password set meanwhile stays, and makes the devices new itself...
+    // Only over the hash that was checked: a password set meanwhile stays, and makes the devices new itself.
     let written = db::table("users")
         .filter(col("id").eq(user.auth_id()))
         .filter(col("password").eq(stored.as_str()))

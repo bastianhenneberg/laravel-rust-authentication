@@ -437,7 +437,7 @@ async fn a_confirmation_leaves_the_page_with_the_link_for_good(app: Application)
     register(&app, "alan@example.com", CHOSEN).await;
     let alan = link(&mail);
 
-    // The page's own visit loads the login as a new document, which keeps neither its policy nor the token...
+    // The page's own visit loads the login as a new document, which keeps neither its policy nor the token.
     let from_the_page = full_page::inertia_visit(
         app.put("/register/confirmation")
             .json(json!({ "token": grace, "password": CHOSEN })),

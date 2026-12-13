@@ -87,7 +87,7 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
         let auth = Auth::<U>::from_request_parts(&mut parts, &()).await?;
         let session = Session::from_request_parts(&mut parts, &()).await?;
 
-        // Asking first loads the user, also from a remember cookie, which puts them into the session...
+        // Asking first loads the user, also from a remember cookie, which puts them into the session.
         if let Some(user) = auth.user().await?
             && let Some(signed_in) = session.get::<Value>(SIGNED_IN).filter(|id| !id.is_null())
             && let Some(reason) = self
@@ -100,7 +100,7 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
                 session.flash(sessions::DEACTIVATED, true);
             }
             if reason == KNOWN_PASSWORD {
-                // Ended before the remember cookie below could sign the browser in again...
+                // Ended before the remember cookie below could sign the browser in again.
                 remember::forget_all(user.auth_id()).await?;
                 session.flash(sessions::KNOWN_PASSWORD, true);
                 let passwords = Passwords::<U>::from_request_parts(&mut parts, &()).await?;
@@ -114,7 +114,7 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
 
         let request = Request::from_http(laravel::axum::http::Request::from_parts(parts, body));
         // A browser that stays signed in gets a new session here, also one whose session just ended; not on the way
-        // to signing in anew, which replaces what it remembered...
+        // to signing in anew, which replaces what it remembered.
         let mut renewed = None;
         if !signs_in::<U>(&request)
             && !auth.check().await?
@@ -152,7 +152,7 @@ impl<U: AuthenticationUser> RequireAssurance<U> {
         if !user.may_sign_in() {
             return Ok(Some(MAY_NO_LONGER_SIGN_IN));
         }
-        // On the calendar, so a span in days works too...
+        // On the calendar, so a span in days works too.
         if assurance.signed_in_at < Timestamp::from(laravel::now() - self.longest) {
             return Ok(Some("it lasted as long as a session may"));
         }
@@ -162,7 +162,7 @@ impl<U: AuthenticationUser> RequireAssurance<U> {
             return Ok(Some("the remembered browser that signed it in was ended"));
         }
         // Only a session just signed in asks, so the others cost nothing for it; one signed in with a passkey alone
-        // never typed the password, which then has to change on its next sign-in that does...
+        // never typed the password, which then has to change on its next sign-in that does.
         if assurance.factors != [Factor::Passkey]
             && assurance.signed_in_at >= Timestamp::from(laravel::now() - known_password::fresh())
             && known_password::is_marked(user).await?

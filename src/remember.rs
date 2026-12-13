@@ -110,7 +110,7 @@ pub(crate) async fn restore<U: AuthenticationUser>(request: &Request) -> laravel
         return Ok(Restored::Nobody);
     }
 
-    // Hashes of 64 random characters: the time a comparison takes tells nothing of use...
+    // Hashes of 64 random characters: the time a comparison takes tells nothing of use.
     let presented = hex_of(&verifier);
     let origin = Origin::of(request);
     let crossed = row.previous_verifier_hash.as_deref() == Some(presented.as_str())
@@ -140,7 +140,7 @@ pub(crate) async fn restore<U: AuthenticationUser>(request: &Request) -> laravel
     }
 
     let renewed = laravel::str::random(64);
-    // Only one of two requests with the same cookie renews it; the other signs in with the verifier before...
+    // Only one of two requests with the same cookie renews it; the other still signs in, with the verifier from before.
     let won = db::table(TABLE)
         .filter(col("id").eq(row.id))
         .filter(col("verifier_hash").eq(&presented))

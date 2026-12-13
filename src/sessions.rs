@@ -113,7 +113,7 @@ pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> larave
     }
     .render()
     // A session ended elsewhere, by a theft or an administrator, left the key to the account's pages in this
-    // browser's history; the login is where its next request lands...
+    // browser's history; the login is where its next request lands, so the key is dropped there.
     .clear_history())
 }
 
@@ -188,7 +188,7 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
     let wants_json = request.wants_json();
     let origin = request.origin();
 
-    // A fresh sign-in replaces what this browser remembered, also for another account...
+    // A fresh sign-in replaces what this browser remembered, also for another account.
     remember::forget_this(request).await?;
     let logged_in = verified.login(auth, session).await?;
     if wants_json {
@@ -259,7 +259,7 @@ pub async fn destroy<U: AuthenticationUser>(auth: Auth<U>, request: Request) -> 
         security_log::record(user_id, Kind::SignedOut, &Origin::of(&request)).await?;
         SignedOut { user_id }.dispatch().await?;
     }
-    // Only this browser: others stay signed in, also those that stay signed in...
+    // Only this browser: others stay signed in, also those that stay signed in.
     remember::forget_this(&request).await?;
     auth.logout().await?;
 
@@ -269,7 +269,7 @@ pub async fn destroy<U: AuthenticationUser>(auth: Auth<U>, request: Request) -> 
             .without_cookie(remember::removed()));
     }
 
-    // The pages of the account stay in the browser's history, encrypted with a key the next page drops...
+    // The pages of the account stay in the browser's history, encrypted with a key the next page drops.
     #[cfg(feature = "ui")]
     laravel::inertia::clear_history()?;
     Ok(Redirect::to("/").without_cookie(remember::removed()).into_response())

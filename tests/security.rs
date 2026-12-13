@@ -129,7 +129,7 @@ async fn admin_sees_all_logs(app: Application) -> laravel::Result<()> {
         .assert_unauthorized();
 
     update!(ada { is_admin: true }).await?;
-    // A manager has to have a second factor...
+    // A manager has to have a second factor to reach the log.
     laravel::db::table("authentication_two_factor")
         .insert(laravel::db::values! { user_id: ada.id, confirmed_at: laravel::time::Timestamp::from(laravel::now()) })
         .await?;
@@ -525,7 +525,7 @@ async fn a_hidden_account_stays_out_of_everyones_log(app: Application) -> larave
     let (ada, root, bob) = root_among_managers().await?;
     let json = |user: &User, path: String| app.get(path).acting_as(user).header("accept", "application/json");
 
-    // Ada doesn't see Root's entries, nor who sent Bob his link, only that someone else did...
+    // Ada doesn't see Root's entries, nor who sent Bob his link, only that someone else did.
     let everyone = json(&ada, "/admin/security-log".to_owned()).await;
     everyone.assert_ok();
     assert_eq!(listed(&everyone), [(bob.id, "first_password_link_sent".to_owned())]);
@@ -536,14 +536,14 @@ async fn a_hidden_account_stays_out_of_everyones_log(app: Application) -> larave
     assert!(!everyone.text().contains("203.0.113.9"));
     let hidden = json(&ada, format!("/admin/security-log?user={}", root.id)).await;
     hidden.assert_not_found();
-    // ...and a key without an account answers alike, so trying keys tells nothing...
+    // ...and a key without an account answers alike, so trying keys tells nothing.
     let missing = json(&ada, "/admin/security-log?user=999999".to_owned()).await;
     missing.assert_not_found();
     assert_eq!(missing.json(), hidden.json());
     json(&root, "/admin/security-log?user=999999".to_owned())
         .await
         .assert_not_found();
-    // ...nor does Bob in his own...
+    // ...nor does Bob in his own.
     let bobs = json(&bob, "/profile/security-log".to_owned()).await;
     assert_eq!(bobs.json()["data"][0]["by_user_id"], json!(null));
     assert_eq!(bobs.json()["data"][0]["by_someone_else"], json!(true));
@@ -581,7 +581,7 @@ fn refused(listed: laravel::Result<Vec<SecurityEntry>>) -> Option<u16> {
     listed.err().map(|error| error.status().as_u16())
 }
 
-// What an application lists, such as through MCP, follows the same rule as the pages, from the one function...
+// What an application lists, such as through MCP, follows the same rule as the pages, from the one function.
 #[laravel::test(app = common::create)]
 async fn the_entries_an_application_lists_follow_the_same_rule(app: Application) -> laravel::Result<()> {
     let (ada, root, bob) = root_among_managers().await?;
@@ -616,7 +616,7 @@ async fn the_entries_an_application_lists_follow_the_same_rule(app: Application)
     assert_eq!((all[0].by_user_id, all[0].by_token_id), (Some(root.id), Some(5)));
 
     // ...and a reader the application narrows, such as Root through a token that may not see Root's peers, or a
-    // service account, which has no entries of its own...
+    // service account, which has no entries of its own.
     let peers = laravel::db::table("users")
         .select(["id"])
         .filter(laravel::db::col("id").eq(root.id));

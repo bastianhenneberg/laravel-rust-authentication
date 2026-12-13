@@ -178,7 +178,7 @@ async fn twelve_hours_end_a_session(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
     let signed_in = log_in(&app, 1, "ada@example.com", PASSWORD).await;
 
-    // Busy all along, so the idle limit never strikes...
+    // Busy all along, so the idle limit never strikes.
     let mut last = signed_in;
     for _ in 0..11 {
         app.travel(1.hours());
@@ -332,7 +332,7 @@ async fn a_known_device_has_a_budget_of_its_own(app: Application) -> laravel::Re
     let device = known_device(&app, "ada@example.com").await;
     let events = event::fake();
 
-    // Nine, five a minute as the client's budget allows; none of them counts toward the address or the lock...
+    // Nine, five a minute as the client's budget allows; none of them counts toward the address or the lock.
     for tries in 1..=9 {
         log_in_on(&app, &device, 1, "a wrong password")
             .await
@@ -344,7 +344,7 @@ async fn a_known_device_has_a_budget_of_its_own(app: Application) -> laravel::Re
     assert_eq!(failures(&ada).await?, Some(0));
     log_in(&app, 1, "ada@example.com", PASSWORD).await.assert_no_content();
 
-    // ...and the device is still known...
+    // ...and the device is still known.
     app.travel(1.minutes());
     log_in_on(&app, &device, 1, PASSWORD).await.assert_no_content();
     events.assert_dispatched_where::<SignedIn>(|event| !event.new_device);
@@ -404,7 +404,7 @@ async fn a_stolen_device_cookie_counts_toward_the_hundred(app: Application) -> l
         .assert_unprocessable();
     assert_eq!(failures(&ada).await?, Some(1), "a new device's guess");
 
-    // Locked out at the hundredth, the stolen cookie with the right password gets no further than any new device...
+    // Locked out at the hundredth, the stolen cookie with the right password gets no further than any new device.
     laravel::db::query!("UPDATE authentication_accounts SET password_failures = 100, password_locked_at = now() WHERE user_id = {ada.id}")
         .update()
         .await?;
@@ -969,7 +969,7 @@ async fn a_client_that_ran_out_spends_no_address_budget(app: Application) -> lar
     // The budgets refill as time goes by: a slow run would get a try back before the last one.
     app.freeze_second();
     let ada = User::named("Ada").await?;
-    // Five clients, each past its 30, then five tries each at Ada's address: 25, more than its 20 an hour...
+    // Five clients, each past its 30, then five tries each at Ada's address: 25, more than its 20 an hour.
     for client in 1..=5 {
         for number in 0..30 {
             log_in(
@@ -1019,7 +1019,7 @@ async fn an_unencrypted_device_cookie_from_a_database_dump_is_ignored(app: Appli
     laravel::db::query!("UPDATE authentication_accounts SET password_failures = 100, password_locked_at = now() WHERE user_id = {ada.id}")
         .update()
         .await?;
-    // A dump without APP_KEY holds the hash, so its digest can be worked out...
+    // A dump without APP_KEY holds the hash, so its digest can be worked out.
     let digest = laravel::db::query!(
         "SELECT encode(sha256(convert_to(password, 'UTF8')), 'hex') FROM users WHERE id = {ada.id}"
     )

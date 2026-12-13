@@ -158,7 +158,7 @@ async fn five_confirmations_a_minute_from_one_client(app: Application) -> larave
     let held = confirm(&app, &session, PASSWORD).await;
     held.assert_status(429);
     let seconds = held.header("retry-after").unwrap_or_default();
-    // The message names what was tried too often: a confirmation, not a sign-in...
+    // The message names what was tried too often: a confirmation, not a sign-in.
     assert_eq!(
         held.json()["message"],
         CONFIRMATIONS_THROTTLED.replace(":seconds", seconds)
@@ -182,7 +182,7 @@ async fn a_thief_of_the_session_gets_twenty_tries_an_hour_over_every_address(app
             .assert_status(422);
     }
     confirm_as_thief(&app, &session, 21, PASSWORD).await.assert_status(429);
-    // The owner's own browser, a known device, still confirms...
+    // The owner's own browser, a known device, still confirms.
     confirm(&app, &session, PASSWORD).await.assert_no_content();
 
     Ok(())
@@ -200,7 +200,7 @@ async fn thieves_of_many_sessions_share_thirty_tries_a_minute_per_client(app: Ap
     // The budgets refill as time goes by: a slow run would get a try back before the last one.
     app.freeze_second();
 
-    // Five each, as many as one account allows a client...
+    // Five each, as many as one account allows a client.
     for session in &sessions[..6] {
         for _ in 0..5 {
             confirm_as_thief(&app, session, 1, "a wrong password")
@@ -299,7 +299,7 @@ async fn six_new_passwords_a_minute_from_one_client(app: Application) -> laravel
     User::named("Ada").await?;
     let mut session = confirm(&app, &signed_in(&app, "ada@example.com", 1).await, PASSWORD).await;
     for _ in 0..6 {
-        // A new password renews the session, so the next request carries this answer's cookie...
+        // A new password renews the session, so the next request carries this answer's cookie.
         session = change(&app, &session, NEW_PASSWORD).await;
         session.assert_no_content();
     }

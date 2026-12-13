@@ -221,7 +221,7 @@ async fn a_link_signs_in_once_in_the_browser_that_asked_for_it(app: Application)
     let again = redeem(&app, Some(&asked), &token).await;
     assert_refused(&again, INVALID_LINK);
 
-    // The database keeps the token only as its digest, and the log knows of the link and the sign-in...
+    // The database keeps the token only as its digest, and the log knows of the link and the sign-in.
     let stored = db::table(TABLE)
         .filter(col("user_id").eq(ada.id))
         .value::<String>("token_hash")
@@ -255,7 +255,7 @@ async fn another_browser_is_refused_and_the_link_keeps_working(app: Application)
 
     let asked = ask(&app, "ada@example.com", None).await;
     let token = mailed_token(&mail, 1).await;
-    // A browser without the cookie, and one with another browser's cookie...
+    // A browser without the cookie, and one with another browser's cookie.
     assert_refused(&redeem(&app, None, &token).await, OTHER_BROWSER);
     let other = ask(&app, "nobody@example.com", None).await;
     assert_refused(&redeem(&app, Some(&other), &token).await, OTHER_BROWSER);
@@ -274,7 +274,7 @@ async fn opening_the_link_spends_nothing(app: Application) -> laravel::Result<()
 
     let asked = ask(&app, "ada@example.com", None).await;
     let token = mailed_token(&mail, 1).await;
-    // A mail scanner fetches the link, with or without the browser's cookie; the fragment never reaches the server...
+    // A mail scanner fetches the link, with or without the browser's cookie; the fragment never reaches the server.
     let page = app.get("/magic-link").with_cookies_from(&asked).await;
     page.assert_ok();
     page.assert_header("referrer-policy", "no-referrer");
@@ -350,7 +350,7 @@ async fn only_accounts_that_may_use_a_link_get_one_and_everyone_the_same_answer(
         ask(&app, "nobody@example.com", None).await,
         ask(&app, "bob@example.com", None).await,
         ask(&app, "eve@example.com", None).await,
-        // Ada's link goes out after theirs were dealt with...
+        // Ada's link goes out after theirs were dealt with.
         ask(&app, "ada@example.com", None).await,
     ];
     mailed::mailed::<MagicLinkMail>(&mail, 1).await;
@@ -560,7 +560,7 @@ async fn the_answer_to_a_browser_goes_back_to_the_page_and_says_a_link_may_be_on
 ) -> laravel::Result<()> {
     allow(&app, MagicLink::Everyone, 10).await?;
     let _mail = mail::fake();
-    // The page sends no `Referer`, and the session last saw another page...
+    // The page sends no `Referer`, and the session last saw another page.
     let elsewhere = app.get("/login").await;
 
     let asked = app
@@ -584,7 +584,7 @@ async fn using_a_link_gives_the_session_a_new_id(app: Application) -> laravel::R
     let mail = mail::fake();
     let cookie = laravel::config().session.cookie.clone();
 
-    // Signed in at once, and on the way to the code...
+    // Signed in at once, and on the way to the code.
     for (nth, email) in [(1, "ada@example.com"), (2, "bob@example.com")] {
         let asked = ask(&app, email, None).await;
         let token = mailed_token(&mail, nth).await;
@@ -655,7 +655,7 @@ async fn signing_in_with_a_link_leaves_its_page_for_good(app: Application) -> la
             .with_cookies_from(asked)
     };
 
-    // Signed in, or on to the second factor: either page loads as a new document, without the link's policy...
+    // Signed in, or on to the second factor: either page loads as a new document, without the link's policy.
     let signed_in = visit(&ada_asked, &ada_token).await;
     full_page::assert_full_page(&signed_in, "/home");
     assert_eq!(signed_in_as(&app, &signed_in).await, "signed in as Ada");
@@ -693,7 +693,7 @@ async fn the_mails_code_signs_in_once_in_the_browser_that_asked(app: Application
                     .contains("If you didn't ask for a link, someone else typed your address. Give the code to no one")
         })
     });
-    // Typed as the mail shows it, or as a reader splits it...
+    // Typed as the mail shows it, or as a reader splits it.
     let spaced = format!("{} {}", &code[..3], &code[3..]);
 
     let signed_in = type_code(&app, Some(&asked), &spaced).await;
@@ -705,7 +705,7 @@ async fn the_mails_code_signs_in_once_in_the_browser_that_asked(app: Application
         INVALID_LINK,
     );
 
-    // The database keeps the code only with the browser's cookie in its digest...
+    // The database keeps the code only with the browser's cookie in its digest.
     let stored = db::table(TABLE)
         .filter(col("user_id").eq(ada.id))
         .value::<String>("code_hash")
@@ -736,7 +736,7 @@ async fn a_code_signs_in_no_other_browser(app: Application) -> laravel::Result<(
 
     let asked = ask(&app, "ada@example.com", None).await;
     let code = mailed_code(&mail, 1).await;
-    // A browser that asked for nothing, and one that asked for a link of its own...
+    // A browser that asked for nothing, and one that asked for a link of its own.
     assert_code_refused(&type_code(&app, None, &code).await, CODE_IN_OTHER_BROWSER);
     let other = ask(&app, "nobody@example.com", None).await;
     assert_code_refused(&type_code(&app, Some(&other), &code).await, INVALID_CODE);
@@ -755,7 +755,7 @@ async fn a_browser_tries_a_code_at_its_newest_link_only(app: Application) -> lar
     let cy = User::named("Cy").await?;
     let mail = mail::fake();
 
-    // One browser asks for links to three addresses, one after the other...
+    // One browser asks for links to three addresses, one after the other.
     let asked = ask(&app, "ada@example.com", None).await;
     let ada_code = code_mailed_to(&mail, 1, "ada@example.com").await;
     ask(&app, "bob@example.com", Some(&asked)).await.assert_status(202);
@@ -781,7 +781,7 @@ async fn a_browser_tries_a_code_at_its_newest_link_only(app: Application) -> lar
         assert_eq!(kinds_of(other).await?, [Kind::MagicLinkSent]);
     }
 
-    // So the code of an older link no longer signs in there, while its link still does...
+    // So the code of an older link no longer signs in there, while its link still does.
     assert_code_refused(&type_code(&app, Some(&asked), &ada_code).await, INVALID_CODE);
     let signed_in = redeem(&app, Some(&asked), &token_of(&link_to(&mail, "ada@example.com"))).await;
     signed_in.assert_no_content();
@@ -811,7 +811,7 @@ async fn a_try_takes_the_same_statements_however_many_links_and_for_an_address_w
     let statements = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&statements);
     db::listen(move |query| seen.lock().unwrap().push(query.sql.clone()));
-    // Every statement of a wrong try, also the log after the answer...
+    // Every statement of a wrong try, also the log after the answer.
     let mut tries = Vec::new();
     for (browser, logged_for) in [(&one, Some(&ada)), (&many, Some(&cy)), (&none, None)] {
         statements.lock().unwrap().clear();
@@ -824,7 +824,7 @@ async fn a_try_takes_the_same_statements_however_many_links_and_for_an_address_w
         }
         tries.push(statements.lock().unwrap().clone());
     }
-    // Leaving out what this test reads while it waits, and the client's count, which its earlier tries changed...
+    // Leaving out what this test reads while it waits, and the client's count, which its earlier tries changed.
     let tries: Vec<Vec<String>> = tries
         .into_iter()
         .map(|statements| {
@@ -931,7 +931,7 @@ async fn a_hundred_wrong_codes_in_a_row_stop_the_accounts_codes_until_a_link_sig
     let asked = ask(&app, "ada@example.com", None).await;
     let code = mailed_code(&mail, 1).await;
     assert_code_refused(&type_code(&app, Some(&asked), &other_than(&code)).await, INVALID_CODE);
-    // The stop is in the log once the answer is there, not only some time after it...
+    // The stop is in the log once the answer is there, not only some time after it.
     assert_eq!(
         kinds_of(&ada).await?,
         [Kind::MagicLinkSent, Kind::MagicCodeFailed, Kind::MagicCodesStopped]
@@ -942,7 +942,7 @@ async fn a_hundred_wrong_codes_in_a_row_stop_the_accounts_codes_until_a_link_sig
             && queued.subject() == "Codes from the mail stopped"
             && queued.text().is_some_and(|text| text.contains("100 times in a row"))
     });
-    // Even the right code of a new link, from another browser...
+    // Even the right code of a new link, from another browser.
     app.travel(61.seconds());
     let again = ask(&app, "ada@example.com", None).await;
     let new_code = mailed_code(&mail, 2).await;
@@ -1091,7 +1091,7 @@ async fn a_code_signs_in_only_while_the_settings_and_the_account_allow_it(app: A
     let bob_code = mailed_code(&mail, 2).await;
     allow(&app, MagicLink::Off, 10).await?;
     type_code(&app, Some(&ada), &ada_code).await.assert_not_found();
-    // Ada has no second factor, and Bob may no longer sign in...
+    // Ada has no second factor, and Bob may no longer sign in.
     allow(&app, MagicLink::WithSecondFactor, 10).await?;
     assert_code_refused(&type_code(&app, Some(&ada), &ada_code).await, INVALID_CODE);
     allow(&app, MagicLink::Everyone, 10).await?;
@@ -1116,7 +1116,7 @@ async fn a_code_that_cant_be_one_is_refused_without_a_try(app: Application) -> l
         .await;
     missing.assert_unprocessable();
     assert!(missing.json()["errors"]["code"][0].is_string());
-    // Six digits are refused too: a code mailed before codes had eight no longer signs in, its link still does...
+    // Six digits are refused too: a code mailed before codes had eight no longer signs in, its link still does.
     for typed in ["1234567", "123456789", "1234567a", "١٢٣٤٥٦٧٨", "123456"] {
         assert_code_refused(&type_code(&app, Some(&asked), typed).await, INVALID_CODE);
     }
@@ -1232,7 +1232,7 @@ async fn an_account_without_a_language_gets_the_link_in_the_language_of_the_requ
 }
 
 // The header is matched against the package's two languages, never taken as it is: by quality, and English for
-// anything that asks for neither, also for rubbish and for a header far longer than a browser sends...
+// anything that asks for neither, also for rubbish and for a header far longer than a browser sends.
 #[laravel::test(app = common::create)]
 async fn the_request_language_is_one_of_the_packages_whatever_the_header_holds(
     app: Application,

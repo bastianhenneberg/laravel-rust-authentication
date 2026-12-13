@@ -38,7 +38,7 @@ async fn a_framework_remember_cookie_signs_nobody_in(app: Application) -> larave
         .cookie("remember_web")
         .expect("the framework sets its remember cookie");
 
-    // A browser that comes back later brings the remember cookie, but no session...
+    // A browser that comes back later brings the remember cookie, but no session.
     let back = app.get("/home").cookie("remember_web", &remembered).await;
     back.assert_redirect_to("/login").assert_guest();
     back.assert_cookie_expired("remember_web");

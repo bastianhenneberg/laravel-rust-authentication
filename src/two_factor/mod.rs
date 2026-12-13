@@ -575,14 +575,14 @@ pub async fn update<U: AuthenticationUser>(
         invalid!(code => WRONG_CODE);
     };
     // A right code clears the budget of codes, so switching off and on again would make new recovery codes without
-    // end: they count toward the budget of new sets, which success leaves alone...
+    // end: they count toward the budget of new sets, which success leaves alone.
     if let Some(throttled) = new_set_budget(request, user_id).await? {
         return throttle::refuse(request, "code", throttled, TooMany::Requests);
     }
 
     let new_codes = codes::NewCodes::hashed().await?;
     let recovery_codes = db::transaction(async |_| {
-        // Exactly the secret the code was checked against: a setup started meanwhile replaced it...
+        // Exactly the secret the code was checked against: a setup started meanwhile replaced it.
         let now = Timestamp::from(laravel::now());
         let confirmed = db::table(TABLE)
             .filter(col("user_id").eq(user_id))
@@ -608,7 +608,7 @@ pub async fn update<U: AuthenticationUser>(
     attempt.succeeded().await?;
 
     revoke::end_other_sessions(user_id, &session).await?;
-    // A browser that stays signed in signed in without the new factor...
+    // A browser that stays signed in signed in without the new factor, so it has to sign in again.
     remember::forget_all(user_id).await?;
     changed(
         &*user,
@@ -643,7 +643,7 @@ pub async fn destroy<U: AuthenticationUser>(
     };
     let user_id = user.auth_id();
     let throttled = db::transaction(async |_| {
-        // The account's passkeys are held, as removing one holds them, so neither counts on the other factor staying...
+        // The account's passkeys are held, as removing one holds them, so neither counts on the other factor staying.
         #[cfg(feature = "passkeys")]
         let passkeys = !passkeys::held(user_id).await?.is_empty();
         #[cfg(not(feature = "passkeys"))]
@@ -659,7 +659,7 @@ pub async fn destroy<U: AuthenticationUser>(
             return Ok(None);
         }
         // The recovery codes go with the last factor, and the next one brings a new set: counted here, where they go,
-        // so going round costs a set however its requests overtake one another...
+        // so going round costs a set however its requests overtake one another.
         if let Some(throttled) = new_set_budget(&request, user_id).await? {
             return Ok(Some(throttled));
         }
@@ -749,7 +749,7 @@ async fn new_set<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::R
     let user_id = user.auth_id();
     let new_codes = codes::NewCodes::hashed().await?;
     let recovery_codes = db::transaction(async |_| {
-        // New codes are a new authenticator: their count starts anew...
+        // New codes are a new authenticator: their count starts anew.
         db::table(TABLE)
             .filter(col("user_id").eq(user_id))
             .update(values! { recovery_failures: 0, recovery_spent_at: None::<Timestamp> })
