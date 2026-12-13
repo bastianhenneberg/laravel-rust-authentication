@@ -639,7 +639,8 @@ Seiten zur neuen Version passen; `assert_ui_current` schlägt fehl, bis du es ge
 - `laravel-rust-localization` auf `0.5` und mit `mcp` `laravel-rust-mcp-access` auf `0.9` im selben Schritt anheben.
 - `laravel migrate` ausführen: Eine neue Spalte `authentication_remembered_devices.session_id` hält fest, welche
   Sitzung ein gemerkter Browser hält; das Beenden dieser Sitzung in der Geräteliste beendet auch das „Angemeldet
-  bleiben“ des Browsers.
+  bleiben“ des Browsers. Bis dahin schlägt jede Anfrage eines gemerkten Browsers fehl, also vor dem ersten Request
+  der neuen Version migrieren.
 - Umbenannt: `check_breached_passwords(false)` heißt `without_breached_password_check()`,
   `refuse_unchecked_passwords(true)` heißt `refuse_unchecked_passwords()`, und `Reader::new(..)` heißt
   `Reader::account(id)` oder `Reader::manager(Option<i64>)`, mit `.hiding(..)`. `Verified::stay_signed_in(bool)` und

@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Runs the steps of CI's Rust and Core alone jobs with the Rust they use, .github/rust-version, in the official
-# rust image, against a Postgres 18 of its own as CI's service, and the tests again on MySQL 8.4, MariaDB 11.8 and
-# SQLite as its Tests on … jobs. The local toolchain may be another one, and a newer
-# clippy finds what an older one doesn't. `scripts/rust-like-ci.sh 1.101.0` tries another version, as before
-# raising .github/rust-version. Run it on a clean checkout: `cargo package` refuses uncommitted changes.
+# Runs the steps of CI's Rust and Core alone jobs with the Rust they use, .github/rust-version, in the official rust
+# image, against a Postgres 18 of its own as CI's service, and the tests again on MySQL 8.4, MariaDB 11.8 and SQLite as
+# its Tests on … jobs. The local toolchain may be another one, and a newer clippy finds what an older one doesn't.
+# `scripts/rust-like-ci.sh 1.101.0` tries another version, as before raising .github/rust-version. Run it on a clean
+# checkout: `cargo package` refuses uncommitted changes.
 #
 # Downloads and builds are kept in ~/.cache/laravel-rust-authentication-ci/<version>, owned by you; delete the folder to free
 # the space. The databases and their network are removed at the end.
 set -euo pipefail
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+"$root/scripts/check-spelling.sh"
 version=${1:-$(cat "$root/.github/rust-version")}
 image="laravel-rust-authentication-ci:$version"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/laravel-rust-authentication-ci/$version"

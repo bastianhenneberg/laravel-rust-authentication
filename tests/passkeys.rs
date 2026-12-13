@@ -1987,3 +1987,74 @@ async fn passkey_ids(user_id: i64) -> laravel::Result<Vec<i64>> {
         .map(|(id,)| id)
         .collect())
 }
+
+// A change that meets another in a deadlock is started over, on Postgres, by the one the database cancels. Switching
+// off the last second factor takes the recovery codes along and costs the account a set of its budget once, however
+// often its transaction starts.
+#[laravel::test(app = own_database::database_server)]
+async fn switching_off_again_after_a_deadlock_spends_one_set(_server: Application) -> laravel::Result<()> {
+    if db::default_connection()?.driver() != db::Driver::Postgres {
+        return Ok(());
+    }
+    let (app, database) = own_database::on_own_database("passkey_deadlock_budget", &[]).await?;
+    store_methods(&app, Methods::default().with_passkeys(true)).await?;
+    let ada = app.scope(async || User::named("Ada").await).await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    app_on(&app, &session).await;
+    app.scope(async || {
+        db::table("authentication_passkey_handles")
+            .insert(values! { user_id: ada.id, handle: "00000000-0000-4000-8000-000000000000" })
+            .await
+    })
+    .await?;
+
+    // The test holds the app's row; the request holds the handle and waits for that row; the test then waits for the
+    // handle. Postgres cancels the request, which waited first.
+    let crossed = app.scope(async || {
+        db::transaction(async |_| {
+            db::table("authentication_two_factor")
+                .filter(col("user_id").eq(ada.id))
+                .select(["user_id"])
+                .lock_for_update()
+                .get::<(i64,)>()
+                .await?;
+            own_database::wait_for_lock_waits(1, 100).await?;
+            db::table("authentication_passkey_handles")
+                .filter(col("user_id").eq(ada.id))
+                .select(["user_id"])
+                .lock_for_update()
+                .get::<(i64,)>()
+                .await?;
+            Ok(())
+        })
+        .await
+    });
+    let switched_off = async {
+        laravel::task::sleep(50.milliseconds()).await;
+        app.delete("/profile/two-factor")
+            .with_cookies_from(&session)
+            .json(json!({}))
+            .await
+    };
+    let (crossed, switched_off) = laravel::task::join!(crossed, switched_off);
+    crossed?;
+
+    switched_off.assert_no_content();
+    let left = app
+        .scope(async || {
+            laravel::rate_limit::attempt(
+                &format!("authentication:recovery-codes-account:{}", ada.id),
+                laravel::rate_limit::Limit::per_hour(10),
+            )
+            .await
+        })
+        .await?
+        .map(|quota| quota.remaining());
+    assert_eq!(
+        left.ok(),
+        Some(8),
+        "switching off took one set, and the first left nine"
+    );
+
+    database.drop_now().await
+}

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Fails on British spellings in the code, its docs, its pages and the README, which are written in US English. The
 # changelog keeps what earlier releases said; the list of common passwords is data; webauthn-rs names its feature
-# `danger-allow-state-serialisation`, HTML its attribute `aria-labelledby`, and the frontend's translation test looks
-# for British spellings itself.
+# `danger-allow-state-serialisation`, HTML its attribute `aria-labelledby`, the README the translation key
+# `passkeys.cancelled` that 0.15 renamed, and the frontend's translation test looks for British spellings itself.
 set -euo pipefail
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
@@ -15,7 +15,7 @@ british+='misspelt|whilst'
 
 if git grep -n -i -E "$british" -- src tests resources/js README.md Cargo.toml \
     ':!src/common_passwords.txt' ':!resources/js/tests/pages/i18n.test.ts' |
-    grep -v -e 'danger-allow-state-serialisation' -e 'aria-labelledby'; then
+    grep -v -e 'danger-allow-state-serialisation' -e 'aria-labelledby' -e 'passkeys\.cancelled'; then
     echo "British spelling above: write it in US English." >&2
     exit 1
 fi

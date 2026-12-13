@@ -564,7 +564,7 @@ export function useTranslation() {
             t: (key: MessageKey, replace: Record<string, string | number> = {}) =>
                 (shared(translations, key) ?? (messages[language] ?? en)[key]).replace(
                     /:(\w+)/g,
-                    (placeholder, name: string) => (name in replace ? String(replace[name]) : placeholder),
+                    (placeholder, name: string) => (Object.hasOwn(replace, name) ? String(replace[name]) : placeholder),
                 ),
             /** A moment as the reader's language writes it. */
             when: (moment: string) =>

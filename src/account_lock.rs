@@ -13,7 +13,8 @@ pub const BUSY: &str = "This account was changed by another request at the same 
 ///
 /// Postgres and MySQL hold the account with row locks, so the later request waits; SQLite has none, and cancels the
 /// later of two writers at once instead, so the pause gives the other time to finish. `change` may only write to the
-/// database: the framework holds back events until the commit, but anything else would happen once for every attempt.
+/// database: the framework holds back events until the commit (only a listener registered with `at_dispatch` runs on
+/// every attempt), but anything else would happen once for every attempt.
 pub(crate) async fn holding_the_account<T, F>(change: F) -> laravel::Result<T>
 where
     F: AsyncFnOnce(&mut Transaction<'_>) -> laravel::Result<T> + Clone,

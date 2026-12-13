@@ -603,6 +603,7 @@ can bring migrations, and with `ui` run `laravel authentication:ui` again, so th
 - Raise `laravel-rust-localization` to `0.5` and, with `mcp`, `laravel-rust-mcp-access` to `0.9` in the same step.
 - Run `laravel migrate`: a new column `authentication_remembered_devices.session_id` notes which session a
   remembered browser holds; ending that session in the list of devices ends the browser's staying signed in too.
+  Until then every request of a remembered browser fails, so migrate before the new version serves requests.
 - Renamed: `check_breached_passwords(false)` is `without_breached_password_check()`,
   `refuse_unchecked_passwords(true)` is `refuse_unchecked_passwords()`, and `Reader::new(..)` is
   `Reader::account(id)` or `Reader::manager(Option<i64>)`, with `.hiding(..)`. `Verified::stay_signed_in(bool)` and

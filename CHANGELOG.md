@@ -33,8 +33,8 @@ for guessing, and an ended session that stays ended.
 
 - Ending a session in the list of devices also ends its browser's staying signed in. Before, a browser that stayed
   signed in came straight back with its remember cookie, for up to 30 days (OWASP ASVS 7.5.2).
-- Signing in and confirming a password count 300 tries an hour per client over every address, besides the 30 a
-  minute: a client that keeps to the minute gets about 7,200 tries a day instead of 43,200.
+- Signing in, confirming a password and second-factor codes count 300 tries an hour per client over every address,
+  besides the 30 a minute: a client that keeps to the minute gets about 7,200 tries a day instead of 43,200.
 - Every stored hash is compared in constant time.
 - A token is drawn with an error instead of a panic when the system has no randomness.
 
