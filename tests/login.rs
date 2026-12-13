@@ -59,8 +59,9 @@ fn held_up(response: &TestResponse) -> bool {
 }
 
 async fn failures(user: &User) -> laravel::Result<Option<i64>> {
-    laravel::db::query!("SELECT password_failures::bigint FROM authentication_accounts WHERE user_id = {user.id}")
-        .scalar::<i64>()
+    laravel::db::table("authentication_accounts")
+        .filter(laravel::db::col("user_id").eq(user.id))
+        .value::<i64>("password_failures")
         .await
 }
 
@@ -405,8 +406,9 @@ async fn a_stolen_device_cookie_counts_toward_the_hundred(app: Application) -> l
     assert_eq!(failures(&ada).await?, Some(1), "a new device's guess");
 
     // Locked out at the hundredth, the stolen cookie with the right password gets no further than any new device.
-    laravel::db::query!("UPDATE authentication_accounts SET password_failures = 100, password_locked_at = now() WHERE user_id = {ada.id}")
-        .update()
+    laravel::db::table("authentication_accounts")
+        .filter(laravel::db::col("user_id").eq(ada.id))
+        .update(laravel::db::values! { password_failures: 100, password_locked_at: laravel::time::Timestamp::from(laravel::now()) })
         .await?;
     app.travel(1.hours());
     log_in_on(&app, &device, 2, PASSWORD)
@@ -609,15 +611,28 @@ fn stronger_hashing() -> Application {
         .create()
 }
 
+/// The SHA-256 of the password hash `user` has now, as the package keeps it for a known device.
+async fn password_digest(user: &User) -> laravel::Result<String> {
+    let stored = laravel::db::table("users")
+        .filter(laravel::db::col("id").eq(user.id))
+        .value::<String>("password")
+        .await?;
+
+    Ok(laravel_rust_support::sha256_hex(stored.unwrap_or_default()))
+}
+
 /// Makes the browser `device` names known for `user` with the password hash they have now, as a sign-in before did.
 async fn known_since_before(user: &User, device: &str) -> laravel::Result<String> {
-    laravel::db::query!(
-        "INSERT INTO authentication_accounts (user_id, device_key, password_digest, created_at, updated_at)
-            SELECT id, 'the-key', encode(sha256(convert_to(password, 'UTF8')), 'hex'), now(), now()
-            FROM users WHERE id = {user.id}"
-    )
-    .insert()
-    .await?;
+    let now = laravel::time::Timestamp::from(laravel::now());
+    laravel::db::table("authentication_accounts")
+        .insert(laravel::db::values! {
+            user_id: user.id,
+            device_key: "the-key",
+            password_digest: password_digest(user).await?,
+            created_at: now,
+            updated_at: now,
+        })
+        .await?;
 
     Ok(format!("{device}:{}:the-key", user.id))
 }
@@ -677,7 +692,8 @@ async fn while_the_password_changes(
 ) -> laravel::Result<TestResponse> {
     let locked = AtomicBool::new(false);
     let held = app.scope(async || {
-        db::transaction(async |_| {
+        // SQLite holds no row, so there the change starts over once the sign-in wrote.
+        db::transaction_with_attempts(3, async |_| {
             db::table("users")
                 .filter(col("id").eq(user_id))
                 .select(["id"])
@@ -685,20 +701,7 @@ async fn while_the_password_changes(
                 .get::<(i64,)>()
                 .await?;
             locked.store(true, Ordering::SeqCst);
-            let watching = db::default_connection()?.outside_transaction();
-            for _ in 0..150 {
-                let waiting = watching
-                    .query(
-                        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() \
-                         AND wait_event_type = 'Lock'",
-                    )
-                    .scalar::<i64>()
-                    .await?;
-                if waiting == Some(1) {
-                    break;
-                }
-                laravel::task::sleep(20.milliseconds()).await;
-            }
+            own_database::wait_for_lock_waits(1, 150).await?;
             db::table("users")
                 .filter(col("id").eq(user_id))
                 .update(values! { password: password.as_str() })
@@ -767,9 +770,13 @@ async fn a_password_set_while_the_old_one_signs_in_stays(_server: Application) -
     database.drop_now().await?;
     assert_eq!(stored, newer.as_str(), "the new password stays");
     assert!(digest.is_some(), "the browser was known before");
-    assert_eq!(
-        digest_after, digest,
-        "the devices keep the old password's digest, so the new password makes them new"
+    // Where the database holds the row, the sign-in waits and finds a password it didn't check; SQLite holds none, so
+    // there the sign-in may store its stronger hash first, and the change comes after. Either way the devices know
+    // another password's digest, so the new password makes them new.
+    assert_ne!(
+        digest_after,
+        Some(laravel_rust_support::sha256_hex(newer.as_str())),
+        "the devices don't know the new password's digest"
     );
 
     Ok(())
@@ -781,8 +788,9 @@ async fn a_password_set_around_the_package_makes_devices_new_and_lifts_the_lock(
 ) -> laravel::Result<()> {
     let mut ada = User::named("Ada").await?;
     let device = known_device(&app, "ada@example.com").await;
-    laravel::db::query!("UPDATE authentication_accounts SET password_failures = 100, password_locked_at = now() WHERE user_id = {ada.id}")
-        .update()
+    laravel::db::table("authentication_accounts")
+        .filter(laravel::db::col("user_id").eq(ada.id))
+        .update(laravel::db::values! { password_failures: 100, password_locked_at: laravel::time::Timestamp::from(laravel::now()) })
         .await?;
     update!(ada {
         password: laravel::hash::make("a new long enough password").await?
@@ -806,12 +814,16 @@ async fn a_password_set_around_the_package_makes_devices_new_and_lifts_the_lock(
 #[laravel::test(app = common::create)]
 async fn a_made_up_device_cookie_lifts_no_lock(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
-    laravel::db::query!(
-        "INSERT INTO authentication_accounts (user_id, password_failures, password_locked_at, created_at, updated_at)
-            VALUES ({ada.id}, 100, now(), now(), now())"
-    )
-    .insert()
-    .await?;
+    let now = laravel::time::Timestamp::from(laravel::now());
+    laravel::db::table("authentication_accounts")
+        .insert(laravel::db::values! {
+            user_id: ada.id,
+            password_failures: 100,
+            password_locked_at: now,
+            created_at: now,
+            updated_at: now,
+        })
+        .await?;
 
     let made_up = format!("browser:{}:a-guessed-key", ada.id);
     let response = log_in_on(&app, &made_up, 1, PASSWORD).await;
@@ -826,8 +838,9 @@ async fn a_made_up_device_cookie_lifts_no_lock(app: Application) -> laravel::Res
 async fn a_right_password_refused_is_logged(app: Application) -> laravel::Result<()> {
     let mut ada = User::named("Ada").await?;
     log_in(&app, 1, "ada@example.com", "a wrong password").await;
-    laravel::db::query!("UPDATE authentication_accounts SET password_failures = 100, password_locked_at = now() WHERE user_id = {ada.id}")
-        .update()
+    laravel::db::table("authentication_accounts")
+        .filter(laravel::db::col("user_id").eq(ada.id))
+        .update(laravel::db::values! { password_failures: 100, password_locked_at: laravel::time::Timestamp::from(laravel::now()) })
         .await?;
     let events = event::fake();
 
@@ -892,6 +905,38 @@ async fn one_client_tries_thirty_addresses_a_minute_in_all(app: Application) -> 
         .assert_guest();
 
     log_in(&app, 2, "ada@example.com", PASSWORD).await.assert_no_content();
+
+    Ok(())
+}
+
+// ...and a client that keeps to the minute's 30 runs out within the twelfth minute: the hour's 300 refill one every
+// twelve seconds, so about 7,200 a day get through instead of 43,200.
+#[laravel::test(app = common::create)]
+async fn one_client_tries_three_hundred_addresses_an_hour_in_all(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    User::named("Ada").await?;
+    let mut tries = 0;
+    let held_up_after = 'minutes: loop {
+        // Never more than the minute allows: what holds the client up is the hour.
+        for _ in 0..30 {
+            tries += 1;
+            let response = log_in(&app, 1, &format!("person{tries}@example.com"), "a leaked password").await;
+            if held_up(&response) {
+                break 'minutes tries;
+            }
+            assert!(failed(&response));
+        }
+        assert!(tries < 360, "{tries} tries in twelve minutes");
+        app.travel(1.minutes());
+    };
+
+    assert!(held_up_after > 300, "held up after {held_up_after}");
+    log_in(&app, 1, "ada@example.com", PASSWORD).await.assert_status(429);
+    log_in(&app, 2, "ada@example.com", PASSWORD).await.assert_no_content();
+    app.travel(1.hours());
+    assert!(failed(
+        &log_in(&app, 1, "nobody@example.com", "a leaked password").await
+    ));
 
     Ok(())
 }
@@ -1016,16 +1061,12 @@ async fn a_login_from_a_sibling_subdomain_is_refused(app: Application) -> larave
 async fn an_unencrypted_device_cookie_from_a_database_dump_is_ignored(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     log_in(&app, 1, "ada@example.com", "a wrong password").await;
-    laravel::db::query!("UPDATE authentication_accounts SET password_failures = 100, password_locked_at = now() WHERE user_id = {ada.id}")
-        .update()
+    laravel::db::table("authentication_accounts")
+        .filter(laravel::db::col("user_id").eq(ada.id))
+        .update(laravel::db::values! { password_failures: 100, password_locked_at: laravel::time::Timestamp::from(laravel::now()) })
         .await?;
     // A dump without APP_KEY holds the hash, so its digest can be worked out.
-    let digest = laravel::db::query!(
-        "SELECT encode(sha256(convert_to(password, 'UTF8')), 'hex') FROM users WHERE id = {ada.id}"
-    )
-    .scalar::<String>()
-    .await?
-    .unwrap_or_default();
+    let digest = password_digest(&ada).await?;
 
     app.post("/login")
         .with_ip([198, 51, 100, 9])

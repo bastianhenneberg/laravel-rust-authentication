@@ -4,7 +4,6 @@
 //! Before resetting, make sure who asks: call them back on a number you know, or see them in person. Whoever resets
 //! for a stranger hands the account to anyone who knows its password.
 
-use laravel::db;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
@@ -78,7 +77,7 @@ pub(crate) async fn reset_unchecked<U: AuthenticationUser>(
     origin: &Origin,
 ) -> laravel::Result<()> {
     let user_id = user.auth_id();
-    db::transaction(async |_| {
+    crate::account_lock::holding_the_account(async |_| {
         // Held first, as adding or removing a passkey and switching the app off hold them first: in another order the
         // owner removing the last passkey meanwhile would wait for the reset while the reset waits for the owner.
         #[cfg(feature = "passkeys")]

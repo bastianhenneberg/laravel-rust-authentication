@@ -987,6 +987,30 @@ async fn a_manager_reaches_only_the_setup_until_a_second_factor_is_on(app: Appli
     );
     app.get("/why-two-factor").with_cookies_from(&session).await.assert_ok();
     assert_eq!(status(&app, &session).await["state"], "off");
+    // A browser that follows a link goes to the setup; a script or an image gets no page in its place...
+    app.get("/home")
+        .with_cookies_from(&session)
+        .header("accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+        .await
+        .assert_redirect_to(route!(common::two_factor_setup)?);
+    for asset in ["*/*", "image/avif,image/webp,*/*;q=0.8"] {
+        app.get("/home")
+            .with_cookies_from(&session)
+            .header("accept", asset)
+            .await
+            .assert_forbidden();
+    }
+    // ...and the developer tools, in a debug build, have a sign-in of their own.
+    let devtools = app
+        .get("/_devtools/launcher.js")
+        .with_cookies_from(&session)
+        .header("accept", "*/*")
+        .await;
+    if cfg!(debug_assertions) {
+        devtools.assert_ok();
+    } else {
+        devtools.assert_forbidden();
+    }
 
     let enabled = enabled(&app, "ada@example.com").await?;
 

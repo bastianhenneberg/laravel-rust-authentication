@@ -250,12 +250,16 @@ async fn a_deactivated_account_gets_no_new_password(app: Application) -> laravel
 #[laravel::test(app = common::create)]
 async fn a_reset_lifts_the_password_lock(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
-    laravel::db::query!(
-        "INSERT INTO authentication_accounts (user_id, password_failures, password_locked_at, created_at, updated_at)
-            VALUES ({ada.id}, 100, now(), now(), now())"
-    )
-    .insert()
-    .await?;
+    let now = laravel::time::Timestamp::from(laravel::now());
+    laravel::db::table("authentication_accounts")
+        .insert(laravel::db::values! {
+            user_id: ada.id,
+            password_failures: 100,
+            password_locked_at: now,
+            created_at: now,
+            updated_at: now,
+        })
+        .await?;
     let mail = mail::fake();
     forgot(&app, "ada@example.com").await;
     mailed::mailed::<ResetPasswordLink>(&mail, 1).await;

@@ -16,8 +16,8 @@ einem Link per Mail und Passkeys. [English](README.md)
   falsches Passwort (OWASP ASVS 6.3.8). Nur ein Hash mit mehr Runden als eingestellt, übrig von vor dem Senken der
   Runden, dauert länger, bis sich sein Konto wieder anmeldet und neu gehasht wird. In Rust: `login::attempt` gibt erst nach jedem Faktor des Kontos ein
   `Verified`, und nur `Verified::login` meldet an.
-- **Vier Budgets fürs Raten**, gezählt vor dem Hashen: 5 pro Minute je Adresse und IP, 30 pro Minute je IP über alle
-  Adressen (ein IPv6-Client nach seinem /64), damit ein Client nicht Konto für Konto geleakte Paare durchprobiert, 20
+- **Vier Budgets fürs Raten**, gezählt vor dem Hashen: 5 pro Minute je Adresse und IP, 30 pro Minute und
+  300 pro Stunde je IP über alle Adressen (ein IPv6-Client nach seinem /64), damit ein Client nicht Konto für Konto geleakte Paare durchprobiert, 20
   pro Stunde je Adresse über alle IPs und 20 pro Stunde je bekanntem Gerät. Ein richtiges Passwort gibt nur das erste
   zurück: Unter geleakten Paaren sind auch richtige. Ein Browser, der sich beim Konto angemeldet hat, behält ein
   verschlüsseltes Geräte-Cookie, gebunden an Konto und aktuelles Passwort, mit eigenen Budgets; so kann ein Fremder
@@ -193,7 +193,7 @@ einem Link per Mail und Passkeys. [English](README.md)
 - **Sudo und ein neues Passwort.** Unter `account_routes` fragt `POST /confirm-password` vor einer Änderung an dem, was
   das Konto schützt, das Passwort noch einmal ab, bei einem Konto mit zweitem Faktor auch einen Code; das gilt 15
   Minuten, gibt der Sitzung eine neue ID und zählt das Passwort wie die Anmeldung: 5 Versuche je Minute je Client, 30
-  je Minute je Client über alle Konten und 20 je Stunde für das Konto über alle IPs oder je bekanntem Gerät, so rät wer
+  je Minute und 300 je Stunde je Client über alle Konten und 20 je Stunde für das Konto über alle IPs oder je bekanntem Gerät, so rät wer
   die Sitzung übernommen hat durch Wechseln der Adresse nicht schneller. Solange neue Geräte gesperrt sind, wird das
   richtige Passwort eines neuen Geräts abgelehnt wie bei der Anmeldung. `Sudo` gilt nur für das Konto, für das es
   bestätigt wurde. `PUT /password` setzt danach ein neues Passwort, meldet jede andere Sitzung ab und lässt diesen
@@ -216,7 +216,7 @@ einem Link per Mail und Passkeys. [English](README.md)
   innerhalb von fünf Minuten mit einem Code an. Ein Code gilt für seinen 30-Sekunden-Schritt und den davor und danach,
   jeder Schritt nur einmal, auch wenn zwei Anfragen gleichzeitig kommen (RFC 6238). Codes zählen wie Passwörter: 5 je
   Minute und 20 je Stunde je bekanntem Gerät des Kontos, von neuen Geräten 5 je Minute je IP, 30 je
-  Minute je IP über alle Konten und 20 je Stunde über alle IPs; wer das Passwort kennt, hält den Besitzer auf dessen
+  Minute und 300 je Stunde je IP über alle Konten und 20 je Stunde über alle IPs; wer das Passwort kennt, hält den Besitzer auf dessen
   eigenem Browser also nie auf. Falsche Codes in Folge von neuen Geräten: ab fünf bekommt der Besitzer eine Mail
   (höchstens eine je Stunde), und bei 100 nehmen das Geheimnis der App oder die Ersatzcodes von einem neuen Gerät keinen
   Code mehr (NIST SP 800-63B-4 §3.2.2), beide getrennt gezählt; wie bei 100 falschen Passwörtern benutzen die bekannten
@@ -420,10 +420,12 @@ Auf Deutsch, für `lang/de/validation.json`:
     "authentication_confirm_first": "Bestätige zuerst dein Passwort.",
     "authentication_not_confirmed": "Diese Registrierung lässt sich mit diesem Passwort nicht bestätigen.",
     "authentication_invisible_characters": "Das Feld :attribute darf keine Steuerzeichen oder unsichtbaren Zeichen enthalten.",
+    "authentication_password_too_long": "Dieses Passwort ist länger als 72 Bytes, mehr nimmt der Passwort-Hash nicht. Buchstaben jenseits von einfachem ASCII zählen je zwei bis vier Bytes: Nimm weniger Wörter.",
     "authentication_common_password": "Dieses Passwort gehört zu den häufigsten. Nimm stattdessen einen Satz aus mehreren Wörtern.",
     "authentication_context_password": "Ohne den Namen dieser Anwendung, deinen Namen und deine Adresse ist dieses Passwort zu kurz. Nimm stattdessen einen Satz aus mehreren Wörtern.",
     "authentication_breached_password": "Dieses Passwort stand in einem Datenleck, deshalb probieren Angreifer es zuerst. Nimm stattdessen einen Satz aus mehreren Wörtern.",
     "authentication_unchecked_password": "Dieses Passwort lässt sich gerade nicht gegen Datenlecks prüfen. Versuch es gleich noch einmal.",
+    "authentication_account_busy": "Eine andere Anfrage hat dieses Konto im selben Moment geändert. Versuch es noch einmal.",
     "authentication_wrong_code": "Der Code stimmt nicht.",
     "authentication_code_required": "Gib einen Code aus deiner Authenticator-App oder einen Ersatzcode ein.",
     "authentication_two_factor_on": "Die Zwei-Faktor-Anmeldung ist schon an.",

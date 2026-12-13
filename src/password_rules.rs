@@ -7,7 +7,7 @@
 //! A password is set in Unicode's NFKC form, so one that looks the same signs in whichever keyboard typed it: an umlaut
 //! comes as one character or as a letter with a combining mark, a letter in full width as the plain one (NFC, which
 //! NIST SP 800-63B-4 §3.1.1.2 asks for, covers the umlaut; NFKC also the full width). It is compared as typed first, so
-//! a hash set without normalisation before still matches. The lists of common passwords and context words see it in
+//! a hash set without normalization before still matches. The lists of common passwords and context words see it in
 //! NFKC and also without spaces and punctuation, so `password password` or `p.e.p.p.e.r` don't slip through.
 
 use std::collections::HashSet;
@@ -25,12 +25,12 @@ pub(crate) fn normalized(password: &Password) -> Password {
     Password::from(password.as_str().nfkc().collect::<String>())
 }
 
-/// `password`, normalised and in lower case, without anything but letters and digits.
+/// `password`, normalized and in lower case, without anything but letters and digits.
 fn squashed(lower: &str) -> String {
     lower.chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
-/// Whether `lower`, a normalised password in lower case, is among the common ones, with or without its separators.
+/// Whether `lower`, a normalized password in lower case, is among the common ones, with or without its separators.
 fn is_common(lower: &str) -> bool {
     COMMON_PASSWORDS.contains(lower) || COMMON_PASSWORDS.contains(squashed(lower).as_str())
 }
@@ -95,6 +95,10 @@ pub const COMMON: &str = "This password is one of the most common ones. Use a se
 /// The message for a password that is mostly the name of the application, the person or their address.
 pub const CONTEXT: &str = "Without the name of this application, your name and your address, this password is too short. Use a sentence of several words instead.";
 
+/// The message for a password longer than bcrypt takes: 72 bytes in Unicode NFKC, which is 72 letters of plain ASCII,
+/// but fewer of letters that take two to four bytes.
+pub const TOO_LONG: &str = "This password is longer than 72 bytes, the most the password hash takes. Letters beyond plain ASCII count two to four bytes each: use fewer words.";
+
 /// The message for a password that appeared in a data breach.
 pub const BREACHED: &str =
     "This password appeared in a data breach, so attackers try it first. Use a sentence of several words instead.";
@@ -120,6 +124,9 @@ pub(crate) async fn refusal(
     origin: &Origin,
 ) -> laravel::Result<Option<&'static str>> {
     let password = normalized(password);
+    if password.as_str().len() > hash::MAX_PASSWORD_BYTES {
+        return Ok(Some(TOO_LONG));
+    }
     let lower = password.as_str().to_lowercase();
 
     if is_common(&lower) {

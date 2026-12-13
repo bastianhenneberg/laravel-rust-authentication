@@ -55,7 +55,7 @@ impl NewCodes {
     }
 
     /// Puts the eight in place of the account's recovery codes, stored in one statement.
-    pub(super) async fn store(self, user_id: i64) -> laravel::Result<RecoveryCodes> {
+    pub(super) async fn store(&self, user_id: i64) -> laravel::Result<RecoveryCodes> {
         let now = Timestamp::from(laravel::now());
         let rows: Vec<_> = self
             .codes

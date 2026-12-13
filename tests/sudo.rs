@@ -131,10 +131,10 @@ async fn wrong_passwords_at_sudo_count_toward_the_lock(app: Application) -> lara
         .await
         .assert_invalid_messages(&[("password", WRONG_PASSWORD)]);
 
-    let failures =
-        laravel::db::query!("SELECT password_failures::bigint FROM authentication_accounts WHERE user_id = {ada.id}")
-            .scalar::<i64>()
-            .await?;
+    let failures = laravel::db::table("authentication_accounts")
+        .filter(laravel::db::col("user_id").eq(ada.id))
+        .value::<i64>("password_failures")
+        .await?;
     assert_eq!(failures, Some(1));
     let logged = SecurityEvent::query()
         .filter(SecurityEvent::kind.eq(Kind::SignInFailed))

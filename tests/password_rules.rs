@@ -9,7 +9,7 @@ use laravel::mail;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel_rust_authentication::password_rules::{BREACHED, COMMON, CONTEXT, UNCHECKED};
+use laravel_rust_authentication::password_rules::{BREACHED, COMMON, CONTEXT, TOO_LONG, UNCHECKED};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::sessions::FAILED;
 use laravel_rust_authentication::{ConfirmSignUp, KnownPasswordLink, Methods, ResetPasswordLink};
@@ -126,7 +126,7 @@ async fn a_new_password_of_the_owner_is_set_in_nfkc_too(app: Application) -> lar
 }
 
 #[laravel::test(app = common::create)]
-async fn a_hash_set_without_normalisation_still_signs_in(app: Application) -> laravel::Result<()> {
+async fn a_hash_set_without_normalization_still_signs_in(app: Application) -> laravel::Result<()> {
     let mut ada = User::named("Ada").await?;
     update!(ada {
         password: laravel::hash::make(DECOMPOSED).await?
@@ -251,6 +251,28 @@ async fn a_common_password_is_refused_on_every_path(app: Application) -> laravel
 }
 
 #[laravel::test(app = common::create)]
+async fn a_password_longer_than_bcrypt_takes_is_refused_at_its_field(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    settings(&app, json!({ "registration": true })).await?;
+    // 22 bytes as typed, which the form's rule lets through, but 99 once normalized: NFKC writes each of the three
+    // ligatures out as 18 Arabic letters.
+    let long = "\u{fdfa} \u{fdfa} \u{fdfa} by the sea";
+
+    register(&app, long)
+        .await
+        .assert_invalid_messages(&[("password", TOO_LONG)]);
+    reset_to(&app, long)
+        .await
+        .assert_invalid_messages(&[("password", TOO_LONG)]);
+    change_to(&app, long)
+        .await
+        .assert_invalid_messages(&[("password", TOO_LONG)]);
+    log_in(&app, PASSWORD).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn the_app_name_is_refused(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
     settings(&app, json!({ "registration": true })).await?;
@@ -265,7 +287,7 @@ async fn the_app_name_is_refused(app: Application) -> laravel::Result<()> {
     reset_to(&app, "Ada ada@example.com Ada")
         .await
         .assert_invalid_messages(&[("password", CONTEXT)]);
-    change_to(&app, "Peppermint! Peppermint!")
+    change_to(&app, "Lighthouse! Lighthouse!")
         .await
         .assert_invalid_messages(&[("password", CONTEXT)]);
     change_to(&app, "Ada likes a long walk by the sea")
@@ -702,10 +724,10 @@ async fn disguised_common_and_context_passwords_are_refused(app: Application) ->
         ),
         ("password password", COMMON),
         (
-            "\u{ff41}\u{ff44}\u{ff41}\u{ff45}\u{ff58}\u{ff41}\u{ff4d}\u{ff50}\u{ff4c}\u{ff45}\u{ff50}\u{ff45}\u{ff50}\u{ff50}\u{ff45}\u{ff52}",
+            "\u{ff41}\u{ff44}\u{ff41}\u{ff45}\u{ff58}\u{ff41}\u{ff4d}\u{ff50}\u{ff4c}\u{ff45}\u{ff48}\u{ff41}\u{ff52}\u{ff42}\u{ff4f}\u{ff52}",
             CONTEXT,
         ),
-        ("p.e.p.p.e.r.m.i.n.t.1", CONTEXT),
+        ("l.i.g.h.t.h.o.u.s.e.1", CONTEXT),
     ] {
         change_to(&app, disguised)
             .await

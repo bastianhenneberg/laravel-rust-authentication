@@ -33,7 +33,7 @@ use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
 use crate::throttle::{self, Throttled, TooMany};
 use crate::two_factor::{self, RecoveryCodes};
-use crate::{AuthenticationUser, Methods, remember, revoke, toast};
+use crate::{AuthenticationUser, Methods, account_lock, remember, revoke, toast};
 use ceremony::Ceremony;
 #[cfg(feature = "ui")]
 pub(crate) use records::count;
@@ -138,7 +138,8 @@ async fn remove<U: AuthenticationUser>(
 ) -> laravel::Result<Option<Throttled>> {
     let user = sudo.user();
     let user_id = user.auth_id();
-    let throttled = laravel::db::transaction(async |_| {
+    let budget = two_factor::NewSetBudget::default();
+    let throttled = account_lock::holding_the_account(async |_| {
         // Held first, as switching the app off holds them too, so neither counts on the other factor staying.
         let held = records::held(user_id).await?;
         if !held.contains(&id) {
@@ -150,7 +151,7 @@ async fn remove<U: AuthenticationUser>(
         }
         // Without a second factor its recovery codes stand for nothing, and the next passkey brings a new set: counted
         // here, where they go, so adding and removing costs a set however the requests overtake one another.
-        if last_factor && let Some(throttled) = two_factor::new_set_budget(request, user_id).await? {
+        if last_factor && let Some(throttled) = budget.take(request, user_id).await? {
             return Ok(Some(throttled));
         }
         records::delete(user_id, id).await?;
@@ -353,7 +354,7 @@ pub async fn store<U: AuthenticationUser>(
 
     let first_factor = !two_factor::has_second_factor(user_id).await?;
     let codes = two_factor::CodesForPasskey::made_for(user_id).await?;
-    let (id, recovery_codes) = laravel::db::transaction(async |_| {
+    let (id, recovery_codes) = account_lock::holding_the_account(async |_| {
         // The options made the handle this passkey was made for; a reset since took it along with every passkey, and
         // a passkey stored now would be the account's second factor again, without a handle to sign in by.
         if !records::hold_handle(user_id).await? {

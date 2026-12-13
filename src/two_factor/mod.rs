@@ -15,6 +15,7 @@ mod required;
 pub mod reset;
 
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 use laravel::crypt;
 use laravel::db::{self, col, values};
@@ -234,7 +235,7 @@ impl CodesForPasskey {
     ///
     /// Called in the transaction that adds the passkey, so a reset takes the codes with the passkey or neither. An
     /// account that spent its last code meanwhile keeps none, as when it spends it at any other time.
-    pub(crate) async fn store(self, user_id: i64) -> laravel::Result<Option<RecoveryCodes>> {
+    pub(crate) async fn store(&self, user_id: i64) -> laravel::Result<Option<RecoveryCodes>> {
         let now = Timestamp::from(laravel::now());
         db::table(TABLE)
             .upsert(
@@ -243,7 +244,7 @@ impl CodesForPasskey {
                 values! { user_id: user_id },
             )
             .await?;
-        let Some(codes) = self.0 else {
+        let Some(codes) = &self.0 else {
             return Ok(None);
         };
         if codes::left(user_id).await? > 0 {
@@ -642,7 +643,8 @@ pub async fn destroy<U: AuthenticationUser>(
         return sudo::required(&request);
     };
     let user_id = user.auth_id();
-    let throttled = db::transaction(async |_| {
+    let budget = NewSetBudget::default();
+    let throttled = crate::account_lock::holding_the_account(async |_| {
         // The account's passkeys are held, as removing one holds them, so neither counts on the other factor staying.
         #[cfg(feature = "passkeys")]
         let passkeys = !passkeys::held(user_id).await?.is_empty();
@@ -660,7 +662,7 @@ pub async fn destroy<U: AuthenticationUser>(
         }
         // The recovery codes go with the last factor, and the next one brings a new set: counted here, where they go,
         // so going round costs a set however its requests overtake one another.
-        if let Some(throttled) = new_set_budget(&request, user_id).await? {
+        if let Some(throttled) = budget.take(&request, user_id).await? {
             return Ok(Some(throttled));
         }
         forget(user_id).await?;
@@ -730,7 +732,7 @@ pub async fn regenerate<U: AuthenticationUser>(
 ///
 /// Six a minute from one client, as the other requests of the account that cost work, and [`SETS_AN_HOUR`] for the
 /// account over every client, so a thief of the session gains nothing by changing addresses.
-pub(crate) async fn new_set_budget(request: &Request, user_id: i64) -> laravel::Result<Option<Throttled>> {
+async fn new_set_budget(request: &Request, user_id: i64) -> laravel::Result<Option<Throttled>> {
     if let Some(throttled) = throttle::client(request, "recovery-codes", &user_id.to_string()).await? {
         return Ok(Some(throttled));
     }
@@ -739,6 +741,43 @@ pub(crate) async fn new_set_budget(request: &Request, user_id: i64) -> laravel::
         SETS_AN_HOUR,
     )
     .await
+}
+
+/// The budget for a new set of recovery codes, taken once for a request however often the transaction around it
+/// starts over.
+#[derive(Debug, Default)]
+pub(crate) struct NewSetBudget(Mutex<Option<Budget>>);
+
+/// What taking the budget for a new set came to.
+#[derive(Clone, Copy, Debug)]
+enum Budget {
+    Left,
+    Out(Throttled),
+}
+
+impl NewSetBudget {
+    pub(crate) async fn take(&self, request: &Request, user_id: i64) -> laravel::Result<Option<Throttled>> {
+        if let Some(budget) = self.0.lock().ok().and_then(|taken| *taken) {
+            return Ok(budget.throttled());
+        }
+        let budget = new_set_budget(request, user_id)
+            .await?
+            .map_or(Budget::Left, Budget::Out);
+        if let Ok(mut taken) = self.0.lock() {
+            *taken = Some(budget);
+        }
+
+        Ok(budget.throttled())
+    }
+}
+
+impl Budget {
+    const fn throttled(self) -> Option<Throttled> {
+        match self {
+            Self::Left => None,
+            Self::Out(throttled) => Some(throttled),
+        }
+    }
 }
 
 /// Each set costs eight bcrypt hashes and mails the owner; a person needs two or three an hour at most.

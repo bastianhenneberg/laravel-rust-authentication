@@ -64,6 +64,53 @@ jobs:
             - name: Package
               run: cargo package --locked --features ui,laravel-rust/database-postgres
 
+    # The SQL is meant for every database the framework supports: the tests run on MySQL, MariaDB and SQLite as well,
+    # PostgreSQL being the Rust job's.
+    databases:
+        name: Tests on ${{ matrix.database }}
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - database: MySQL 8.4
+                      image: mysql:8.4
+                      url: mysql://root:root@127.0.0.1:3306/laravel
+                      ping: mysqladmin ping -h 127.0.0.1 -proot
+                    - database: MariaDB 11.8
+                      image: mariadb:11.8
+                      url: mariadb://root:root@127.0.0.1:3306/laravel
+                      ping: healthcheck.sh --connect --innodb_initialized
+                    - database: SQLite
+                      # An empty image starts no service.
+                      image: ''
+                      url: sqlite:///tmp/authentication.sqlite?mode=rwc
+                      # laravel-rust hands a SQLite copy to the next test while the last one's connection to
+                      # it may still hold a lock: in parallel, a test now and then fails to boot.
+                      test_args: --test-threads=1
+        services:
+            mysql:
+                image: ${{ matrix.image }}
+                env:
+                    MYSQL_ROOT_PASSWORD: root
+                    MYSQL_DATABASE: laravel
+                    MARIADB_ROOT_PASSWORD: root
+                    MARIADB_DATABASE: laravel
+                ports: ['3306:3306']
+                options: --health-cmd "${{ matrix.ping }}" --health-interval 5s --health-timeout 5s --health-retries 20
+        env:
+            DATABASE_URL: ${{ matrix.url }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Rust version
+              run: echo "RUST_VERSION=$(cat .github/rust-version)" >> "$GITHUB_ENV"
+            - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+              with:
+                  toolchain: ${{ env.RUST_VERSION }}
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+            - name: Test
+              run: cargo test --all-features --locked -- ${{ matrix.test_args }}
+
     # The crate without its `ui` feature: the core alone, as an application without Inertia gets it.
     core:
         name: Core alone
@@ -250,3 +297,14 @@ jobs:
               with:
                   # The image brings Rust 1.85, too old for edition 2024 crates.
                   rust-version: '1.99'
+            - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+              with:
+                  toolchain: '1.99'
+            - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+              with:
+                  tool: cargo-shear@1.14.1
+            # A crate nothing uses, or a source file no `mod` line reaches.
+            - name: Unused crates and files
+              run: cargo shear --deny-warnings --locked
+            - name: US spelling
+              run: scripts/check-spelling.sh

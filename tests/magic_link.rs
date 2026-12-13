@@ -7,7 +7,7 @@ mod full_page;
 mod mailed;
 
 use common::{PASSWORD, User};
-use laravel::db::{self, col, values};
+use laravel::db::{self, AssertSqlSafe, col, values};
 use laravel::mail;
 use laravel::model::update;
 use laravel::testing::TestResponse;
@@ -824,12 +824,14 @@ async fn a_try_takes_the_same_statements_however_many_links_and_for_an_address_w
         }
         tries.push(statements.lock().unwrap().clone());
     }
-    // Leaving out what this test reads while it waits, and the client's count, which its earlier tries changed.
+    // Leaving out what this test reads while it waits, and the client's count, which its earlier tries changed. MySQL
+    // quotes names with backticks.
     let tries: Vec<Vec<String>> = tries
         .into_iter()
         .map(|statements| {
             statements
                 .into_iter()
+                .map(|sql| sql.replace('`', "\""))
                 .filter(|sql| !sql.starts_with("select \"authentication_events\"") && !sql.contains("\"cache\""))
                 .collect()
         })
@@ -1015,8 +1017,15 @@ async fn tries_that_count_past_the_hundredth_together_record_the_stop_once(app: 
     let wrong = other_than(&mailed_code(&mail, 1).await);
 
     let mut hundredth = db::begin().await?;
+    let placeholder = if hundredth.driver() == db::Driver::Postgres {
+        "$1"
+    } else {
+        "?"
+    };
     hundredth
-        .query("UPDATE authentication_accounts SET code_failures = code_failures + 1 WHERE user_id = $1")
+        .query(AssertSqlSafe(format!(
+            "UPDATE authentication_accounts SET code_failures = code_failures + 1 WHERE user_id = {placeholder}"
+        )))
         .bind(ada.id)
         .statement()
         .await?;

@@ -16,8 +16,8 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   hash with more rounds than configured, left from before the rounds were lowered, takes longer until its account signs
   in again and is hashed anew. In Rust: `login::attempt` gives
   a `Verified` only after every factor of the account, and only `Verified::login` signs in.
-- **Four budgets for guessing**, counted before the password is hashed: 5 a minute per address and IP, 30 a minute per
-  IP over every address (an IPv6 client by its /64), so one client can't try leaked pairs on account after account, 20
+- **Four budgets for guessing**, counted before the password is hashed: 5 a minute per address and IP, 30 a minute and
+  300 an hour per IP over every address (an IPv6 client by its /64), so one client can't try leaked pairs on account after account, 20
   an hour per address over every IP, and 20 an hour per known device. A right password gives back only the first: some
   leaked pairs are right. A browser that signed in to the account keeps an encrypted device cookie, bound to the account
   and its current password, and has budgets of its own, so a stranger can't hold up the owner's browser (OWASP device
@@ -143,7 +143,7 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   first password; a new one replaces the last. Spending it sets the password through the framework's reset, as every
   reset link does. The log notes that it was made.
 - **Passwords as NIST asks.** At least 15 characters whatever the second factor's setting, no composition rules,
-  at most 72 bytes (bcrypt's limit, refused rather than cut). That is 72 letters of plain ASCII, but fewer with
+  at most 72 bytes (bcrypt's limit, refused with a message at the password field rather than cut). That is 72 letters of plain ASCII, but fewer with
   umlauts or other scripts, which take two to four bytes each: a long passphrase full of them can hit it before NIST's
   64 characters. The framework hashes with bcrypt only; a hash without that limit, such as Argon2id, would lift it. Every password the package sets is stored in Unicode
   NFKC and compared as typed, then in NFKC, so an umlaut or a letter in full width signs in from any keyboard; a hash
@@ -173,8 +173,8 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   password drops that link too; a password only hashed anew at sign-in changes nothing.
 - **Sudo and a new password.** Among `account_routes`, `POST /confirm-password` asks for the password again before a
   change to what protects the account, and for an account with a second factor a code too; it lasts 15 minutes, gives
-  the session a new ID, and counts the password as signing in does: 5 tries a minute per client, 30 a minute per client
-  over every account and 20 an hour for the account over every IP, or per known device, so whoever took the session
+  the session a new ID, and counts the password as signing in does: 5 tries a minute per client, 30 a minute and 300 an
+  hour per client over every account and 20 an hour for the account over every IP, or per known device, so whoever took the session
   guesses no faster by changing addresses. While new devices are locked out, a new device's right password is refused as
   at the sign-in. `Sudo` is bound to the account it was confirmed for. `PUT /password` sets a new password after it,
   signs out every other session and keeps this browser signed in and known (`423` without sudo, as in Laravel), six
@@ -195,7 +195,7 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   `GET /two-factor-challenge`, and `POST /two-factor-challenge` signs in with a code within five minutes. A code
   counts for its 30-second step and the ones before and after, and each step only once, also when two requests race
   (RFC 6238). Codes are counted like passwords: 5 a minute and 20 an hour per known device of the account, and from
-  new devices 5 a minute per IP, 30 a minute per IP over every account and 20 an hour over all IPs, so someone who knows
+  new devices 5 a minute per IP, 30 a minute and 300 an hour per IP over every account and 20 an hour over all IPs, so someone who knows
   the password never holds the owner back on their own browser. Wrong codes in a row from new devices: from five the
   owner gets a mail (at most one an hour), and at 100 the app's secret or the recovery codes take no code from a new
   device any more (NIST SP 800-63B-4 §3.2.2), each counted apart; as with 100 wrong passwords, the owner's known devices
@@ -392,10 +392,12 @@ In German, for `lang/de/validation.json`:
     "authentication_confirm_first": "Bestätige zuerst dein Passwort.",
     "authentication_not_confirmed": "Diese Registrierung lässt sich mit diesem Passwort nicht bestätigen.",
     "authentication_invisible_characters": "Das Feld :attribute darf keine Steuerzeichen oder unsichtbaren Zeichen enthalten.",
+    "authentication_password_too_long": "Dieses Passwort ist länger als 72 Bytes, mehr nimmt der Passwort-Hash nicht. Buchstaben jenseits von einfachem ASCII zählen je zwei bis vier Bytes: Nimm weniger Wörter.",
     "authentication_common_password": "Dieses Passwort gehört zu den häufigsten. Nimm stattdessen einen Satz aus mehreren Wörtern.",
     "authentication_context_password": "Ohne den Namen dieser Anwendung, deinen Namen und deine Adresse ist dieses Passwort zu kurz. Nimm stattdessen einen Satz aus mehreren Wörtern.",
     "authentication_breached_password": "Dieses Passwort stand in einem Datenleck, deshalb probieren Angreifer es zuerst. Nimm stattdessen einen Satz aus mehreren Wörtern.",
     "authentication_unchecked_password": "Dieses Passwort lässt sich gerade nicht gegen Datenlecks prüfen. Versuch es gleich noch einmal.",
+    "authentication_account_busy": "Eine andere Anfrage hat dieses Konto im selben Moment geändert. Versuch es noch einmal.",
     "authentication_wrong_code": "Der Code stimmt nicht.",
     "authentication_code_required": "Gib einen Code aus deiner Authenticator-App oder einen Ersatzcode ein.",
     "authentication_two_factor_on": "Die Zwei-Faktor-Anmeldung ist schon an.",

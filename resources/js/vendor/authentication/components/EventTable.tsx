@@ -58,33 +58,49 @@ export function EventTable({
 }) {
     const { t, when } = useTranslation();
     const DataTable = useDataTable();
+    const account = (entry: AuthenticationLoggedEvent) => (
+        <a href={`?user=${entry.user_id}`} className="underline underline-offset-4">
+            {entry.email ?? entry.user_id}
+        </a>
+    );
     const columns: AuthenticationTableColumn<AuthenticationLoggedEvent>[] = [
         { id: 'created_at', header: t('authentication.log.when'), cell: (entry) => when(entry.created_at) },
         {
             id: 'kind',
             header: t('authentication.log.what'),
-            cell: (entry) =>
-                [t(KINDS[entry.kind]), entry.by_someone_else ? t('authentication.log.by_someone_else') : null]
-                    .filter(Boolean)
-                    .join(' '),
+            // On a phone the columns to the right fold in below, as in the application's own lists.
+            cell: (entry) => (
+                <div className="min-w-0">
+                    {[t(KINDS[entry.kind]), entry.by_someone_else ? t('authentication.log.by_someone_else') : null]
+                        .filter(Boolean)
+                        .join(' ')}
+                    <span className="block text-muted-foreground wrap-anywhere md:hidden">
+                        {everyone && account(entry)}
+                        {everyone && (entry.browser || entry.ip) && ' · '}
+                        {[entry.browser, entry.ip].filter(Boolean).join(' · ')}
+                    </span>
+                </div>
+            ),
         },
         ...(everyone
             ? [
                   {
                       id: 'user_id',
                       header: t('authentication.log.user'),
-                      cell: (entry: AuthenticationLoggedEvent) => (
-                          <a href={`?user=${entry.user_id}`} className="underline underline-offset-4">
-                              {entry.email ?? entry.user_id}
-                          </a>
-                      ),
+                      cell: account,
+                      showFrom: 'md' as const,
                   },
               ]
             : []),
         {
             id: 'browser',
             header: t('authentication.log.browser'),
-            cell: (entry) => entry.browser ?? '—',
+            cell: (entry) => (
+                <>
+                    {entry.browser ?? '—'}
+                    <span className="block text-muted-foreground lg:hidden">{entry.ip}</span>
+                </>
+            ),
             showFrom: 'md',
         },
         { id: 'ip', header: t('authentication.log.ip'), cell: (entry) => entry.ip ?? '', showFrom: 'lg' },

@@ -476,8 +476,9 @@ async fn revoking_makes_every_device_new_and_keeps_a_lock(app: Application) -> l
     log_in_from(&app, 2, Some(&device)).await;
     events.assert_dispatched_where::<SignedIn>(|event| event.new_device);
 
-    laravel::db::query!("UPDATE authentication_accounts SET password_failures = 100, password_locked_at = now() WHERE user_id = {ada.id}")
-        .update()
+    laravel::db::table("authentication_accounts")
+        .filter(laravel::db::col("user_id").eq(ada.id))
+        .update(laravel::db::values! { password_failures: 100, password_locked_at: laravel::time::Timestamp::from(laravel::now()) })
         .await?;
     app.scope(|| revoke_everything(&ada)).await?;
     let locked = laravel::db::query!(

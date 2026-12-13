@@ -177,7 +177,9 @@ describe.each(['de', 'en'])('everyone’s security log (%s)', (locale) => {
         render(<SecurityLog entries={entries} pages={pages} account={null} />, { wrapper: Ui });
 
         expect(screen.getByRole('heading', { level: 1, name: text(locale, 'authentication.log.title') })).toBeTruthy();
-        expect(screen.getByRole('link', { name: 'bob@example.com' }).getAttribute('href')).toBe('?user=7');
+        // Once in its column, once folded in below what happened, for a phone.
+        const links = screen.getAllByRole('link', { name: 'bob@example.com' });
+        expect(links.map((link) => link.getAttribute('href'))).toEqual(['?user=7', '?user=7']);
         expect(screen.getByText(text(locale, 'authentication.log.everyone'))).toBeTruthy();
     });
 
@@ -187,7 +189,22 @@ describe.each(['de', 'en'])('everyone’s security log (%s)', (locale) => {
             wrapper: Ui,
         });
 
-        expect(screen.getByRole('link', { name: '7' }).getAttribute('href')).toBe('?user=7');
+        expect(screen.getAllByRole('link', { name: '7' }).map((link) => link.getAttribute('href'))).toEqual([
+            '?user=7',
+            '?user=7',
+        ]);
+    });
+
+    it('folds the account, browser and address in below what happened, for a phone', () => {
+        onPage(locale, '/admin/security-log');
+        render(<SecurityLog entries={[{ ...entries[0], ip: '203.0.113.9' }]} pages={pages} account={null} />, {
+            wrapper: Ui,
+        });
+
+        const folded = screen
+            .getByText(text(locale, 'authentication.kinds.sign_in_failed'))
+            .querySelector('.md\\:hidden');
+        expect(folded?.textContent).toBe('bob@example.com · Chrome on Windows · 203.0.113.9');
     });
 
     it('names the account it is filtered to', () => {

@@ -19,6 +19,7 @@ use laravel::testing::prelude::*;
 use laravel::testing::{TestRequest, TestResponse};
 use laravel::{event, mail};
 use laravel_rust_authentication::PASSKEYS_UNAVAILABLE;
+use laravel_rust_authentication::account_lock::BUSY;
 use laravel_rust_authentication::events::{
     PasskeyAdded, PasskeyCloneSuspected, PasskeyRemoved, PasskeyRenamed, TwoFactorReset,
 };
@@ -1031,11 +1032,10 @@ async fn a_passkey_passes_the_lock_on_new_devices(app: Application) -> laravel::
     let ada = User::named("Ada").await?;
     let key = &mut Authenticator::new(1);
     with_passkey(&app, "ada@example.com", key).await;
-    db::query!(
-        "UPDATE authentication_accounts SET password_failures = 100, password_locked_at = now() WHERE user_id = {ada.id}"
-    )
-    .update()
-    .await?;
+    laravel::db::table("authentication_accounts")
+        .filter(laravel::db::col("user_id").eq(ada.id))
+        .update(laravel::db::values! { password_failures: 100, password_locked_at: laravel::time::Timestamp::from(laravel::now()) })
+        .await?;
 
     // The lock holds off guessing the password; a passkey can't be guessed, so it still signs in.
     sign_in_with(&app, key).await.assert_ok();
@@ -1397,20 +1397,7 @@ async fn at_once(
                     .await?;
             }
             locked.store(true, Ordering::SeqCst);
-            let watching = db::default_connection()?.outside_transaction();
-            for _ in 0..100 {
-                let waiting = watching
-                    .query(
-                        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() \
-                         AND wait_event_type = 'Lock'",
-                    )
-                    .scalar::<i64>()
-                    .await?;
-                if waiting == Some(2) {
-                    break;
-                }
-                laravel::task::sleep(20.milliseconds()).await;
-            }
+            own_database::wait_for_lock_waits(2, 100).await?;
             Ok(())
         })
         .await
@@ -1504,6 +1491,51 @@ async fn the_last_two_passkeys_never_both_go_at_once(_server: Application) -> la
 
     assert_eq!(statuses(&first, &second), [204, 422]);
     assert_eq!(app.scope(async || stored(&ada).await).await?, 1);
+
+    database.drop_now().await
+}
+
+// Postgres and MySQL make the later of two changes wait for the account; SQLite cancels it, and the package starts it
+// over. Held for longer than three tries take, the change answers that the account is busy, and changes nothing.
+#[laravel::test(app = own_database::database_server)]
+async fn a_change_that_keeps_meeting_another_answers_that_the_account_is_busy(
+    _server: Application,
+) -> laravel::Result<()> {
+    if db::default_connection()?.driver() != db::Driver::Sqlite {
+        return Ok(());
+    }
+    let (app, database) = own_database::on_own_database("passkey_busy", &[]).await?;
+    let (ada, session, added) = required_with_passkeys(&app, 2).await?;
+    let answered = AtomicBool::new(false);
+
+    let held = app.scope(async || {
+        let mut other = db::begin().await?;
+        other
+            .query("UPDATE authentication_passkey_handles SET user_id = user_id WHERE user_id = ?")
+            .bind(ada.id)
+            .statement()
+            .await?;
+        while !answered.load(Ordering::SeqCst) {
+            laravel::task::sleep(20.milliseconds()).await;
+        }
+        other.rollback().await
+    });
+    let removed = async {
+        laravel::task::sleep(100.milliseconds()).await;
+        let response = app
+            .delete(format!("/profile/passkeys/{}", added[0].0))
+            .with_cookies_from(&session)
+            .json(json!({}))
+            .await;
+        answered.store(true, Ordering::SeqCst);
+        response
+    };
+    let (held, removed) = laravel::task::join!(held, removed);
+    held?;
+
+    removed.assert_status(409);
+    assert_eq!(removed.json()["message"], BUSY, "{}", removed.text());
+    assert_eq!(app.scope(async || stored(&ada).await).await?, 2);
 
     database.drop_now().await
 }

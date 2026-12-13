@@ -19,6 +19,7 @@
 )]
 
 mod account;
+pub mod account_lock;
 mod assurance;
 mod breaches;
 mod commands;
@@ -134,10 +135,12 @@ pub const MESSAGES: &[(&str, &str)] = &[
         "authentication_invisible_characters",
         registration::INVISIBLE_CHARACTERS,
     ),
+    ("authentication_password_too_long", password_rules::TOO_LONG),
     ("authentication_common_password", password_rules::COMMON),
     ("authentication_context_password", password_rules::CONTEXT),
     ("authentication_breached_password", password_rules::BREACHED),
     ("authentication_unchecked_password", password_rules::UNCHECKED),
+    ("authentication_account_busy", account_lock::BUSY),
     ("authentication_wrong_code", two_factor::WRONG_CODE),
     ("authentication_code_required", two_factor::CODE_REQUIRED),
     ("authentication_two_factor_on", two_factor::ALREADY_ON),

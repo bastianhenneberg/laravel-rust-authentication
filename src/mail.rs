@@ -544,7 +544,7 @@ impl Mailable for AlreadyRegistered {
     }
 }
 
-/// The browser and system a user agent names, such as "Firefox on Linux", for a person to recognise.
+/// The browser and system a user agent names, such as "Firefox on Linux", for a person to recognize.
 pub(crate) fn describe(user_agent: Option<&str>) -> String {
     let Some(agent) = user_agent else {
         return "?".to_owned();

@@ -43,7 +43,7 @@ impl AuthenticationUser for User {
     }
 
     fn context_words(&self) -> Vec<String> {
-        vec!["Peppermint".to_owned()]
+        vec!["Lighthouse".to_owned()]
     }
 
     fn may_sign_in(&self) -> bool {
@@ -194,6 +194,11 @@ pub async fn two_factor_setup() -> &'static str {
 }
 
 /// A page of the application that an account without its required second factor still reaches.
+/// A script of the developer tools, which have a sign-in of their own.
+async fn devtools_launcher() -> &'static str {
+    "export {};"
+}
+
 async fn why_two_factor() -> &'static str {
     "why two-factor sign-in"
 }
@@ -397,6 +402,7 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
                     .middleware(Authenticate)
                     .without_middleware::<RequireSecondFactor<User>>();
                 route.get("/home", home).middleware(Authenticate);
+                route.get("/_devtools/launcher.js", devtools_launcher);
                 route
                     .post("/settings/managers-rule-off", managers_rule_off)
                     .middleware(Authenticate);

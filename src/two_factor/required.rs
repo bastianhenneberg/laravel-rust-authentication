@@ -20,9 +20,11 @@ pub const SET_UP_FIRST: &str = "Set up two-factor sign-in first.";
 ///
 /// The service provider adds it to the `web` group. The package's own routes for setting one up, confirming the
 /// password and signing out stay open, and so does the setup page the application named with
-/// [`two_factor_setup`](crate::AuthenticationServiceProvider::two_factor_setup); a JSON client gets `403` with
-/// [`SET_UP_FIRST`] in the account's language, as its mails, a browser goes to that page. Leave another route of the application open with
-/// `without_middleware::<RequireSecondFactor<User>>()`, such as a page that explains why.
+/// [`two_factor_setup`](crate::AuthenticationServiceProvider::two_factor_setup). A browser that asks for a page goes to
+/// that page; any other request gets `403` with [`SET_UP_FIRST`] in the account's language, as its mails, a JSON
+/// client as JSON, so a script or an image never gets the page's HTML in its place. Leave another route of the
+/// application open with `without_middleware::<RequireSecondFactor<User>>()`, such as a page that explains why.
+/// In a debug build, the developer tools under `/_devtools/` stay open as well.
 ///
 /// An account that becomes a manager has to set one up from its next request on.
 #[derive(Debug)]
@@ -62,14 +64,26 @@ impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
                 .into_response());
         }
         match setup {
-            Some(page) => Ok(Redirect::to(page).into_response()),
-            None => Err(laravel::abort_with(403, message)),
+            Some(page) if asks_for_a_page(&request) => Ok(Redirect::to(page).into_response()),
+            _ => Err(laravel::abort_with(403, message)),
         }
     }
 }
 
-/// Whether the request goes to one of the package's routes that an account without its second factor still needs.
+/// Whether the request asks for a page, as a browser does when it follows a link or Inertia when it visits one, and not
+/// for a script, a style sheet or an image, which accept anything (`*/*`) or their own type.
+fn asks_for_a_page(request: &Request) -> bool {
+    request.header("x-inertia").is_some()
+        || request.header("accept").is_none()
+        || request.acceptable_types().iter().any(|kind| kind == "text/html")
+}
+
+/// Whether the request goes to one of the package's routes that an account without its second factor still needs, or,
+/// in a debug build, to the developer tools, which have a sign-in of their own.
 fn is_open<U: AuthenticationUser>(request: &Request) -> bool {
+    if cfg!(debug_assertions) && request.uri().path().starts_with("/_devtools/") {
+        return true;
+    }
     #[cfg(feature = "ui")]
     if request.route_is(crate::security::show::<U>) {
         return true;

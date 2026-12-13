@@ -2,7 +2,8 @@
 //! counted before it is checked, so parallel guesses can't all slip through while the first one is still hashing.
 //!
 //! Four budgets: per address (for a code, per account) and IP, so one client can't hammer an account; per IP over
-//! every address, so one client can't try leaked pairs on account after account (credential stuffing); per address
+//! every address, a minute's and an hour's, so one client can't try leaked pairs on account after account (credential
+//! stuffing); per address
 //! over every IP, so a guesser who changes addresses still runs out; and per known device, so a stranger who spends
 //! the address's or the IP's budget, even from the owner's own IP, holds up new devices only.
 
@@ -76,7 +77,11 @@ pub(crate) struct Attempt {
 
 #[derive(Debug)]
 enum Budget {
-    Address { address: String, every_address: String },
+    Address {
+        address: String,
+        every_address: String,
+        every_address_hour: String,
+    },
     Device(String),
 }
 
@@ -113,6 +118,7 @@ impl Attempt {
             budget: Budget::Address {
                 address: format!("authentication:{what}-{whose}:{subject}"),
                 every_address: format!("authentication:{what}-client:{client}"),
+                every_address_hour: format!("authentication:{what}-client-hour:{client}"),
             },
         }
     }
@@ -126,8 +132,15 @@ impl Attempt {
         match &self.budget {
             // The client's budget first: once it ran out, its tries no longer spend the budgets of the addresses it
             // goes through, which their owners need on a new device.
-            Budget::Address { address, every_address } => {
+            Budget::Address {
+                address,
+                every_address,
+                every_address_hour,
+            } => {
                 if let Some(throttled) = take(every_address, CLIENT_ALL_PER_MINUTE).await? {
+                    return Ok(Some(throttled));
+                }
+                if let Some(throttled) = take(every_address_hour, CLIENT_ALL_PER_HOUR).await? {
                     return Ok(Some(throttled));
                 }
                 take(address, PER_ADDRESS).await
@@ -156,6 +169,10 @@ const CLIENT_PER_MINUTE: Limit = Limit::per_minute(6);
 /// How often one client may ask for or sign in to any address: an office or a shared network sends many people's
 /// requests from one.
 const CLIENT_ALL_PER_MINUTE: Limit = Limit::per_minute(30);
+
+/// How often one client may try a password or a code for any address in an hour: ten minutes at the most the minute
+/// allows, so a client that keeps to it gets about 7,200 a day instead of 43,200.
+const CLIENT_ALL_PER_HOUR: Limit = Limit::per_hour(300);
 
 /// Counts a request of `what` for `subject`, such as a reset link for an address, from the client of `request`: six a
 /// minute for one subject, so someone behind the same IP holds up nobody else, and 30 a minute for all of them.
