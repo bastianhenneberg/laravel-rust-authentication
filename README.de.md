@@ -4,7 +4,10 @@ Anmeldung für Anwendungen mit [Laravel for Rust](https://github.com/laravel/rus
 Laravel bringt: Anmelden, Registrieren, Passwort zurücksetzen, E-Mail bestätigen und Zwei-Faktor, dazu Anmelden mit
 einem Link per Mail und Passkeys. [English](README.md)
 
-**Frühe Version.** Dieses Paket ist jung, seine API kann sich bis 1.0 noch ändern. Die Versionen folgen semver: Eine Änderung, die bestehenden Code bricht, kommt mit einer neuen Minor-Version (0.x) und einem Eintrag in CHANGELOG.md. Es ist bereits in einer echten Anwendung im Einsatz. Sicherheitslücken bitte vertraulich melden, wie in [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-authentication/blob/main/SECURITY.md) beschrieben.
+**Frühe Version.** Dieses Paket ist jung, seine API kann sich bis 1.0 noch ändern. Die Versionen folgen semver: Eine
+Änderung, die bestehenden Code bricht, kommt mit einer neuen Minor-Version (0.x) und einem Eintrag in CHANGELOG.md. Es
+ist bereits in einer echten Anwendung im Einsatz. Sicherheitslücken bitte vertraulich melden, wie in
+[SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-authentication/blob/main/SECURITY.md) beschrieben.
 
 ## Schnellstart
 
@@ -341,21 +344,21 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
 
 ## Was es kann
 
-- **Anmelden mit Passwort.** `POST /login` und `POST /logout` (`routes::<User>`). Ein Browser kehrt zu der Seite
-  zurück, von der er zur Anmeldung geschickt wurde, wenn sie zur Anwendung gehört, sonst zur Startseite; ein
-  JSON-Client bekommt `204`. Jeder Fehlschlag bekommt dieselbe Antwort und verrät einem Ratenden nichts: unbekannte
-  Adresse, falsches Passwort, ein Konto, das sich nicht anmelden darf, und ein gesperrtes Konto gleich. Er dauert auch gleich lang:
-  Eine unbekannte Adresse, ein Konto ohne Passwort-Hash und eines mit weniger Runden kosten dasselbe Hashen wie ein
-  falsches Passwort (OWASP ASVS 6.3.8). Nur ein Hash mit mehr Runden als eingestellt, übrig von vor dem Senken der
-  Runden, dauert länger, bis sich sein Konto wieder anmeldet und neu gehasht wird. In Rust: `login::attempt` gibt erst nach jedem Faktor des Kontos ein
-  `Verified`, und nur `Verified::login` meldet an.
-- **Vier Budgets fürs Raten**, gezählt vor dem Hashen: 5 pro Minute je Adresse und IP, 30 pro Minute und
-  300 pro Stunde je IP über alle Adressen (ein IPv6-Client nach seinem /64), damit ein Client nicht Konto für Konto geleakte Paare durchprobiert, 20
-  pro Stunde je Adresse über alle IPs und 20 pro Stunde je bekanntem Gerät. Ein richtiges Passwort gibt nur das erste
-  zurück: Unter geleakten Paaren sind auch richtige. Ein Browser, der sich beim Konto angemeldet hat, behält ein
-  verschlüsseltes Geräte-Cookie, gebunden an Konto und aktuelles Passwort, mit eigenen Budgets; so kann ein Fremder
-  den Browser des Besitzers nicht aufhalten (OWASP Device Cookies). Ein bekanntes Gerät, das zehnmal in Folge ein
-  falsches Passwort tippt, wird vergessen und zählt ab dann als neu, auf die 100 unten: Ein gestohlenes Cookie kann
+- **Anmelden mit Passwort.** `POST /login` und `POST /logout` (`routes::<User>`). Ein Browser kehrt zu der Seite zurück,
+  von der er zur Anmeldung geschickt wurde, wenn sie zur Anwendung gehört, sonst zur Startseite; ein JSON-Client bekommt
+  `204`. Jeder Fehlschlag bekommt dieselbe Antwort und verrät einem Ratenden nichts: unbekannte Adresse, falsches
+  Passwort, ein Konto, das sich nicht anmelden darf, und ein gesperrtes Konto gleich. Er dauert auch gleich lang: Eine
+  unbekannte Adresse, ein Konto ohne Passwort-Hash und eines mit weniger Runden kosten dasselbe Hashen wie ein falsches
+  Passwort (OWASP ASVS 6.3.8). Nur ein Hash mit mehr Runden als eingestellt, übrig von vor dem Senken der Runden, dauert
+  länger, bis sich sein Konto wieder anmeldet und neu gehasht wird. In Rust: `login::attempt` gibt erst nach jedem
+  Faktor des Kontos ein `Verified`, und nur `Verified::login` meldet an.
+- **Vier Budgets fürs Raten**, gezählt vor dem Hashen: 5 pro Minute je Adresse und IP, 30 pro Minute und 300 pro Stunde
+  je IP über alle Adressen (ein IPv6-Client nach seinem /64), damit ein Client nicht Konto für Konto geleakte Paare
+  durchprobiert, 20 pro Stunde je Adresse über alle IPs und 20 pro Stunde je bekanntem Gerät. Ein richtiges Passwort
+  gibt nur das erste zurück: Unter geleakten Paaren sind auch richtige. Ein Browser, der sich beim Konto angemeldet hat,
+  behält ein verschlüsseltes Geräte-Cookie, gebunden an Konto und aktuelles Passwort, mit eigenen Budgets; so kann ein
+  Fremder den Browser des Besitzers nicht aufhalten (OWASP Device Cookies). Ein bekanntes Gerät, das zehnmal in Folge
+  ein falsches Passwort tippt, wird vergessen und zählt ab dann als neu, auf die 100 unten: Ein gestohlenes Cookie kann
   nicht ohne Ende raten. Der Besitzer bekommt eine Mail, das Protokoll einen Eintrag.
 - **Höchstens 100 falsche Passwörter in Folge** je Konto von neuen Geräten (NIST SP 800-63B-4 §3.2.2). Danach meldet
   das Passwort nur noch auf bekannten Geräten an, bis über die Mail ein neues gesetzt ist; der Besitzer bekommt eine
@@ -457,23 +460,24 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
   nur auf dem Host der Anwendung einzugeben, wo man gerade angefragt hat, und ihn niemandem zu nennen, und ein zweiter
   Faktor folgt trotzdem. Falsche Codes, die Sperre und die Anmeldung mit einem Code werden protokolliert.
 - **Passkeys** (WebAuthn Level 3), mit dem Feature `passkeys` (standardmäßig an), solange die Einstellungen sie
-  einschalten und `APP_URL` HTTPS mit Domainnamen ist, oder localhost während der Entwicklung. Ein Konto fügt auf seiner Sicherheitsseite nach Sudo einen hinzu, mit einem
-  Namen seiner Wahl, höchstens 20; benennt ihn jederzeit um und entfernt ihn nach Sudo, was seine anderen Browser
-  abmeldet. Ein Passkey beweist beide Faktoren (NIST SP 800-63B-4 §3.1.7): Er meldet allein an, ohne Adresse, angeboten
-  im Autofill des Adressfelds oder an einem Knopf (`POST /login/passkey/options`, `POST /login/passkey`); er tritt nach
-  dem Passwort oder einem Link an die Stelle des Codes; er bestätigt Sudo statt Passwort und Code; und er erfüllt die
-  Regel, dass Verwalter einen zweiten Faktor brauchen. Jeder Passkey antwortet nur dem Origin und der RP-ID dieser
-  Seite, mit Nutzerverifikation, auf eine Challenge, die einmal und fünf Minuten gilt; der Passkey muss zu dem Konto
-  gehören, das sein User-Handle nennt, eine zufällige UUID, die nichts über das Konto verrät. Ein Zähler, der zurückgeht
-  oder den eine andere Anmeldung inzwischen überholt hat, lehnt die Anmeldung ab und schreibt dem Besitzer, dass der
-  Passkey kopiert sein könnte; synchronisierte Passkeys, die nichts zählen, sind willkommen. Jeder Passkey ist einer,
-  den der Authenticator behält (`residentKey: "required"`), sodass auch ein Sicherheitsschlüssel oder Windows Hello ohne
-  Adresse anmeldet. Gespeichert wird nur der öffentliche Schlüssel. Der erste Passkey eines Kontos ohne App bringt acht
-  Ersatzcodes und meldet seine anderen Browser ab, wie das Einschalten der App; der letzte kann nicht gehen, solange das
-  Konto einen zweiten Faktor behalten muss. Die Anmeldung mit Passkey kommt an der Sperre für neue Geräte vorbei: Die
-  Sperre hält vom Raten des Passworts ab, und einen Passkey kann man nicht raten. Passkeys abzuschalten lässt die
-  hinzugefügten als zweiten Faktor gelten; das Zurücksetzen des zweiten Faktors durch einen Administrator entfernt sie und meldet das Konto überall ab.
-  Die Sicherheitsseite sagt dem Passwortmanager des Browsers, welche Passkeys noch gelten (WebAuthn Signal API), und die
+  einschalten und `APP_URL` HTTPS mit Domainnamen ist, oder localhost während der Entwicklung. Ein Konto fügt auf seiner
+  Sicherheitsseite nach Sudo einen hinzu, mit einem Namen seiner Wahl, höchstens 20; benennt ihn jederzeit um und
+  entfernt ihn nach Sudo, was seine anderen Browser abmeldet. Ein Passkey beweist beide Faktoren (NIST SP 800-63B-4
+  §3.1.7): Er meldet allein an, ohne Adresse, angeboten im Autofill des Adressfelds oder an einem Knopf (`POST
+  /login/passkey/options`, `POST /login/passkey`); er tritt nach dem Passwort oder einem Link an die Stelle des Codes;
+  er bestätigt Sudo statt Passwort und Code; und er erfüllt die Regel, dass Verwalter einen zweiten Faktor brauchen.
+  Jeder Passkey antwortet nur dem Origin und der RP-ID dieser Seite, mit Nutzerverifikation, auf eine Challenge, die
+  einmal und fünf Minuten gilt; der Passkey muss zu dem Konto gehören, das sein User-Handle nennt, eine zufällige UUID,
+  die nichts über das Konto verrät. Ein Zähler, der zurückgeht oder den eine andere Anmeldung inzwischen überholt hat,
+  lehnt die Anmeldung ab und schreibt dem Besitzer, dass der Passkey kopiert sein könnte; synchronisierte Passkeys, die
+  nichts zählen, sind willkommen. Jeder Passkey ist einer, den der Authenticator behält (`residentKey: "required"`),
+  sodass auch ein Sicherheitsschlüssel oder Windows Hello ohne Adresse anmeldet. Gespeichert wird nur der öffentliche
+  Schlüssel. Der erste Passkey eines Kontos ohne App bringt acht Ersatzcodes und meldet seine anderen Browser ab, wie
+  das Einschalten der App; der letzte kann nicht gehen, solange das Konto einen zweiten Faktor behalten muss. Die
+  Anmeldung mit Passkey kommt an der Sperre für neue Geräte vorbei: Die Sperre hält vom Raten des Passworts ab, und
+  einen Passkey kann man nicht raten. Passkeys abzuschalten lässt die hinzugefügten als zweiten Faktor gelten; das
+  Zurücksetzen des zweiten Faktors durch einen Administrator entfernt sie und meldet das Konto überall ab. Die
+  Sicherheitsseite sagt dem Passwortmanager des Browsers, welche Passkeys noch gelten (WebAuthn Signal API), und die
   Anmeldeseite sagt ihm, wenn die Seite einen vergessen hat.
 - **Ein erstes Passwort.** Für ein Konto, das ein Administrator angelegt hat, schickt
   `passwords::send_first_password_link` einen Link in der eigenen Mail der Anwendung. Es nimmt einen `ManageProof`:
@@ -484,14 +488,14 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
   Zurücksetzen, für ein Konto, dessen `awaits_first_password` ja sagt. Er teilt sich das Fenster der Links zum
   Zurücksetzen: einer je Konto in 15 Minuten, und die Antwort sagt, wie lange zu warten ist.
 - **Ein erstes Passwort von der Konsole**, für das erste Konto einer neuen Installation, wenn es noch keinen
-  Administrator gibt, der einen Link schickt, oder wenn keine Mail hinausgeht. `passwords::first_password_link_at_console`
-  macht den Link für einen eigenen Befehl der Anwendung, etwa einen, der das Konto anlegt; es nimmt die `Console` des
-  Befehls, also kann keine Anfrage einen machen. `authentication:first-password-link {email}` gibt einen für ein Konto
-  aus, das es schon gibt. Das Framework macht Tokens zum Zurücksetzen nur in einer Anfrage, darum trägt dieser Link ein
-  eigenes Token des Pakets, gespeichert nur als SHA-256. Er führt auf dieselbe Seite, gilt einmal, 60 Minuten lang, nur
-  solange das Konto die Adresse hat, sich anmelden darf und auf sein erstes Passwort wartet; ein neuer ersetzt den
-  letzten. Wer ihn einlöst, setzt das Passwort über das Zurücksetzen des Frameworks, wie jeder Link zum Zurücksetzen.
-  Das Protokoll hält fest, dass er gemacht wurde.
+  Administrator gibt, der einen Link schickt, oder wenn keine Mail hinausgeht.
+  `passwords::first_password_link_at_console` macht den Link für einen eigenen Befehl der Anwendung, etwa einen, der das
+  Konto anlegt; es nimmt die `Console` des Befehls, also kann keine Anfrage einen machen.
+  `authentication:first-password-link {email}` gibt einen für ein Konto aus, das es schon gibt. Das Framework macht
+  Tokens zum Zurücksetzen nur in einer Anfrage, darum trägt dieser Link ein eigenes Token des Pakets, gespeichert nur
+  als SHA-256. Er führt auf dieselbe Seite, gilt einmal, 60 Minuten lang, nur solange das Konto die Adresse hat, sich
+  anmelden darf und auf sein erstes Passwort wartet; ein neuer ersetzt den letzten. Wer ihn einlöst, setzt das Passwort
+  über das Zurücksetzen des Frameworks, wie jeder Link zum Zurücksetzen. Das Protokoll hält fest, dass er gemacht wurde.
 - **Passwörter, wie NIST es verlangt.** Mindestens 15 Zeichen, gleich wie der zweite Faktor eingestellt ist, keine
   Zusammensetzungsregeln, höchstens 72 Byte (Grenze von bcrypt, abgelehnt statt gekürzt). Das sind 72 Zeichen in
   einfachem ASCII, aber weniger mit Umlauten oder anderen Schriften, die zwei bis vier Byte je Zeichen brauchen: Eine
@@ -527,38 +531,38 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
   Passwort ändert nichts.
 - **Sudo und ein neues Passwort.** Unter `account_routes` fragt `POST /confirm-password` vor einer Änderung an dem, was
   das Konto schützt, das Passwort noch einmal ab, bei einem Konto mit zweitem Faktor auch einen Code; das gilt 15
-  Minuten, gibt der Sitzung eine neue ID und zählt das Passwort wie die Anmeldung: 5 Versuche je Minute je Client, 30
-  je Minute und 300 je Stunde je Client über alle Konten und 20 je Stunde für das Konto über alle IPs oder je bekanntem Gerät, so rät wer
-  die Sitzung übernommen hat durch Wechseln der Adresse nicht schneller. Solange neue Geräte gesperrt sind, wird das
-  richtige Passwort eines neuen Geräts abgelehnt wie bei der Anmeldung. `Sudo` gilt nur für das Konto, für das es
-  bestätigt wurde. `PUT /password` setzt danach ein neues Passwort, meldet jede andere Sitzung ab und lässt diesen
-  Browser angemeldet und bekannt (`423` ohne Sudo, wie in Laravel), sechsmal pro Minute je Konto und Client (danach
-  `429`). Die 15 Minuten sind der Preis dafür, nicht in jedem Formular das aktuelle Passwort zu verlangen: Wer die
-  Sitzung in dieser Spanne übernimmt, ändert das Passwort, ohne es zu kennen. Sie zählen ab der Bestätigung und wachsen
-  nicht mit der Nutzung. Die eigenen Änderungen der Anwendung, die ein Fremder an einem offenen Bildschirm nicht machen
-  darf, verlangen dasselbe `Sudo`: `Sudo::current` vor der Änderung, `sudo::required` als Antwort ohne es und mit dem
-  Feature `ui` die Prop `security::Confirmation` für die Komponente `ConfirmAccess` auf ihrer Seite.
+  Minuten, gibt der Sitzung eine neue ID und zählt das Passwort wie die Anmeldung: 5 Versuche je Minute je Client, 30 je
+  Minute und 300 je Stunde je Client über alle Konten und 20 je Stunde für das Konto über alle IPs oder je bekanntem
+  Gerät, so rät wer die Sitzung übernommen hat durch Wechseln der Adresse nicht schneller. Solange neue Geräte gesperrt
+  sind, wird das richtige Passwort eines neuen Geräts abgelehnt wie bei der Anmeldung. `Sudo` gilt nur für das Konto,
+  für das es bestätigt wurde. `PUT /password` setzt danach ein neues Passwort, meldet jede andere Sitzung ab und lässt
+  diesen Browser angemeldet und bekannt (`423` ohne Sudo, wie in Laravel), sechsmal pro Minute je Konto und Client
+  (danach `429`). Die 15 Minuten sind der Preis dafür, nicht in jedem Formular das aktuelle Passwort zu verlangen: Wer
+  die Sitzung in dieser Spanne übernimmt, ändert das Passwort, ohne es zu kennen. Sie zählen ab der Bestätigung und
+  wachsen nicht mit der Nutzung. Die eigenen Änderungen der Anwendung, die ein Fremder an einem offenen Bildschirm nicht
+  machen darf, verlangen dasselbe `Sudo`: `Sudo::current` vor der Änderung, `sudo::required` als Antwort ohne es und mit
+  dem Feature `ui` die Prop `security::Confirmation` für die Komponente `ConfirmAccess` auf ihrer Seite.
 - **Das Passwort für eine einzelne Änderung.** `passwords::check` fragt nur das Passwort ab, für eine Änderung der
   Anwendung, die ein Fremder an einem offenen Bildschirm nicht machen darf, etwa ein API-Token anlegen. Es zählt und
   lehnt ab wie das Bestätigen und teilt dessen Budgets. Eine Änderung an dem, was das Konto schützt, verlangt
   stattdessen ein `Sudo`.
 - **Zwei-Faktor-Anmeldung mit einer Authenticator-App.** Unter `account_routes` beginnt `POST /two-factor` nach Sudo
   eine Einrichtung: ein Geheimnis aus 160 Zufallsbits, mit `APP_KEY` verschlüsselt gespeichert, das `GET /two-factor`
-  einer Sitzung mit Sudo als QR-Code in SVG, als `otpauth://`-Link und in Vierergruppen zeigt, bis ein Code es mit
-  `PUT /two-factor` bestätigt. Das schaltet sie an, beendet jede andere Sitzung und antwortet mit acht Ersatzcodes,
-  nur dort im Klartext. Nach dem richtigen Passwort meldet `POST /login` niemanden an: Ein JSON-Client bekommt
-  `{ "two_factor": true }`, ein Browser geht zu `GET /two-factor-challenge`, und `POST /two-factor-challenge` meldet
-  innerhalb von fünf Minuten mit einem Code an. Ein Code gilt für seinen 30-Sekunden-Schritt und den davor und danach,
-  jeder Schritt nur einmal, auch wenn zwei Anfragen gleichzeitig kommen (RFC 6238). Codes zählen wie Passwörter: 5 je
-  Minute und 20 je Stunde je bekanntem Gerät des Kontos, von neuen Geräten 5 je Minute je IP, 30 je
-  Minute und 300 je Stunde je IP über alle Konten und 20 je Stunde über alle IPs; wer das Passwort kennt, hält den Besitzer auf dessen
-  eigenem Browser also nie auf. Falsche Codes in Folge von neuen Geräten: ab fünf bekommt der Besitzer eine Mail
-  (höchstens eine je Stunde), und bei 100 nehmen das Geheimnis der App oder die Ersatzcodes von einem neuen Gerät keinen
-  Code mehr (NIST SP 800-63B-4 §3.2.2), beide getrennt gezählt; wie bei 100 falschen Passwörtern benutzen die bekannten
-  Geräte des Besitzers sie weiter, und eine neue Einrichtung oder neue Ersatzcodes geben sie neuen Geräten zurück. Nur
-  ein Code derselben Art, der passt, setzt seine Zählung zurück; ein neues Passwort nicht. Falsche Codes von einem
-  bekannten Gerät verbrauchen nichts: Sie zählen mit seinen falschen Passwörtern, und zehn in Folge machen es zu einem
-  neuen Gerät, mit Mail an den Besitzer.
+  einer Sitzung mit Sudo als QR-Code in SVG, als `otpauth://`-Link und in Vierergruppen zeigt, bis ein Code es mit `PUT
+  /two-factor` bestätigt. Das schaltet sie an, beendet jede andere Sitzung und antwortet mit acht Ersatzcodes, nur dort
+  im Klartext. Nach dem richtigen Passwort meldet `POST /login` niemanden an: Ein JSON-Client bekommt `{ "two_factor":
+  true }`, ein Browser geht zu `GET /two-factor-challenge`, und `POST /two-factor-challenge` meldet innerhalb von fünf
+  Minuten mit einem Code an. Ein Code gilt für seinen 30-Sekunden-Schritt und den davor und danach, jeder Schritt nur
+  einmal, auch wenn zwei Anfragen gleichzeitig kommen (RFC 6238). Codes zählen wie Passwörter: 5 je Minute und 20 je
+  Stunde je bekanntem Gerät des Kontos, von neuen Geräten 5 je Minute je IP, 30 je Minute und 300 je Stunde je IP über
+  alle Konten und 20 je Stunde über alle IPs; wer das Passwort kennt, hält den Besitzer auf dessen eigenem Browser also
+  nie auf. Falsche Codes in Folge von neuen Geräten: ab fünf bekommt der Besitzer eine Mail (höchstens eine je Stunde),
+  und bei 100 nehmen das Geheimnis der App oder die Ersatzcodes von einem neuen Gerät keinen Code mehr (NIST SP
+  800-63B-4 §3.2.2), beide getrennt gezählt; wie bei 100 falschen Passwörtern benutzen die bekannten Geräte des
+  Besitzers sie weiter, und eine neue Einrichtung oder neue Ersatzcodes geben sie neuen Geräten zurück. Nur ein Code
+  derselben Art, der passt, setzt seine Zählung zurück; ein neues Passwort nicht. Falsche Codes von einem bekannten
+  Gerät verbrauchen nichts: Sie zählen mit seinen falschen Passwörtern, und zehn in Folge machen es zu einem neuen
+  Gerät, mit Mail an den Besitzer.
 - **Ersatzcodes** als `XXXXXX-XXXXXX-XXXXXX` in Crockfords Base32: Groß- und Kleinschreibung, Leerzeichen und Striche
   sind egal, `O` gilt als `0`, `I` und `L` als `1`. Die ersten vier Zeichen finden den Code, die übrigen vierzehn liegen
   als bcrypt-Hash, und ein unbekannter Code kostet trotzdem einen Hash. Ein Ersatzcode gilt einmal; an seine Stelle
@@ -590,16 +594,14 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
   haben kann: alles in einer Transaktion. Das Protokoll nennt, wer es tat, der Besitzer bekommt eine Mail.
   `authentication:reset-two-factor {email}` tut dasselbe in der Konsole, auch für den letzten Verwalter.
 - **Ein Sicherheitsprotokoll** mit Anmeldungen, Fehlversuchen, Sperren und Abmeldungen samt IP und Browser, 90 Tage
-  aufbewahrt und täglich bereinigt (`authentication:prune`, das das Paket selbst auf einem Runner einplant, um 03:05 UTC, wenn
-  `prune_daily_at` nichts anderes sagt). `account_routes` zeigt dem Besitzer seine Einträge,
-  `admin_routes` alle, nur einem Konto, dessen `manages_accounts` es sagt (`404` für jedes andere). Nur das Paket
-  schreibt das Protokoll: Eine Anwendung liest es mit `security_log::visible`, das die Einträge, die ein `Reader` sehen
-  darf, nach derselben Regel wie die Seiten auflistet, etwa für eine API. `Reader::of(user)` liest, wie das Konto es
-  darf; `Reader::account(id)` nur die eigenen Einträge eines Kontos und
-  `Reader::manager(account)`, mit `hiding(..)`, die aller, wie die Anwendung es einschränkt, etwa über ein Token oder als
-  Dienstkonto. Die Ereignisse
-  `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`, `DeviceForgotten` und `SignedOut` sind für Listener der
-  Anwendung da.
+  aufbewahrt und täglich bereinigt (`authentication:prune`, das das Paket selbst auf einem Runner einplant, um 03:05
+  UTC, wenn `prune_daily_at` nichts anderes sagt). `account_routes` zeigt dem Besitzer seine Einträge, `admin_routes`
+  alle, nur einem Konto, dessen `manages_accounts` es sagt (`404` für jedes andere). Nur das Paket schreibt das
+  Protokoll: Eine Anwendung liest es mit `security_log::visible`, das die Einträge, die ein `Reader` sehen darf, nach
+  derselben Regel wie die Seiten auflistet, etwa für eine API. `Reader::of(user)` liest, wie das Konto es darf;
+  `Reader::account(id)` nur die eigenen Einträge eines Kontos und `Reader::manager(account)`, mit `hiding(..)`, die
+  aller, wie die Anwendung es einschränkt, etwa über ein Token oder als Dienstkonto. Die Ereignisse `SignedIn`,
+  `SignInFailed`, `LockedOut`, `SignInRefused`, `DeviceForgotten` und `SignedOut` sind für Listener der Anwendung da.
 - **Ereignisse für ein Änderungsprotokoll** dessen, was andere Konten oder die ganze Installation ändert, jedes in der
   Transaktion der Änderung und nur, wenn sich etwas geändert hat: `SettingsChanged` mit den Anmelde-Einstellungen
   vorher und nachher, von der Seite und aus `Methods::save_without_sudo`; `TwoFactorReset` mit dem, was ging (die App,
@@ -611,8 +613,8 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
   ist, wenn man es nicht war; höchstens eine in zehn Minuten, abschaltbar mit der Einstellung `new_device_mail`.
   Sicherheits-Mails nennen den Kontakt, den die Anwendung mit `security_contact` angibt.
 - **`authentication:end-sessions {email}` und `--all`**, um ein Konto oder alle überall abzumelden.
-- **`authentication:first-password-link {email}`**, um einen Link zum ersten Passwort eines Kontos auszugeben (siehe oben).
-  Seine Seite sagt „Passwort festlegen“ statt „Neues Passwort wählen“, auch für einen gemailten Link zum ersten
+- **`authentication:first-password-link {email}`**, um einen Link zum ersten Passwort eines Kontos auszugeben (siehe
+  oben). Seine Seite sagt „Passwort festlegen“ statt „Neues Passwort wählen“, auch für einen gemailten Link zum ersten
   Passwort.
 - **Befehle in der Sprache der Installation.** Die Befehle des Pakets antworten auf Deutsch, wo `APP_LOCALE` `de`
   ist, sonst auf Englisch, über die Lokalisierung des Frameworks.
@@ -703,7 +705,10 @@ Anmeldung ungeprüft, wie bei einem Ausfall; die nächste fragt wieder.
 
 ## Starter-Kit
 
-[laravel-rust-react-starter-kit](https://github.com/bastianhenneberg/laravel-rust-react-starter-kit) ist eine Laravel-for-Rust-Anwendung mit React und Inertia, in der dieses Paket schon eingebaut ist: Anmeldung, E-Mail-Bestätigung, Passwort zurücksetzen, zweiter Faktor, Geräte und das Sicherheitsprotokoll. Leg damit eine neue App an (Use this template auf GitHub), um das Paket in Aktion zu sehen oder gleich damit anzufangen.
+[laravel-rust-react-starter-kit](https://github.com/bastianhenneberg/laravel-rust-react-starter-kit) ist eine
+Laravel-for-Rust-Anwendung mit React und Inertia, in der dieses Paket schon eingebaut ist: Anmeldung,
+E-Mail-Bestätigung, Passwort zurücksetzen, zweiter Faktor, Geräte und das Sicherheitsprotokoll. Leg damit eine neue App
+an (Use this template auf GitHub), um das Paket in Aktion zu sehen oder gleich damit anzufangen.
 
 ## Lizenz
 

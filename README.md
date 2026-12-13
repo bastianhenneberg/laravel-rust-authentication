@@ -4,7 +4,10 @@ Sign-in for [Laravel for Rust](https://github.com/laravel/rust-framework) applic
 Laravel: login, registration, password reset, email verification and two-factor authentication, and signing in with
 a link by mail besides, and passkeys. [Deutsch](README.de.md)
 
-**Early release.** This package is young, and its API may still change before 1.0. Versions follow semver: a change that breaks your code comes with a new minor version (0.x) and a note in CHANGELOG.md. It is already in use in a real application. Report vulnerabilities privately as described in [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-authentication/blob/main/SECURITY.md).
+**Early release.** This package is young, and its API may still change before 1.0. Versions follow semver: a change that
+breaks your code comes with a new minor version (0.x) and a note in CHANGELOG.md. It is already in use in a real
+application. Report vulnerabilities privately as described in
+[SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-authentication/blob/main/SECURITY.md).
 
 ## Quick start
 
@@ -339,12 +342,13 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   in again and is hashed anew. In Rust: `login::attempt` gives
   a `Verified` only after every factor of the account, and only `Verified::login` signs in.
 - **Four budgets for guessing**, counted before the password is hashed: 5 a minute per address and IP, 30 a minute and
-  300 an hour per IP over every address (an IPv6 client by its /64), so one client can't try leaked pairs on account after account, 20
-  an hour per address over every IP, and 20 an hour per known device. A right password gives back only the first: some
-  leaked pairs are right. A browser that signed in to the account keeps an encrypted device cookie, bound to the account
-  and its current password, and has budgets of its own, so a stranger can't hold up the owner's browser (OWASP device
-  cookies). A known device that types a wrong password ten times in a row is forgotten and counts as new from then on,
-  toward the 100 below: a stolen cookie can't guess without end. The owner gets a mail, and the log an entry.
+  300 an hour per IP over every address (an IPv6 client by its /64), so one client can't try leaked pairs on account
+  after account, 20 an hour per address over every IP, and 20 an hour per known device. A right password gives back only
+  the first: some leaked pairs are right. A browser that signed in to the account keeps an encrypted device cookie,
+  bound to the account and its current password, and has budgets of its own, so a stranger can't hold up the owner's
+  browser (OWASP device cookies). A known device that types a wrong password ten times in a row is forgotten and counts
+  as new from then on, toward the 100 below: a stolen cookie can't guess without end. The owner gets a mail, and the log
+  an entry.
 - **At most 100 wrong passwords in a row** for an account from new devices (NIST SP 800-63B-4 §3.2.2). Then the password
   signs in only on devices the account knows, until a new password is set from its mail; the owner gets a mail. The
   count is atomic, so parallel guesses each count. A right password that is refused, because new devices are locked
@@ -434,22 +438,23 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   gets them to read out the code: the mail says to type it only on the application's host, where one just asked, and to
   tell it to no one, and a second factor still follows. Wrong codes, the stop and signing in with a code are logged.
 - **Passkeys** (WebAuthn Level 3), with the `passkeys` feature (on by default), while the settings switch them on and
-  `APP_URL` is HTTPS with a domain name, or localhost while developing. An account adds one in its security page after sudo, with a name of its choosing, at most
-  20; renames it any time and removes it after sudo, which signs out its other browsers. A passkey proves both factors
-  (NIST SP 800-63B-4 §3.1.7): it signs in alone, without an address, offered in the address field's autofill or at a
-  button (`POST /login/passkey/options`, `POST /login/passkey`); it takes the code's place after the password or a link;
-  it confirms sudo in place of the password and the code; and it fulfils the rule that those who manage accounts need a
-  second factor. Every passkey answers only this site's origin and RP ID, with user verification, to a challenge that
-  works once and for five minutes; the passkey must belong to the account its user handle names, a random UUID that
-  tells nothing about the account. A counter that goes back, or that another sign-in passed meanwhile, refuses the
-  sign-in and mails the owner that the passkey may have been copied; synced passkeys, which count nothing, are welcome.
-  Every passkey is one the authenticator keeps (`residentKey: "required"`), so a security key or Windows Hello signs in
-  without an address too. Only the public key is stored. The first passkey of an account without the app brings eight
-  recovery codes and signs out its other browsers, as switching on the app does; the last one can't go while the account
-  has to keep a second factor. Signing in with a passkey passes the lock on new devices: the lock holds off guessing the
-  password, and a passkey can't be guessed. Switching passkeys off keeps those added as a second factor; an
-  administrator's reset of the second factor removes them and signs the account out everywhere. The security page tells the browser's password manager which
-  passkeys still count (WebAuthn Signal API), and the sign-in page tells it of one the site forgot.
+  `APP_URL` is HTTPS with a domain name, or localhost while developing. An account adds one in its security page after
+  sudo, with a name of its choosing, at most 20; renames it any time and removes it after sudo, which signs out its
+  other browsers. A passkey proves both factors (NIST SP 800-63B-4 §3.1.7): it signs in alone, without an address,
+  offered in the address field's autofill or at a button (`POST /login/passkey/options`, `POST /login/passkey`); it
+  takes the code's place after the password or a link; it confirms sudo in place of the password and the code; and it
+  fulfils the rule that those who manage accounts need a second factor. Every passkey answers only this site's origin
+  and RP ID, with user verification, to a challenge that works once and for five minutes; the passkey must belong to the
+  account its user handle names, a random UUID that tells nothing about the account. A counter that goes back, or that
+  another sign-in passed meanwhile, refuses the sign-in and mails the owner that the passkey may have been copied;
+  synced passkeys, which count nothing, are welcome. Every passkey is one the authenticator keeps (`residentKey:
+  "required"`), so a security key or Windows Hello signs in without an address too. Only the public key is stored. The
+  first passkey of an account without the app brings eight recovery codes and signs out its other browsers, as switching
+  on the app does; the last one can't go while the account has to keep a second factor. Signing in with a passkey passes
+  the lock on new devices: the lock holds off guessing the password, and a passkey can't be guessed. Switching passkeys
+  off keeps those added as a second factor; an administrator's reset of the second factor removes them and signs the
+  account out everywhere. The security page tells the browser's password manager which passkeys still count (WebAuthn
+  Signal API), and the sign-in page tells it of one the site forgot.
 - **A first password.** For an account an administrator created, `passwords::send_first_password_link` mails a link in
   the application's own mail. It takes a `ManageProof`: the administrator may look after this account, as for resetting
   a second factor, and confirmed who they are, with `ManageProof::confirmed` from their `Sudo`, or, with the
@@ -465,12 +470,13 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   to the same page, works once, for 60 minutes, only while the account has the address, may sign in and awaits its
   first password; a new one replaces the last. Spending it sets the password through the framework's reset, as every
   reset link does. The log notes that it was made.
-- **Passwords as NIST asks.** At least 15 characters whatever the second factor's setting, no composition rules,
-  at most 72 bytes (bcrypt's limit, refused with a message at the password field rather than cut). That is 72 letters of plain ASCII, but fewer with
-  umlauts or other scripts, which take two to four bytes each: a long passphrase full of them can hit it before NIST's
-  64 characters. The framework hashes with bcrypt only; a hash without that limit, such as Argon2id, would lift it. Every password the package sets is stored in Unicode
-  NFKC and compared as typed, then in NFKC, so an umlaut or a letter in full width signs in from any keyboard; a hash
-  set without normalization before still matches as typed.
+- **Passwords as NIST asks.** At least 15 characters whatever the second factor's setting, no composition rules, at most
+  72 bytes (bcrypt's limit, refused with a message at the password field rather than cut). That is 72 letters of plain
+  ASCII, but fewer with umlauts or other scripts, which take two to four bytes each: a long passphrase full of them can
+  hit it before NIST's 64 characters. The framework hashes with bcrypt only; a hash without that limit, such as
+  Argon2id, would lift it. Every password the package sets is stored in Unicode NFKC and compared as typed, then in
+  NFKC, so an umlaut or a letter in full width signs in from any keyboard; a hash set without normalization before still
+  matches as typed.
 - **No password attackers try first.** A new password, on every path that sets one, is refused when it is one of
   the most common (10,898 of 15 characters or more, embedded), when it is mostly the name of the application, the
   person or their address (`AuthenticationUser::name`, `context_words`), or when it appeared in a data breach. Both
@@ -497,28 +503,28 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
 - **Sudo and a new password.** Among `account_routes`, `POST /confirm-password` asks for the password again before a
   change to what protects the account, and for an account with a second factor a code too; it lasts 15 minutes, gives
   the session a new ID, and counts the password as signing in does: 5 tries a minute per client, 30 a minute and 300 an
-  hour per client over every account and 20 an hour for the account over every IP, or per known device, so whoever took the session
-  guesses no faster by changing addresses. While new devices are locked out, a new device's right password is refused as
-  at the sign-in. `Sudo` is bound to the account it was confirmed for. `PUT /password` sets a new password after it,
-  signs out every other session and keeps this browser signed in and known (`423` without sudo, as in Laravel), six
-  times a minute per account and client (`429` after). The 15 minutes are the price of not asking for the current
-  password in every form: whoever takes over the session within them can change the password without knowing it. They
-  count from the confirmation and don't grow with use. The application's own changes that a stranger at an open screen
-  must not make ask for the same `Sudo`: `Sudo::current` before the change, `sudo::required` as the answer without it,
-  and with the `ui` feature the prop `security::Confirmation` for the `ConfirmAccess` component on its page.
+  hour per client over every account and 20 an hour for the account over every IP, or per known device, so whoever took
+  the session guesses no faster by changing addresses. While new devices are locked out, a new device's right password
+  is refused as at the sign-in. `Sudo` is bound to the account it was confirmed for. `PUT /password` sets a new password
+  after it, signs out every other session and keeps this browser signed in and known (`423` without sudo, as in
+  Laravel), six times a minute per account and client (`429` after). The 15 minutes are the price of not asking for the
+  current password in every form: whoever takes over the session within them can change the password without knowing it.
+  They count from the confirmation and don't grow with use. The application's own changes that a stranger at an open
+  screen must not make ask for the same `Sudo`: `Sudo::current` before the change, `sudo::required` as the answer
+  without it, and with the `ui` feature the prop `security::Confirmation` for the `ConfirmAccess` component on its page.
 - **The password for a single change.** `passwords::check` asks the password alone, for one change of the application
   that a stranger at an open screen must not make, such as creating an API token. It counts and refuses as confirming
   does, and shares its budgets. A change to what protects the account asks for a
   `Sudo` instead.
 - **Two-factor sign-in with an authenticator app.** Among `account_routes`, `POST /two-factor` starts a setup after
-  sudo: a secret of 160 random bits, kept encrypted with `APP_KEY`, shown by `GET /two-factor` to a session with sudo
-  as a QR code in SVG, an `otpauth://` link and in groups of four, until a code confirms it with `PUT /two-factor`.
-  That switches it on, ends every other session and answers with eight recovery codes, in plain text only there. After
-  the right password, `POST /login` signs nobody in: a JSON client gets `{ "two_factor": true }`, a browser goes to
-  `GET /two-factor-challenge`, and `POST /two-factor-challenge` signs in with a code within five minutes. A code
-  counts for its 30-second step and the ones before and after, and each step only once, also when two requests race
-  (RFC 6238). Codes are counted like passwords: 5 a minute and 20 an hour per known device of the account, and from
-  new devices 5 a minute per IP, 30 a minute and 300 an hour per IP over every account and 20 an hour over all IPs, so someone who knows
+  sudo: a secret of 160 random bits, kept encrypted with `APP_KEY`, shown by `GET /two-factor` to a session with sudo as
+  a QR code in SVG, an `otpauth://` link and in groups of four, until a code confirms it with `PUT /two-factor`. That
+  switches it on, ends every other session and answers with eight recovery codes, in plain text only there. After the
+  right password, `POST /login` signs nobody in: a JSON client gets `{ "two_factor": true }`, a browser goes to `GET
+  /two-factor-challenge`, and `POST /two-factor-challenge` signs in with a code within five minutes. A code counts for
+  its 30-second step and the ones before and after, and each step only once, also when two requests race (RFC 6238).
+  Codes are counted like passwords: 5 a minute and 20 an hour per known device of the account, and from new devices 5 a
+  minute per IP, 30 a minute and 300 an hour per IP over every account and 20 an hour over all IPs, so someone who knows
   the password never holds the owner back on their own browser. Wrong codes in a row from new devices: from five the
   owner gets a mail (at most one an hour), and at 100 the app's secret or the recovery codes take no code from a new
   device any more (NIST SP 800-63B-4 §3.2.2), each counted apart; as with 100 wrong passwords, the owner's known devices
@@ -554,15 +560,15 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   session and remembered browser of the owner, who may have signed in with what was lost: all in one transaction. The
   log names who did it, the owner gets a mail. `authentication:reset-two-factor {email}` does the same from the
   console, also for the last manager.
-- **A security log** of sign-ins, failures, locks and sign-outs with IP and browser, kept 90 days and pruned every
-  day (`authentication:prune`, which the package schedules itself on one runner, at 03:05 UTC unless
-  `prune_daily_at` says otherwise). `account_routes` lists the owner's own entries, `admin_routes` everyone's, only to an
-  account whose `manages_accounts` says so (`404` for any other). Only the package writes the log: an application
-  reads it with `security_log::visible`, which lists the entries a `Reader` may see by the same rule as the pages,
-  such as for an API. `Reader::of(user)` reads as the account does; `Reader::account(id)` only an account's own entries
-  and `Reader::manager(account)`, with `hiding(..)`, everyone's, as the application narrows it, such as through a token
-  or as a service account. The events `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`,
-  `DeviceForgotten` and `SignedOut` are there for the application's listeners.
+- **A security log** of sign-ins, failures, locks and sign-outs with IP and browser, kept 90 days and pruned every day
+  (`authentication:prune`, which the package schedules itself on one runner, at 03:05 UTC unless `prune_daily_at` says
+  otherwise). `account_routes` lists the owner's own entries, `admin_routes` everyone's, only to an account whose
+  `manages_accounts` says so (`404` for any other). Only the package writes the log: an application reads it with
+  `security_log::visible`, which lists the entries a `Reader` may see by the same rule as the pages, such as for an API.
+  `Reader::of(user)` reads as the account does; `Reader::account(id)` only an account's own entries and
+  `Reader::manager(account)`, with `hiding(..)`, everyone's, as the application narrows it, such as through a token or
+  as a service account. The events `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`, `DeviceForgotten` and
+  `SignedOut` are there for the application's listeners.
 - **Events for an audit log** of what changes other accounts or the whole installation, each dispatched in the
   transaction of the change and only when something changed: `SettingsChanged` with the sign-in settings before and
   after, from the page and from `Methods::save_without_sudo`; `TwoFactorReset` with what went (the app, the passkeys'
@@ -660,7 +666,10 @@ down while it waits for the answer, that sign-in goes unchecked, as during an ou
 
 ## Starter kit
 
-[laravel-rust-react-starter-kit](https://github.com/bastianhenneberg/laravel-rust-react-starter-kit) is a Laravel for Rust application with React and Inertia that has this package built in: sign-in, email confirmation, password reset, second factor, devices and the security log. Start a new app from it (Use this template on GitHub) to see the package at work, or to begin with it already set up.
+[laravel-rust-react-starter-kit](https://github.com/bastianhenneberg/laravel-rust-react-starter-kit) is a Laravel for
+Rust application with React and Inertia that has this package built in: sign-in, email confirmation, password reset,
+second factor, devices and the security log. Start a new app from it (Use this template on GitHub) to see the package at
+work, or to begin with it already set up.
 
 ## License
 
