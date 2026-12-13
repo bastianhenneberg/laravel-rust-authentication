@@ -19,6 +19,14 @@ export const createKey = $action<void, ['post']>({
     segments: ['keys'],
 });
 
+/** `GET|HEAD /_devtools/launcher.js`: `pages::common::devtools_launcher` */
+export const devtoolsLauncher = $action<void, ['get', 'head']>({
+    handler: 'pages::common::devtools_launcher',
+    methods: ['get', 'head'],
+    uri: '/_devtools/launcher.js',
+    segments: ['_devtools', 'launcher.js'],
+});
+
 /** `POST /users/{id}/first-password-link`: `pages::common::first_password_link` */
 export const firstPasswordLink = $action<{ id: $Value } | [id: $Value] | $Value, ['post']>({
     handler: 'pages::common::first_password_link',
@@ -115,4 +123,4 @@ export const whyTwoFactor = $action<void, ['get', 'head']>({
     segments: ['why-two-factor'],
 });
 
-export default { around, createKey, firstPasswordLink, home, managersRuleOff, managersRuleOffByToken, marked, moved, overwrite, recoveryCode, reports, twoFactorRequiredByToken, twoFactorSetup, whyTwoFactor };
+export default { around, createKey, devtoolsLauncher, firstPasswordLink, home, managersRuleOff, managersRuleOffByToken, marked, moved, overwrite, recoveryCode, reports, twoFactorRequiredByToken, twoFactorSetup, whyTwoFactor };
