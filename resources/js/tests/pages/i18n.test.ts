@@ -39,4 +39,12 @@ describe('the translation hook', () => {
 
         expect(t('authentication.two_factor.codes_left_other', { count: 3 })).toBe('3 of :counter left');
     });
+
+    it('falls back to English for a language named like a property every object has', () => {
+        for (const locale of ['constructor', 'toString', '__proto__']) {
+            expect(translating({ locale }).t('authentication.two_factor.codes_left_other', { count: 3 })).toBe(
+                messages.en['authentication.two_factor.codes_left_other'].replace(':count', '3'),
+            );
+        }
+    });
 });
