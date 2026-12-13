@@ -344,19 +344,9 @@ pub async fn visible<U: AuthenticationUser>(
             entries = entries.filter(SecurityEvent::user_id.eq(account));
         }
         Whose::Everyone | Whose::Account(_) => {
-            if !reader.manages_accounts {
-                return Err(laravel::abort(StatusCode::FORBIDDEN));
-            }
+            laravel::abort_unless(reader.manages_accounts, 403)?;
             if let Whose::Account(id) = whose {
-                // A key without an account answers as a hidden one does, so nobody tells the hidden apart by trying
-                // keys.
-                laravel::abort_if(U::find_by_id(id).await?.is_none(), 404)?;
-                if let Some(hidden) = &reader.hidden {
-                    laravel::abort_if(
-                        hidden.clone().filter(laravel::db::col("id").eq(id)).exists().await?,
-                        404,
-                    )?;
-                }
+                shown_to::<U>(reader, id).await?;
                 entries = entries.filter(SecurityEvent::user_id.eq(id));
             }
             if let Some(hidden) = &reader.hidden {
@@ -371,6 +361,20 @@ pub async fn visible<U: AuthenticationUser>(
     };
 
     seen(found, reader.hidden.clone()).await
+}
+
+/// Fails with `404` unless `id` is an account `reader` may see. A key without an account answers as a hidden one does,
+/// so nobody tells the hidden apart by trying keys.
+async fn shown_to<U: AuthenticationUser>(reader: &Reader, id: i64) -> laravel::Result<()> {
+    laravel::abort_if(U::find_by_id(id).await?.is_none(), 404)?;
+    if let Some(hidden) = &reader.hidden {
+        laravel::abort_if(
+            hidden.clone().filter(laravel::db::col("id").eq(id)).exists().await?,
+            404,
+        )?;
+    }
+
+    Ok(())
 }
 
 /// The entries of `found` with whoever caused them left unnamed where `hidden` holds them, in one query.

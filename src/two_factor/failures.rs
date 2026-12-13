@@ -66,21 +66,27 @@ pub(super) async fn failed<U: AuthenticationUser>(
     origin: &Origin,
 ) -> laravel::Result<()> {
     let user_id = user.auth_id();
+    let consecutive = match device {
+        Some(_) => None,
+        None => Some(count(user_id, kind).await?),
+    };
+    security_log::record(user_id, security_log::Kind::SecondFactorFailed, origin).await?;
+    SecondFactorFailed { user_id, consecutive }.dispatch().await?;
+
     if let Some(device) = device {
-        security_log::record(user_id, security_log::Kind::SecondFactorFailed, origin).await?;
-        SecondFactorFailed {
-            user_id,
-            consecutive: None,
-        }
-        .dispatch()
-        .await?;
         if device::failed(user_id, device).await? {
             login::forgot_device(user, origin).await?;
         }
-        return Ok(());
+    } else {
+        warn_once_an_hour(user, kind).await?;
+        spend_once(user, kind, origin).await?;
     }
 
-    let failures = kind.failures();
+    Ok(())
+}
+
+/// Adds a wrong code of `kind` from a new device to the account's, and says how many came in a row now.
+async fn count(user_id: i64, kind: Kind) -> laravel::Result<i64> {
     let now = Timestamp::from(laravel::now());
     let counted = match kind {
         Kind::App => values! { totp_failures: col("authentication_two_factor.totp_failures") + 1, updated_at: now },
@@ -92,25 +98,21 @@ pub(super) async fn failed<U: AuthenticationUser>(
         .filter(col("user_id").eq(user_id))
         .update(counted)
         .await?;
-    let consecutive = db::table(TABLE)
+
+    Ok(db::table(TABLE)
         .filter(col("user_id").eq(user_id))
-        .value::<i64>(failures)
+        .value::<i64>(kind.failures())
         .await?
-        .unwrap_or_default();
+        .unwrap_or_default())
+}
 
-    security_log::record(user_id, security_log::Kind::SecondFactorFailed, origin).await?;
-    SecondFactorFailed {
-        user_id,
-        consecutive: Some(consecutive),
-    }
-    .dispatch()
-    .await?;
-
-    // Only one request sends the warning of the hour, and only one spends the codes.
+/// Mails the owner from five wrong codes in a row, at most once an hour: of parallel requests, only one sends it.
+async fn warn_once_an_hour<U: AuthenticationUser>(user: &U, kind: Kind) -> laravel::Result<()> {
+    let now = Timestamp::from(laravel::now());
     let an_hour_ago = Timestamp::from(laravel::now() - 1.hours());
     let warned = db::table(TABLE)
-        .filter(col("user_id").eq(user_id))
-        .filter(col(failures).ge(WARN_FROM))
+        .filter(col("user_id").eq(user.auth_id()))
+        .filter(col(kind.failures()).ge(WARN_FROM))
         .filter(db::any([col("warned_at").is_null(), col("warned_at").lt(an_hour_ago)]))
         .update(values! { warned_at: now })
         .await?;
@@ -118,13 +120,18 @@ pub(super) async fn failed<U: AuthenticationUser>(
         notify(user, TwoFactorNews::WrongCodes).await?;
     }
 
+    Ok(())
+}
+
+/// Spends `kind` for new devices at 100 wrong codes in a row: of parallel requests, only one does.
+async fn spend_once<U: AuthenticationUser>(user: &U, kind: Kind, origin: &Origin) -> laravel::Result<()> {
     let spent = db::table(TABLE)
-        .filter(col("user_id").eq(user_id))
-        .filter(col(failures).ge(MOST))
+        .filter(col("user_id").eq(user.auth_id()))
+        .filter(col(kind.failures()).ge(MOST))
         .filter(col(kind.spent_at()).is_null())
         .update(match kind {
-            Kind::App => values! { totp_spent_at: now },
-            Kind::Recovery => values! { recovery_spent_at: now },
+            Kind::App => values! { totp_spent_at: Timestamp::from(laravel::now()) },
+            Kind::Recovery => values! { recovery_spent_at: Timestamp::from(laravel::now()) },
         })
         .await?;
     if spent > 0 {
