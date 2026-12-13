@@ -235,7 +235,7 @@ const en = {
     'authentication.passkeys.off': 'Adding passkeys is switched off. Those you have keep working.',
     'authentication.passkeys.unsupported': 'This browser can’t make passkeys.',
     'authentication.passkeys.last_one': 'This account has to sign in with a second factor, so its last passkey stays.',
-    'authentication.passkeys.cancelled':
+    'authentication.passkeys.canceled':
         'No passkey was used: canceled, timed out, or none for this site on the device.',
     'authentication.passkeys.failed': 'The passkey didn’t work. Try again.',
     'authentication.passkeys.codes_hint': 'Recovery codes sign in when no device with your passkeys is at hand.',
@@ -505,7 +505,7 @@ const de: Record<MessageKey, string> = {
     'authentication.passkeys.unsupported': 'Dieser Browser kann keine Passkeys anlegen.',
     'authentication.passkeys.last_one':
         'Dieses Konto muss sich mit einem zweiten Faktor anmelden, deshalb bleibt sein letzter Passkey.',
-    'authentication.passkeys.cancelled':
+    'authentication.passkeys.canceled':
         'Kein Passkey verwendet: abgebrochen, abgelaufen oder keiner für diese Seite auf dem Gerät.',
     'authentication.passkeys.failed': 'Der Passkey hat nicht funktioniert. Versuch es noch einmal.',
     'authentication.passkeys.codes_hint':

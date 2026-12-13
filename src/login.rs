@@ -94,7 +94,7 @@ pub struct Verified<U> {
     factors: Vec<Factor>,
     device: Option<KnownDevice>,
     origin: Origin,
-    stay: bool,
+    stay: Stay,
 }
 
 impl<U> std::fmt::Debug for Verified<U> {
@@ -103,6 +103,25 @@ impl<U> std::fmt::Debug for Verified<U> {
             .field("factors", &self.factors)
             .field("known_device", &self.device.is_some())
             .finish_non_exhaustive()
+    }
+}
+
+/// How long a browser stays signed in once the sign-in succeeds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Stay {
+    /// Until the session ends: 12 hours at most.
+    #[default]
+    ForTheSession,
+    /// 30 days from now, as the box "Stay signed in" asks.
+    ThirtyDays,
+}
+
+impl Stay {
+    /// What the box "Stay signed in" of a sign-in form asks for, `checked` or not.
+    #[must_use]
+    pub const fn from_checkbox(checked: bool) -> Self {
+        if checked { Self::ThirtyDays } else { Self::ForTheSession }
     }
 }
 
@@ -125,9 +144,7 @@ pub struct LoggedIn<U> {
 /// # Errors
 ///
 /// Fails when the account can't be looked up, or the counters can't be read or written.
-// `_auth` stays until the next breaking release; a stronger hash no longer goes through the guard's provider...
 pub async fn attempt<U: AuthenticationUser>(
-    _auth: &Auth<U>,
     request: &Request,
     email: &EmailAddress,
     password: &Password,
@@ -293,12 +310,12 @@ impl<U: AuthenticationUser> Verified<U> {
             factors,
             device,
             origin,
-            stay: false,
+            stay: Stay::ForTheSession,
         }
     }
 
-    /// Keeps this browser signed in for 30 days from now, as the box "Stay signed in" asks, instead of 12 hours.
-    pub const fn stay_signed_in(mut self, stay: bool) -> Self {
+    /// Keeps this browser signed in for as long as `stay` says, for the session unless it is called.
+    pub const fn stay_signed_in(mut self, stay: Stay) -> Self {
         self.stay = stay;
         self
     }
@@ -306,12 +323,6 @@ impl<U: AuthenticationUser> Verified<U> {
     /// The account that proved who it is.
     pub fn user(&self) -> &U {
         &self.user
-    }
-
-    /// Whether the browser signed in to the account before.
-    #[must_use]
-    pub fn is_known_device(&self) -> bool {
-        self.device.is_some()
     }
 
     /// Signs the account in: a new session ID, and the package's note in the session that it signed it in after every
@@ -333,7 +344,7 @@ impl<U: AuthenticationUser> Verified<U> {
             tell_of_new_device(&self.user, &self.origin).await?;
         }
 
-        let remember = if self.stay {
+        let remember = if self.stay == Stay::ThirtyDays {
             Some(remember::remember(&self.user, &self.origin).await?)
         } else {
             None

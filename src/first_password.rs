@@ -7,8 +7,6 @@
 //! makes and spends in that request: the password is set the one way every reset sets it.
 
 use std::fmt;
-use std::pin::Pin;
-use std::sync::Arc;
 
 use laravel::auth::Passwords;
 use laravel::db::{self, col, values};
@@ -82,44 +80,18 @@ pub(crate) async fn make<U: AuthenticationUser>(user: &U, page: &str) -> laravel
     ))))
 }
 
-/// What the console command found for an address.
+/// What the console command made for an account.
 #[derive(Debug)]
 pub(crate) enum Made {
     Link(ConsoleLink),
-    NoAccount,
     NotAwaited,
 }
 
-type Making = Pin<Box<dyn Future<Output = laravel::Result<Made>> + Send>>;
+/// Makes the link to `user`'s first password at the console, if it awaits one.
+pub(crate) async fn make_at_console<U: AuthenticationUser>(user: U) -> laravel::Result<Made> {
+    let page = laravel::url::route(crate::passwords::update::<U>, ())?;
 
-/// Makes the link for the account with an address, for the console command, which can't know the application's user
-/// type: the service provider registers it for that type.
-#[derive(Clone)]
-pub(crate) struct ConsoleMaker(Arc<dyn Fn(EmailAddress) -> Making + Send + Sync>);
-
-impl ConsoleMaker {
-    pub(crate) fn of<U: AuthenticationUser>() -> Self {
-        Self(Arc::new(|email| {
-            Box::pin(async move {
-                let Some(user) = U::find_by_email(&email).await? else {
-                    return Ok(Made::NoAccount);
-                };
-                let page = laravel::url::route(crate::passwords::update::<U>, ())?;
-
-                Ok(make(&user, &page).await?.map_or(Made::NotAwaited, Made::Link))
-            })
-        }))
-    }
-
-    pub(crate) async fn run(&self, email: EmailAddress) -> laravel::Result<Made> {
-        (self.0)(email).await
-    }
-}
-
-impl fmt::Debug for ConsoleMaker {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ConsoleMaker")
-    }
+    Ok(make(&user, &page).await?.map_or(Made::NotAwaited, Made::Link))
 }
 
 /// A link made at the console that still works, with the account it is for.

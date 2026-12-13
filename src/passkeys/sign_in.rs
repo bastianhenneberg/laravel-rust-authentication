@@ -15,7 +15,7 @@ use super::ceremony::Ceremony;
 use super::records::{self, Stored};
 use super::{EXPIRED, FAILED, party};
 use crate::events::PasskeyCloneSuspected;
-use crate::login::{Factor, Verified};
+use crate::login::{Factor, Stay, Verified};
 use crate::mail::TwoFactorNews;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
@@ -145,7 +145,8 @@ pub async fn store<U: AuthenticationUser>(
     }
 
     let device = device::known(request, Some(&user)).await?;
-    let verified = Verified::new(user, vec![Factor::Passkey], device, origin).stay_signed_in(input.remember);
+    let verified =
+        Verified::new(user, vec![Factor::Passkey], device, origin).stay_signed_in(Stay::from_checkbox(input.remember));
     sessions::signed_in_for_script(verified, &auth, &session, &home, request, None).await
 }
 

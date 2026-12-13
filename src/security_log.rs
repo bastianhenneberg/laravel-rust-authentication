@@ -178,15 +178,35 @@ impl Reader {
         })
     }
 
-    /// A reader as the application lets it read where that is narrower than its account, such as through an API token
-    /// or as a service account: `account` its own account, if it is one; whether it may read others' entries; and
-    /// the accounts hidden from it, as [`AuthenticationUser::hidden_accounts`] gives them.
+    /// A reader of the account `id`'s own entries alone, as the application lets it read where that is narrower than
+    /// the account, such as through an API token that may not manage accounts.
     #[must_use]
-    pub const fn new(account: Option<i64>, manages_accounts: bool, hidden: Option<laravel::db::Builder>) -> Self {
+    pub const fn account(id: i64) -> Self {
+        Self {
+            account: Some(id),
+            manages_accounts: false,
+            hidden: None,
+        }
+    }
+
+    /// A reader of everyone's entries, as one who manages accounts: `account` its own account, if it is one, and
+    /// `None` for a service account. Narrow it with [`hiding`](Self::hiding).
+    #[must_use]
+    pub const fn manager(account: Option<i64>) -> Self {
         Self {
             account,
-            manages_accounts,
-            hidden,
+            manages_accounts: true,
+            hidden: None,
+        }
+    }
+
+    /// The same reader, without the entries of the accounts `hidden` selects, as
+    /// [`AuthenticationUser::hidden_accounts`] gives them.
+    #[must_use]
+    pub fn hiding(self, hidden: laravel::db::Builder) -> Self {
+        Self {
+            hidden: Some(hidden),
+            ..self
         }
     }
 }

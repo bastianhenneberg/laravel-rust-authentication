@@ -620,7 +620,7 @@ async fn the_entries_an_application_lists_follow_the_same_rule(app: Application)
     let peers = laravel::db::table("users")
         .select(["id"])
         .filter(laravel::db::col("id").eq(root.id));
-    let narrowed = Reader::new(Some(root.id), true, Some(peers));
+    let narrowed = Reader::manager(Some(root.id)).hiding(peers);
     let seen = app
         .scope(async || {
             visible::<User>(&narrowed, Whose::Everyone, Some(1))
@@ -630,11 +630,26 @@ async fn the_entries_an_application_lists_follow_the_same_rule(app: Application)
         .await?;
     assert_eq!(seen.len(), 1);
     assert_eq!((seen[0].user_id, seen[0].by_user_id), (bob.id, None));
-    let service = Reader::new(None, true, None);
+    let service = Reader::manager(None);
     let own = app
         .scope(async || visible::<User>(&service, Whose::Own, Some(1)).await.map(|_| ()))
         .await;
     assert_eq!(own.err().map(|error| error.status().as_u16()), Some(403));
+    // ...or Bob through a token that may read his own entries alone.
+    let own_alone = Reader::account(bob.id);
+    let everyone = app
+        .scope(async || visible::<User>(&own_alone, Whose::Everyone, Some(1)).await.map(|_| ()))
+        .await;
+    assert_eq!(everyone.err().map(|error| error.status().as_u16()), Some(403));
+    let own = app
+        .scope(async || {
+            visible::<User>(&own_alone, Whose::Own, Some(1))
+                .await
+                .map(Paginator::into_items)
+        })
+        .await?;
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0].user_id, bob.id);
 
     Ok(())
 }

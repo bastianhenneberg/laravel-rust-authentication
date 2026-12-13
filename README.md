@@ -236,8 +236,9 @@ a link by mail besides, and passkeys. [Deutsch](README.de.md)
   `prune_daily_at` says otherwise). `account_routes` lists the owner's own entries, `admin_routes` everyone's, only to an
   account whose `manages_accounts` says so (`404` for any other). Only the package writes the log: an application
   reads it with `security_log::visible`, which lists the entries a `Reader` may see by the same rule as the pages,
-  such as for an API. `Reader::of(user)` reads as the account does; `Reader::new` as the application narrows it, such
-  as through a token or as a service account. The events `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`,
+  such as for an API. `Reader::of(user)` reads as the account does; `Reader::account(id)` only an account's own entries
+  and `Reader::manager(account)`, with `hiding(..)`, everyone's, as the application narrows it, such as through a token
+  or as a service account. The events `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`,
   `DeviceForgotten` and `SignedOut` are there for the application's listeners.
 - **Events for an audit log** of what changes other accounts or the whole installation, each dispatched in the
   transaction of the change and only when something changed: `SettingsChanged` with the sign-in settings before and
@@ -581,8 +582,8 @@ To check a new password against data breaches, the server asks Have I Been Pwned
 (`api.pwnedpasswords.com`) for the first five hex characters of the password's SHA-1, with `Add-Padding: true` and a
 `User-Agent` naming the package. The password, its full hash and the person stay on the server. When the service
 doesn't answer within 1.5 seconds, the password is let through and the security log says so; with
-`refuse_unchecked_passwords(true)` a new password is refused instead, with a message to try again in a moment. Switch
-the check off with `check_breached_passwords(false)` for an application without internet access; the local list
+`refuse_unchecked_passwords()` a new password is refused instead, with a message to try again in a moment. Switch
+the check off with `without_breached_password_check()` for an application without internet access; the local list
 applies either way.
 
 Setting a password waits for the answer. Signing in doesn't: a task of the running process asks after the response,

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::codes::RecoveryCodes;
 use super::{Checked, Code, WRONG_CODE, codes, has_second_factor, notify};
 use crate::events::RecoveryCodeUsed;
-use crate::login::{Factor, Verified};
+use crate::login::{Factor, Stay, Verified};
 use crate::mail::TwoFactorNews;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
@@ -69,20 +69,20 @@ impl<U: AuthenticationUser> SecondFactor<U> {
         Self { first, ..self }
     }
 
-    /// Notes in `session` that the account waits for its code, for five minutes, and whether the browser is to stay
+    /// Notes in `session` that the account waits for its code, for five minutes, and how long the browser is to `stay`
     /// signed in once it has; gives the session a new ID.
     ///
     /// # Errors
     ///
     /// Fails when the session can't be regenerated.
-    pub fn ask(self, session: &Session, stay_signed_in: bool) -> laravel::Result<()> {
+    pub fn ask(self, session: &Session, stay: Stay) -> laravel::Result<()> {
         session.put(
             KEY,
             Waiting {
                 user: self.user.auth_id(),
                 email: EmailAddress::parse(self.user.email())?,
                 until: Timestamp::from(laravel::now() + LASTS_MINUTES.minutes()),
-                remember: stay_signed_in,
+                remember: stay == Stay::ThirtyDays,
                 first: self.first,
             },
         );
@@ -297,8 +297,8 @@ pub async fn store<U: AuthenticationUser>(
 /// A sign-in that waits for its second factor.
 pub(crate) struct WaitingFor<U> {
     pub(crate) user: U,
-    /// Whether the browser is to stay signed in.
-    pub(crate) stay: bool,
+    /// How long the browser is to stay signed in.
+    pub(crate) stay: Stay,
     /// What came before: the password, or a link in its place.
     pub(crate) first: Factor,
 }
@@ -323,7 +323,7 @@ pub(crate) async fn waiting<U: AuthenticationUser>(session: &Session) -> laravel
 
     Ok(still.then_some(WaitingFor {
         user,
-        stay: waiting.remember,
+        stay: Stay::from_checkbox(waiting.remember),
         first: waiting.first,
     }))
 }

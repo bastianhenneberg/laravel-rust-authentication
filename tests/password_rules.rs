@@ -283,14 +283,14 @@ fn checking_breaches() -> Application {
 }
 
 fn refusing_unchecked_passwords() -> Application {
-    common::application_with(common::provider().refuse_unchecked_passwords(true))
+    common::application_with(common::provider().refuse_unchecked_passwords())
         .refresh_database()
         .with_envs([("FEATURE_STORE", "database")])
         .create()
 }
 
 fn not_checking_breaches() -> Application {
-    common::application_with(common::provider().check_breached_passwords(false))
+    common::application_with(common::provider().without_breached_password_check())
         .refresh_database()
         .create()
 }

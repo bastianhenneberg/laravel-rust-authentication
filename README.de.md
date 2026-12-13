@@ -260,7 +260,9 @@ einem Link per Mail und Passkeys. [English](README.md)
   `admin_routes` alle, nur einem Konto, dessen `manages_accounts` es sagt (`404` für jedes andere). Nur das Paket
   schreibt das Protokoll: Eine Anwendung liest es mit `security_log::visible`, das die Einträge, die ein `Reader` sehen
   darf, nach derselben Regel wie die Seiten auflistet, etwa für eine API. `Reader::of(user)` liest, wie das Konto es
-  darf; `Reader::new`, wie die Anwendung es einschränkt, etwa über ein Token oder als Dienstkonto. Die Ereignisse
+  darf; `Reader::account(id)` nur die eigenen Einträge eines Kontos und
+  `Reader::manager(account)`, mit `hiding(..)`, die aller, wie die Anwendung es einschränkt, etwa über ein Token oder als
+  Dienstkonto. Die Ereignisse
   `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`, `DeviceForgotten` und `SignedOut` sind für Listener der
   Anwendung da.
 - **Ereignisse für ein Änderungsprotokoll** dessen, was andere Konten oder die ganze Installation ändert, jedes in der
@@ -618,9 +620,9 @@ Mehr-Faktor-Anmeldung) nur mit `TwoFactor::Required`, oder für die Verwalter vo
 Für den Abgleich mit Datenlecks fragt der Server die Range-API von Have I Been Pwned (`api.pwnedpasswords.com`) nach
 den ersten fünf Hex-Zeichen des SHA-1 des Passworts, mit `Add-Padding: true` und einem `User-Agent`, der das Paket
 nennt. Passwort, vollständiger Hash und Person bleiben auf dem Server. Antwortet der Dienst nicht binnen 1,5 Sekunden,
-geht das Passwort durch und das Sicherheitsprotokoll vermerkt es; mit `refuse_unchecked_passwords(true)` wird ein
+geht das Passwort durch und das Sicherheitsprotokoll vermerkt es; mit `refuse_unchecked_passwords()` wird ein
 neues Passwort stattdessen abgelehnt, mit der Bitte, es gleich noch einmal zu versuchen. Für eine Anwendung ohne
-Internet schaltet `check_breached_passwords(false)` den Abgleich ab; die lokale Liste gilt immer.
+Internet schaltet `without_breached_password_check()` den Abgleich ab; die lokale Liste gilt immer.
 
 Das Setzen eines Passworts wartet auf die Antwort. Das Anmelden nicht: Eine Aufgabe des laufenden Prozesses fragt nach
 der Antwort, mit dem Hash im Speicher, nie in einer Queue, im Cache oder in der Datenbank, denn der SHA-1 eines

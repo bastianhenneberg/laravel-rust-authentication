@@ -23,11 +23,11 @@ export class PasskeyError extends Error {
 /** What to tell the person about `error`: the server's message, or the package's for a cancel or a refusal without one. */
 export function whyNot(
     error: unknown,
-    t: (key: 'authentication.passkeys.cancelled' | 'authentication.passkeys.failed') => string,
+    t: (key: 'authentication.passkeys.canceled' | 'authentication.passkeys.failed') => string,
 ): string {
     const reason = error instanceof PasskeyError ? error.reason : '';
     if (reason === null) {
-        return t('authentication.passkeys.cancelled');
+        return t('authentication.passkeys.canceled');
     }
 
     return reason || t('authentication.passkeys.failed');

@@ -122,7 +122,7 @@ describe.each(['de', 'en'])('passkeys (%s)', (locale) => {
 
         expect(await screen.findByRole('alert')).toHaveProperty(
             'textContent',
-            text(locale, 'authentication.passkeys.cancelled'),
+            text(locale, 'authentication.passkeys.canceled'),
         );
         expect(request).toHaveBeenCalledTimes(1);
     });

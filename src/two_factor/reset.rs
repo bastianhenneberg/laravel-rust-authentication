@@ -4,9 +4,6 @@
 //! Before resetting, make sure who asks: call them back on a number you know, or see them in person. Whoever resets
 //! for a stranger hands the account to anyone who knows its password.
 
-use std::pin::Pin;
-use std::sync::Arc;
-
 use laravel::db;
 use laravel::prelude::*;
 use laravel::validation::invalid;
@@ -16,7 +13,7 @@ use crate::events::{TwoFactorDisabled, TwoFactorReset};
 use crate::mail::TwoFactorNews;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
-use crate::{AuthenticationUser, EmailAddress, ManageProof};
+use crate::{AuthenticationUser, ManageProof};
 
 /// `DELETE /users/{user}/two-factor`, among the administration's routes: switches off the second factor of another
 /// account, after the manager's own sudo.
@@ -149,45 +146,19 @@ mod left_behind {
     }
 }
 
-/// What resetting from the console found.
+/// What resetting from the console did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Console {
     Reset,
-    NoAccount,
     NoSecondFactor,
 }
 
-type Resetting = Pin<Box<dyn Future<Output = laravel::Result<Console>> + Send>>;
-
-/// Resets the second factor of the account with an address, for the console command, which can't know the
-/// application's user type: the service provider registers it for that type.
-#[derive(Clone)]
-pub(crate) struct ConsoleReset(Arc<dyn Fn(EmailAddress) -> Resetting + Send + Sync>);
-
-impl ConsoleReset {
-    pub(crate) fn of<U: AuthenticationUser>() -> Self {
-        Self(Arc::new(|email| {
-            Box::pin(async move {
-                let Some(user) = U::find_by_email(&email).await? else {
-                    return Ok(Console::NoAccount);
-                };
-                if !has_something_to_reset(user.auth_id()).await? {
-                    return Ok(Console::NoSecondFactor);
-                }
-                reset_unchecked(&user, None, &Origin::default()).await?;
-
-                Ok(Console::Reset)
-            })
-        }))
+/// Resets `user`'s second factor at the console, if it has one.
+pub(crate) async fn reset_at_console<U: AuthenticationUser>(user: U) -> laravel::Result<Console> {
+    if !has_something_to_reset(user.auth_id()).await? {
+        return Ok(Console::NoSecondFactor);
     }
+    reset_unchecked(&user, None, &Origin::default()).await?;
 
-    pub(crate) async fn run(&self, email: EmailAddress) -> laravel::Result<Console> {
-        (self.0)(email).await
-    }
-}
-
-impl std::fmt::Debug for ConsoleReset {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("ConsoleReset")
-    }
+    Ok(Console::Reset)
 }

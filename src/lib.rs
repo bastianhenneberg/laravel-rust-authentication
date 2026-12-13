@@ -318,22 +318,22 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
         self
     }
 
-    /// Whether a new password is checked against data breaches with Have I Been Pwned: on unless switched off, for an
-    /// application without internet access. Only the first five hex characters of the password's SHA-1 leave the
+    /// Doesn't check new passwords against data breaches, for an application without internet access. Unless it is
+    /// called, Have I Been Pwned is asked, and only the first five hex characters of the password's SHA-1 leave the
     /// server; the local list of common passwords applies either way.
     #[must_use]
-    pub fn check_breached_passwords(mut self, on: bool) -> Self {
-        self.breach_check.asks = on;
+    pub const fn without_breached_password_check(mut self) -> Self {
+        self.breach_check.asks = false;
         self
     }
 
-    /// Whether a new password is refused while Have I Been Pwned doesn't answer, with a message to try again in a
-    /// moment: off unless switched on, so an outage lets it through and the security log says so. For an installation
-    /// that would rather stop password changes for a while than take one unchecked. Signing in never waits for the
-    /// service, and nothing is asked while [`check_breached_passwords`](Self::check_breached_passwords) is off.
+    /// Refuses a new password while Have I Been Pwned doesn't answer, with a message to try again in a moment, for an
+    /// installation that would rather stop password changes for a while than take one unchecked. Unless it is called,
+    /// an outage lets the password through and the security log says so. Signing in never waits for the service, and
+    /// nothing is asked [`without_breached_password_check`](Self::without_breached_password_check).
     #[must_use]
-    pub fn refuse_unchecked_passwords(mut self, refuse: bool) -> Self {
-        self.breach_check.refuses_unchecked = refuse;
+    pub const fn refuse_unchecked_passwords(mut self) -> Self {
+        self.breach_check.refuses_unchecked = true;
         self
     }
 
@@ -391,8 +391,7 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
     fn register(&self, app: &mut Registrar) {
         app.migrations().add(migrations());
         app.discover(env!("CARGO_CRATE_NAME"));
-        app.instance(two_factor::reset::ConsoleReset::of::<U>());
-        app.instance(first_password::ConsoleMaker::of::<U>());
+        commands::register::<U>(app);
         app.instance(self.home.clone());
         app.instance(self.two_factor_setup.clone());
         app.instance(self.contact.clone());

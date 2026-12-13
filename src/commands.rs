@@ -1,17 +1,91 @@
 //! Console commands, to look after sign-ins without any page. They answer in the installation's language
 //! (`APP_LOCALE`), German or English.
 
+use std::fmt;
+use std::pin::Pin;
+use std::sync::Arc;
+
 use laravel::config::session::Driver;
 use laravel::console::{Console, command};
-use laravel::container::Inject;
+use laravel::container::{Inject, Registrar};
 use laravel::db::{self, col};
 
-use crate::EmailAddress;
 use crate::account::said;
 use crate::events::{Sessions, SessionsEnded};
-use crate::first_password::{CONSOLE_LINK_MINUTES, ConsoleMaker, Made};
+use crate::first_password::{self, CONSOLE_LINK_MINUTES, Made};
 use crate::security_log::{self, Kind, Origin};
-use crate::two_factor::reset::{self, ConsoleReset};
+use crate::two_factor::reset;
+use crate::{AuthenticationUser, EmailAddress};
+
+type Working<T> = Pin<Box<dyn Future<Output = laravel::Result<Option<T>>> + Send>>;
+
+/// Work on the account with an address, for a console command, which can't know the application's user type: the
+/// service provider registers it for that type, and it finds the account as signing in does, with
+/// [`AuthenticationUser::find_by_email`].
+pub(crate) struct ConsoleWork<T>(Arc<dyn Fn(EmailAddress) -> Working<T> + Send + Sync>);
+
+impl<T: Send + 'static> ConsoleWork<T> {
+    fn of<U, Work, Done>(work: Work) -> Self
+    where
+        U: AuthenticationUser,
+        Work: Fn(U) -> Done + Copy + Send + Sync + 'static,
+        Done: Future<Output = laravel::Result<T>> + Send + 'static,
+    {
+        Self(Arc::new(move |email| {
+            Box::pin(async move {
+                let Some(user) = U::find_by_email(&email).await? else {
+                    return Ok(None);
+                };
+                work(user).await.map(Some)
+            })
+        }))
+    }
+
+    /// What the work on the account with `email` came to, or `None` when no account has it.
+    async fn run(&self, email: EmailAddress) -> laravel::Result<Option<T>> {
+        (self.0)(email).await
+    }
+}
+
+impl<T> Clone for ConsoleWork<T> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<T> fmt::Debug for ConsoleWork<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ConsoleWork")
+    }
+}
+
+/// How many sessions the console ended for an account.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Ended(u64);
+
+/// Registers the console commands' work on accounts of the application's user type `U`.
+pub(crate) fn register<U: AuthenticationUser>(app: &mut Registrar) {
+    app.instance(ConsoleWork::of(end_sessions_of::<U>));
+    app.instance(ConsoleWork::of(reset::reset_at_console::<U>));
+    app.instance(ConsoleWork::of(first_password::make_at_console::<U>));
+}
+
+/// Ends every session of `user`, logged and announced, in one transaction: a listener that fails leaves them.
+async fn end_sessions_of<U: AuthenticationUser>(user: U) -> laravel::Result<Ended> {
+    let user_id = user.auth_id();
+    db::transaction(async |_| {
+        let ended = crate::revoke::end_sessions(user_id).await?;
+        security_log::record(user_id, Kind::SessionsEnded, &Origin::default()).await?;
+        SessionsEnded {
+            of: Sessions::Account(user_id),
+            ended,
+        }
+        .dispatch()
+        .await?;
+        Ok(Ended(ended))
+    })
+    .await
+}
 
 /// Delete the security log's entries older than 90 days and sign-ups nobody confirmed for 7. Scheduled daily by the
 /// package.
@@ -44,6 +118,7 @@ pub async fn end_sessions(
     /// Every account.
     #[arg(long, conflicts_with = "email")]
     all: bool,
+    work: Inject<ConsoleWork<Ended>>,
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let config = laravel::config();
@@ -79,27 +154,10 @@ pub async fn end_sessions(
         console.error(not_an_address());
         return Ok(1);
     };
-    let Some(user_id) = db::table("users")
-        .filter(col("email").eq(email.as_str()))
-        .value::<i64>("id")
-        .await?
-    else {
+    let Some(Ended(ended)) = work.run(email.clone()).await? else {
         console.error(no_account(&email));
         return Ok(1);
     };
-
-    let ended = db::transaction(async |_| {
-        let ended = crate::revoke::end_sessions(user_id).await?;
-        security_log::record(user_id, Kind::SessionsEnded, &Origin::default()).await?;
-        SessionsEnded {
-            of: Sessions::Account(user_id),
-            ended,
-        }
-        .dispatch()
-        .await?;
-        Ok(ended)
-    })
-    .await?;
     console.success(said(
         format!("Beendete Sitzungen von {email}: {ended}."),
         format!("Sessions of {email} ended: {ended}."),
@@ -114,7 +172,7 @@ pub async fn end_sessions(
 pub async fn reset_two_factor(
     /// The account's address.
     email: String,
-    reset: Inject<ConsoleReset>,
+    reset: Inject<ConsoleWork<reset::Console>>,
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let Ok(email) = EmailAddress::parse(&email) else {
@@ -123,18 +181,18 @@ pub async fn reset_two_factor(
     };
 
     match reset.run(email.clone()).await? {
-        reset::Console::Reset => {
+        Some(reset::Console::Reset) => {
             console.success(said(
                 format!("Der zweite Faktor von {email} ist aus; nach der Anmeldung richtet die Person ihn neu ein."),
                 format!("Switched off the second factor of {email}; they set it up again after signing in."),
             ));
             Ok(0)
         }
-        reset::Console::NoAccount => {
+        None => {
             console.error(no_account(&email));
             Ok(1)
         }
-        reset::Console::NoSecondFactor => {
+        Some(reset::Console::NoSecondFactor) => {
             console.error(said(
                 format!("{email} hat keinen zweiten Faktor."),
                 format!("{email} has no second factor."),
@@ -151,7 +209,7 @@ pub async fn reset_two_factor(
 pub async fn first_password_link(
     /// The account's address.
     email: String,
-    maker: Inject<ConsoleMaker>,
+    maker: Inject<ConsoleWork<Made>>,
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let Ok(email) = EmailAddress::parse(&email) else {
@@ -160,7 +218,7 @@ pub async fn first_password_link(
     };
 
     match maker.run(email.clone()).await? {
-        Made::Link(link) => {
+        Some(Made::Link(link)) => {
             console.line(link.expose());
             console.success(said(
                 format!(
@@ -173,11 +231,11 @@ pub async fn first_password_link(
             ));
             Ok(0)
         }
-        Made::NoAccount => {
+        None => {
             console.error(no_account(&email));
             Ok(1)
         }
-        Made::NotAwaited => {
+        Some(Made::NotAwaited) => {
             console.error(said(
                 format!("{email} wartet auf kein erstes Passwort oder darf sich nicht anmelden."),
                 format!("{email} awaits no first password, or may not sign in."),

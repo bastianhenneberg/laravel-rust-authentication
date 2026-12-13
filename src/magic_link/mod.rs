@@ -24,7 +24,7 @@ use laravel::validation::{ValidRequest, invalid};
 
 use crate::device::{self, hex_of};
 use crate::full_page::full_page;
-use crate::login::{Factor, Verified};
+use crate::login::{Factor, Stay, Verified};
 use crate::mail::{MagicLinkMail, SecurityContact};
 use crate::passwords::on_app_url;
 use crate::security_log::{self, Kind, Origin};
@@ -161,7 +161,9 @@ async fn signed_in<U: AuthenticationUser>(
     security_log::record(user.auth_id(), kind, &origin).await?;
 
     let answer = if two_factor::has_second_factor(user.auth_id()).await? {
-        SecondFactor::new(user).after(Factor::MagicLink).ask(session, false)?;
+        SecondFactor::new(user)
+            .after(Factor::MagicLink)
+            .ask(session, Stay::ForTheSession)?;
         if request.wants_json() {
             Json(serde_json::json!({ "two_factor": true })).into_response()
         } else {

@@ -7,7 +7,7 @@ use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
 
 use crate::events::SignedOut;
-use crate::login::{self, Attempted};
+use crate::login::{self, Attempted, Stay};
 use crate::mail::KnownPasswordLink;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::{self, Throttled, TooMany};
@@ -137,7 +137,7 @@ pub async fn store<U: AuthenticationUser>(
     login: ValidRequest<Login>,
 ) -> laravel::Result<Response> {
     let request = login.request();
-    let verified = match login::attempt(&auth, request, &login.email, &login.password).await? {
+    let verified = match login::attempt::<U>(request, &login.email, &login.password).await? {
         Attempted::Verified(verified) => verified,
         Attempted::Failed => invalid!(email => FAILED),
         Attempted::KnownToAttackers(known) => {
@@ -152,7 +152,7 @@ pub async fn store<U: AuthenticationUser>(
             invalid!(email => FAILED);
         }
         Attempted::SecondFactor(needed) => {
-            needed.ask(&session, login.remember)?;
+            needed.ask(&session, Stay::from_checkbox(login.remember))?;
             if request.wants_json() {
                 return Ok(Json(serde_json::json!({ "two_factor": true })).into_response());
             }
@@ -164,7 +164,7 @@ pub async fn store<U: AuthenticationUser>(
     };
 
     signed_in(
-        verified.stay_signed_in(login.remember),
+        verified.stay_signed_in(Stay::from_checkbox(login.remember)),
         &auth,
         &session,
         &home,
