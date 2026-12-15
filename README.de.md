@@ -94,7 +94,7 @@ Application::configure()
 Mit `ui` das Framework außerdem die Anmeldeseite des Pakets finden lassen, damit ein Gast dorthin geschickt wird:
 
 ```rust
-.with_auth(|auth| {
+.with_auth(|auth, _| {
     auth.discover("laravel_rust_authentication");
 })
 ```
@@ -102,7 +102,7 @@ Mit `ui` das Framework außerdem die Anmeldeseite des Pakets finden lassen, dami
 Die Meldungen des Pakets unter den Namen in `MESSAGES` übersetzen, etwa `validation.authentication_failed`: jede beim
 Framework registrieren und die Übersetzungen unter diesen Namen in die eigenen Sprachdateien legen.
 
-```rust,ignore
+```rust
 .with_localization_config(|localization| {
     for (name, english) in laravel_rust_authentication::MESSAGES {
         localization.add_validation_template(*name, *english);
@@ -169,7 +169,7 @@ Das Paket bringt eigene Migrationen mit, die sein Provider registriert. Der Scha
 [6. Einschalten](#6-einschalten)) ist ein Feature-Flag in der Tabelle `features` des Frameworks, die eine neue
 Anwendung nicht hat. Leg dafür eine Migration an, wenn deine Anwendung noch keine hat:
 
-```rust,ignore
+```rust
 // database/migrations/2026_01_01_000000_create_features_table.rs
 laravel::feature::table!();
 ```
@@ -253,7 +253,7 @@ Hierfür verlässt sich das Paket auf deine Anwendung:
   beendet auch die Agenten, die `laravel-rust-oauth` verbunden hat, denn deren Freigaben leben nur so lange wie ihr
   Token:
 
-  ```rust,ignore
+  ```rust
   #[listener(at_dispatch)]
   pub async fn revoke_tokens_after_a_new_password(event: Event<PasswordChanged>) -> laravel::Result<()> {
       if let Some(user) = User::query().find(event.user_id).await? {
@@ -268,8 +268,9 @@ Hierfür verlässt sich das Paket auf deine Anwendung:
   nicht, wenn die Anmeldung dasselbe Passwort neu hasht.
 - Eine Adresse nur nach Sudo ändern, die neue mit einem an sie geschickten Link bestätigen und es der alten sagen: Das
   Paket meldet per Adresse an, ändert sie aber nicht. Jede Änderung mit `security_log::address_changed`
-  protokollieren, das nennt, wer das Konto eines anderen umgezogen hat. Wo ein Administrator eine Adresse ohne Link
-  setzt, stehen nur das Sudo und die Mail an die alte Adresse zwischen einer gestohlenen Sitzung und dem Konto.
+  protokollieren, das nennt, wer das Konto eines anderen umgezogen hat, und eine neue Adresse, die beim Öffnen ihres
+  Links bestätigt wird, dann ohne Sudo, mit `security_log::address_confirmed`. Wo ein Administrator eine Adresse ohne
+  Link setzt, stehen nur das Sudo und die Mail an die alte Adresse zwischen einer gestohlenen Sitzung und dem Konto.
 - `revoke_everything` in der Transaktion aufrufen, die ein Konto deaktiviert oder löscht.
 - Eine Liste von Konten liest mit `two_factor::enabled_since` in einer Abfrage, wer einen zweiten Faktor hat. Ein
   Werkzeug, das kein Browser benutzt, etwa eines für MCP, liest `two_factor::status_of` und `devices::list`: den Status
@@ -283,7 +284,7 @@ Schaltest du es ab, für eine Anwendung, die ihre Benutzer nur auf anderem Weg a
 `routes::<User>` außer `POST /logout` mit `404`. Was eine Sitzung schützt, wirkt so oder so weiter: Eine Sitzung, die
 das Paket nicht angemeldet hat, endet trotzdem, und die Einstellungen bleiben, wie sie sind.
 
-```rust,ignore
+```rust
 laravel::feature::deactivate(laravel_rust_authentication::pages).await?;
 ```
 
@@ -302,7 +303,7 @@ etwas schreibt, mit einer Meldung, die den Pfad nennt; eine eigene Datei in dies
 
 Damit kein Update unbemerkt bleibt, einen Test hinzufügen:
 
-```rust,ignore
+```rust
 #[test]
 fn the_pages_of_the_packages_are_current() {
     laravel_rust_authentication::assert_ui_current("resources/js");

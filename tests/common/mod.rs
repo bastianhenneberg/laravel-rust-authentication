@@ -281,6 +281,26 @@ async fn moved(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A change of the application that takes the account's authenticator app away, after the check for a second factor
+/// read it in the same request: whether the account has one now.
+async fn app_taken_away(user: Authenticated<User>) -> laravel::Result<String> {
+    laravel::db::table("authentication_two_factor")
+        .filter(laravel::db::col("user_id").eq(user.id))
+        .delete()
+        .await?;
+
+    Ok(laravel_rust_authentication::two_factor::has_second_factor(user.id)
+        .await?
+        .to_string())
+}
+
+/// The application's change of its own address, when the link to the new one is opened: no sudo.
+async fn confirmed_address(user: Authenticated<User>, request: Request) -> laravel::Result<StatusCode> {
+    laravel_rust_authentication::security_log::address_confirmed(&*user, &request).await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[laravel::input]
 #[validate(anyone)]
 struct KeyRequest {
@@ -418,6 +438,10 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
                     .middleware(Authenticate);
                 route.post("/keys", create_key).middleware(Authenticate);
                 route.post("/users/{id}/moved", moved).middleware(Authenticate);
+                route
+                    .post("/address-confirmed", confirmed_address)
+                    .middleware(Authenticate);
+                route.post("/app-taken-away", app_taken_away).middleware(Authenticate);
                 route
                     .prefix("/profile")
                     .group(laravel_rust_authentication::account_routes::<User>);

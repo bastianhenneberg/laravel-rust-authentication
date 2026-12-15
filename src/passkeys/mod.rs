@@ -32,7 +32,7 @@ use crate::mail::TwoFactorNews;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
 use crate::throttle::{self, Throttled, TooMany};
-use crate::two_factor::{self, RecoveryCodes};
+use crate::two_factor::{self, BudgetedChange, NewSetBudget, RecoveryCodes};
 use crate::{AuthenticationUser, Methods, account_lock, remember, revoke, toast};
 use ceremony::Ceremony;
 #[cfg(feature = "ui")]
@@ -138,30 +138,31 @@ async fn remove<U: AuthenticationUser>(
 ) -> laravel::Result<Option<Throttled>> {
     let user = sudo.user();
     let user_id = user.auth_id();
-    let budget = two_factor::NewSetBudget::default();
-    let throttled = account_lock::holding_the_account(async |_| {
-        // Held first, as switching the app off holds them too, so neither counts on the other factor staying.
-        let held = records::held(user_id).await?;
-        if !held.contains(&id) {
-            return Err(laravel::abort(StatusCode::NOT_FOUND));
-        }
-        let last_factor = !two_factor::is_on(user_id).await? && held.len() <= 1;
-        if last_factor && two_factor::required_for(user).await? {
-            invalid!(passkey => LAST_ONE);
-        }
-        // Without a second factor its recovery codes stand for nothing, and the next passkey brings a new set: counted
-        // here, where they go, so adding and removing costs a set however the requests overtake one another.
-        if last_factor && let Some(throttled) = budget.take(request, user_id).await? {
-            return Ok(Some(throttled));
-        }
-        records::delete(user_id, id).await?;
-        if last_factor {
-            two_factor::forget(user_id).await?;
-        }
+    let budget = NewSetBudget::default();
+    let throttled = budget
+        .holding_the_account(request, user_id, async |_| {
+            // Held first, as switching the app off holds them too, so neither counts on the other factor staying.
+            let held = records::held(user_id).await?;
+            if !held.contains(&id) {
+                return Err(laravel::abort(StatusCode::NOT_FOUND));
+            }
+            let last_factor = !two_factor::is_on(user_id).await? && held.len() <= 1;
+            if last_factor && two_factor::required_for(user).await? {
+                invalid!(passkey => LAST_ONE);
+            }
+            // Without a second factor its recovery codes stand for nothing, and the next passkey brings a new set: counted
+            // here, where they go, so adding and removing costs a set however the requests overtake one another.
+            if last_factor && let Some(held_back) = budget.holds_back() {
+                return Ok(held_back);
+            }
+            records::delete(user_id, id).await?;
+            if last_factor {
+                two_factor::forget(user_id).await?;
+            }
 
-        Ok(None)
-    })
-    .await?;
+            Ok(BudgetedChange::Done)
+        })
+        .await?;
     if throttled.is_some() {
         return Ok(throttled);
     }

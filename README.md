@@ -93,7 +93,7 @@ Application::configure()
 With `ui`, also let the framework find the package's login page, so a guest is sent there:
 
 ```rust
-.with_auth(|auth| {
+.with_auth(|auth, _| {
     auth.discover("laravel_rust_authentication");
 })
 ```
@@ -101,7 +101,7 @@ With `ui`, also let the framework find the package's login page, so a guest is s
 Translate the package's messages by the names in `MESSAGES`, such as `validation.authentication_failed`: register
 each with the framework, then put the translations under those names in your language files.
 
-```rust,ignore
+```rust
 .with_localization_config(|localization| {
     for (name, english) in laravel_rust_authentication::MESSAGES {
         localization.add_validation_template(*name, *english);
@@ -169,7 +169,7 @@ The package brings its own migrations, which its provider registers. The pages' 
 [6. Switch it on](#6-switch-it-on)) is a feature flag, kept in the framework's `features` table, which a new
 application doesn't have. Add a migration for it, unless your application has one already:
 
-```rust,ignore
+```rust
 // database/migrations/2026_01_01_000000_create_features_table.rs
 laravel::feature::table!();
 ```
@@ -246,7 +246,7 @@ The package relies on your application for these:
   tokens, and `revoke_everything` doesn't end them either. With `laravel-rust-api-tokens` that is one call, and it
   also ends the agents `laravel-rust-oauth` connected, whose grants live only as long as their token:
 
-  ```rust,ignore
+  ```rust
   #[listener(at_dispatch)]
   pub async fn revoke_tokens_after_a_new_password(event: Event<PasswordChanged>) -> laravel::Result<()> {
       if let Some(user) = User::query().find(event.user_id).await? {
@@ -261,8 +261,9 @@ The package relies on your application for these:
   signing in hashes the same password anew.
 - Change an address only after sudo, confirm the new one with a link sent to it, and tell the old one: the package
   signs in by address but doesn't change it. Log each change with `security_log::address_changed`, which names
-  whoever moved someone else's account. Where an administrator sets an address without a link, the sudo and the mail
-  to the old address are all that stand between a stolen session and the account.
+  whoever moved someone else's account, and a new address confirmed when its link is opened, without sudo then, with
+  `security_log::address_confirmed`. Where an administrator sets an address without a link, the sudo and the mail to
+  the old address are all that stand between a stolen session and the account.
 - Call `revoke_everything` in the transaction that deactivates or deletes an account.
 - A list of accounts reads who has a second factor with `two_factor::enabled_since`, in one query. A tool no browser
   uses, such as one for MCP, reads `two_factor::status_of` and `devices::list`: the status without the secret of a
@@ -275,7 +276,7 @@ for an application that signs its users in some other way only, and the routes o
 `POST /logout` answer `404`. What protects a session keeps working either way: a session the package didn't sign in
 still ends, and the settings stay as they are.
 
-```rust,ignore
+```rust
 laravel::feature::deactivate(laravel_rust_authentication::pages).await?;
 ```
 
@@ -293,7 +294,7 @@ message naming the path; a file of your own in those folders stays where it is.
 
 So that no update goes unnoticed, add a test:
 
-```rust,ignore
+```rust
 #[test]
 fn the_pages_of_the_packages_are_current() {
     laravel_rust_authentication::assert_ui_current("resources/js");

@@ -1168,3 +1168,38 @@ async fn the_login_after_a_confirmed_sign_up_says_it_worked(app: Application) ->
 
     Ok(())
 }
+
+// The check for a second factor a manager has to have and the confirmation on the page read the account's second
+// factors in one query between them. Without passkeys that query is the authenticator app's record, which the
+// security page reads for itself as well, so only the query of both tables can be counted.
+#[cfg(feature = "passkeys")]
+#[laravel::test(app = stored)]
+async fn a_page_reads_the_second_factors_once_for_a_request(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+    update!(ada { is_admin: true }).await?;
+    db::table("authentication_two_factor")
+        .insert(values! { user_id: ada.id, confirmed_at: laravel::time::Timestamp::from(laravel::now()) })
+        .await?;
+    let reads = Arc::new(Mutex::new(0));
+    let counted = Arc::clone(&reads);
+    db::listen(move |query| {
+        if query.sql.contains("authentication_two_factor") && query.sql.contains("authentication_passkeys") {
+            *counted.lock().unwrap() += 1;
+        }
+    });
+
+    for page in ["/super-admin/authentication", "/profile/security", "/home"] {
+        let response = app.get(page).with_cookies_from(&session).await;
+
+        response.assert_ok();
+        assert_eq!(std::mem::take(&mut *reads.lock().unwrap()), 1, "{page}");
+    }
+    app.get("/super-admin/authentication")
+        .with_cookies_from(&session)
+        .await
+        .assert_inertia()
+        .equals("confirmation.needs_code", true);
+
+    Ok(())
+}

@@ -910,6 +910,28 @@ async fn sudo_asks_an_account_with_a_second_factor_for_a_code(app: Application) 
     Ok(())
 }
 
+// The check for a second factor a manager has to have reads the account's factors once for the request, and the page's
+// confirmation shows what it read. A change in the same request is seen by every decision after it all the same.
+#[laravel::test(app = common::create)]
+async fn a_second_factor_taken_away_counts_in_the_same_request(app: Application) -> laravel::Result<()> {
+    let ada = manager("Ada").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+    db::table("authentication_two_factor")
+        .insert(values! { user_id: ada.id, confirmed_at: laravel::time::Timestamp::from(laravel::now()) })
+        .await?;
+
+    let taken = app
+        .post("/app-taken-away")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await;
+
+    taken.assert_ok().assert_see("false");
+    assert_held_back(&app.get("/reports").with_cookies_from(&session).json(json!({})).await);
+
+    Ok(())
+}
+
 async fn set_methods(app: &Application, methods: Value) -> laravel::Result<()> {
     app.scope(laravel_rust_authentication::Methods::current).await?;
     db::table("features")

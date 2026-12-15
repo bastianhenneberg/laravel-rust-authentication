@@ -3,12 +3,28 @@
 
 import { action as $action, type ParamValue as $Value } from '../../wayfinder';
 
+/** `POST /app-taken-away`: `pages::common::app_taken_away` */
+export const appTakenAway = $action<void, ['post']>({
+    handler: 'pages::common::app_taken_away',
+    methods: ['post'],
+    uri: '/app-taken-away',
+    segments: ['app-taken-away'],
+});
+
 /** `POST /around`: `pages::common::around` */
 export const around = $action<void, ['post']>({
     handler: 'pages::common::around',
     methods: ['post'],
     uri: '/around',
     segments: ['around'],
+});
+
+/** `POST /address-confirmed`: `pages::common::confirmed_address` */
+export const confirmedAddress = $action<void, ['post']>({
+    handler: 'pages::common::confirmed_address',
+    methods: ['post'],
+    uri: '/address-confirmed',
+    segments: ['address-confirmed'],
 });
 
 /** `POST /keys`: `pages::common::create_key` */
@@ -123,4 +139,4 @@ export const whyTwoFactor = $action<void, ['get', 'head']>({
     segments: ['why-two-factor'],
 });
 
-export default { around, createKey, devtoolsLauncher, firstPasswordLink, home, managersRuleOff, managersRuleOffByToken, marked, moved, overwrite, recoveryCode, reports, twoFactorRequiredByToken, twoFactorSetup, whyTwoFactor };
+export default { appTakenAway, around, confirmedAddress, createKey, devtoolsLauncher, firstPasswordLink, home, managersRuleOff, managersRuleOffByToken, marked, moved, overwrite, recoveryCode, reports, twoFactorRequiredByToken, twoFactorSetup, whyTwoFactor };

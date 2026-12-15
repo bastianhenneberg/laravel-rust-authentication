@@ -43,15 +43,17 @@ pub struct Confirmation {
 }
 
 impl Confirmation {
-    /// How `user` confirms who they are in `session`.
+    /// How `user` confirms who they are in `session`, with the account's second factors as the request first read
+    /// them: one query for a request, shared with the check of the `web` group for a second factor the account has to
+    /// have.
     ///
     /// # Errors
     ///
     /// Fails when the route to confirm has no URL or the second factor can't be looked up.
     pub async fn of<U: AuthenticationUser>(user: &U, session: &Session) -> laravel::Result<Self> {
-        let (app, passkeys_added) = two_factor::factors(user.auth_id()).await?;
+        let factors = two_factor::factors(user.auth_id()).await?;
         #[cfg(feature = "passkeys")]
-        let passkey = if passkeys_added > 0 && passkeys::party().is_some() {
+        let passkey = if factors.passkeys > 0 && passkeys::party().is_some() {
             Some(PasskeyLinks::new(
                 laravel::url::route(passkeys::confirm_options::<U>, ())?,
                 laravel::url::route(passkeys::confirm::<U>, ())?,
@@ -65,7 +67,7 @@ impl Confirmation {
         Ok(Self {
             action: laravel::url::route(sudo::store::<U>, ())?,
             confirmed: sudo::Sudo::current(session, user).is_some(),
-            needs_code: app || passkeys_added > 0,
+            needs_code: factors.any(),
             passkey,
         })
     }

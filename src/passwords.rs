@@ -481,7 +481,10 @@ where
 /// account's log notes that it was made, with [`FirstPasswordLinkShown`](crate::events::FirstPasswordLinkShown) in the
 /// same transaction. It is `None` for an account that awaits no first password or may not sign in.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/account.rs"));
+/// # use laravel::console::{Console, command};
+/// # use laravel_rust_authentication::passwords;
 /// #[command("users:first-password-link")]
 /// async fn first_password_link(email: String, console: &mut Console) -> laravel::Result<u8> {
 ///     let Some(user) = User::query().filter(User::email.eq(email.to_lowercase())).first().await? else {
@@ -496,6 +499,7 @@ where
 ///
 ///     Ok(0)
 /// }
+/// # fn main() {}
 /// ```
 ///
 /// # Errors

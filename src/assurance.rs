@@ -124,11 +124,10 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
             auth.login(&user).await?;
             session.put(Assurance::KEY, Assurance::remembered(user.auth_id(), remembered));
             security_log::record(user.auth_id(), Kind::Remembered, &Origin::of(&request)).await?;
+            remember::follow_restored(&request, user.auth_id(), &session.id()).await?;
             renewed = cookie;
-        }
-
-        if let Some(user) = auth.user().await? {
-            remember::follow(&request, user.auth_id(), &session.id()).await?;
+        } else if let Some(user) = auth.user().await? {
+            remember::follow(&request, user.auth_id(), &session).await?;
         }
 
         let response = next.run(request).await;

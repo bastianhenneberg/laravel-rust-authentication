@@ -13,9 +13,12 @@ british+='categoris|standardis|utilis|sanitis|tokenis|memoris|visualis|analys(e|
 british+='colour|behaviour|favour|honour|centre|cancell(ed|ing)|labell(ed|ing)|travell|modell|catalogue|licence|'
 british+='misspelt|whilst'
 
+# The names above are taken out of a line, not the line itself: whatever else stands on it is still checked.
+excused='danger-allow-state-serialisation|aria-labelledby|passkeys\.cancelled'
+
 if git grep -n -i -E "$british" -- src tests resources/js README.md Cargo.toml \
     ':!src/common_passwords.txt' ':!resources/js/tests/pages/i18n.test.ts' |
-    grep -v -e 'danger-allow-state-serialisation' -e 'aria-labelledby' -e 'passkeys\.cancelled'; then
+    sed -E "s/$excused//g" | grep -i -E "$british"; then
     echo "British spelling above: write it in US English." >&2
     exit 1
 fi

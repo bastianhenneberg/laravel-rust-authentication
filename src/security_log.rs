@@ -94,6 +94,8 @@ pub enum Kind {
     MagicCodeFailed,
     /// 100 wrong codes in a row stopped its codes from the mail, until it signs in again.
     MagicCodesStopped,
+    /// Its owner confirmed a new address with a link sent to it.
+    AddressConfirmed,
 }
 
 /// The log as stored: only the package writes it. Tests read it with the `testing` feature.
@@ -266,6 +268,19 @@ pub async fn address_changed<U: AuthenticationUser>(
     let by = (by != account.auth_id()).then_some(by);
 
     record_by(account.auth_id(), by, Kind::AddressChanged, &Origin::of(request)).await
+}
+
+/// Logs that `account` signs in with another address now, which its owner confirmed with a link sent to it.
+///
+/// The link stands in for sudo: whoever asked for the new address confirmed who they are then, and opening the link
+/// proves the new mailbox. An application that changes the address when the link is opened calls it, as the address
+/// leads to the password through a reset link (OWASP ASVS 6.3.7).
+///
+/// # Errors
+///
+/// Fails when the entry can't be stored.
+pub async fn address_confirmed<U: AuthenticationUser>(account: &U, request: &Request) -> laravel::Result<()> {
+    record(account.auth_id(), Kind::AddressConfirmed, &Origin::of(request)).await
 }
 
 /// Writes an entry for `user_id`.

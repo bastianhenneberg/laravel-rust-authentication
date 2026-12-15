@@ -9,7 +9,7 @@ use laravel::axum::http::Method;
 use laravel::http::{Middleware, Next};
 use laravel::prelude::*;
 
-use super::{has_second_factor, required_for};
+use super::{factors, required_for};
 use crate::{AuthenticationUser, TwoFactorSetup, sessions, sudo};
 
 /// The message for a request of an account that has to set up a second factor first.
@@ -51,7 +51,7 @@ impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
         let Some(user) = auth.user().await? else {
             return Ok(next.run(request).await);
         };
-        if !required_for(&user).await? || has_second_factor(user.auth_id()).await? {
+        if !required_for(&user).await? || factors(user.auth_id()).await?.any() {
             return Ok(next.run(request).await);
         }
 

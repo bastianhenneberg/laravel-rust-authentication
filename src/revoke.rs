@@ -16,12 +16,19 @@ use crate::{AuthenticationUser, device};
 /// again once it may. Sessions are found with `SESSION_DRIVER=database`, which the package requires outside
 /// development.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/account.rs"));
+/// # use laravel::db;
+/// # use laravel::model::update;
+/// # async fn deactivate(mut user: User) -> laravel::Result<()> {
 /// db::transaction(async |_| {
-///     user.update(values! { is_active: false }).await?;
+///     update!(user { is_active: false }).await?;
 ///     laravel_rust_authentication::revoke_everything(&user).await
 /// })
 /// .await?;
+/// # Ok(())
+/// # }
+/// # fn main() {}
 /// ```
 ///
 /// # Errors

@@ -789,3 +789,40 @@ async fn over_https_the_list_knows_this_browser_and_ending_the_others_keeps_it(
 
     Ok(())
 }
+
+// Which session a remembered browser holds is noted once for each session, not on every request.
+#[laravel::test(app = common::create)]
+async fn a_remembered_browser_notes_its_session_only_when_it_changes(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let session = sign_in(&app, "ada@example.com", true).await;
+    let cookie = session.cookie(REMEMBER).unwrap_or_default();
+    let writes = std::sync::Arc::new(std::sync::Mutex::new(0));
+    let counted = std::sync::Arc::clone(&writes);
+    db::listen(move |query| {
+        if query.sql.to_lowercase().starts_with("update") && query.sql.contains(REMEMBERED) {
+            *counted.lock().unwrap() += 1;
+        }
+    });
+    let visit = async |session: &TestResponse| {
+        app.get("/home")
+            .with_cookies_from(session)
+            .cookie(REMEMBER, &cookie)
+            .await
+            .assert_ok();
+        std::mem::take(&mut *writes.lock().unwrap())
+    };
+
+    assert_eq!(
+        [visit(&session).await, visit(&session).await, visit(&session).await],
+        [1, 0, 0]
+    );
+    let confirmed = with_sudo(&app, &session).await;
+    *writes.lock().unwrap() = 0;
+    assert_eq!(
+        [visit(&confirmed).await, visit(&confirmed).await],
+        [1, 0],
+        "sudo gave the session a new ID"
+    );
+
+    Ok(())
+}

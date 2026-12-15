@@ -15,6 +15,8 @@ async fn boot_refuses_a_cache_store_of_one_process() -> laravel::Result<()> {
         .await
         .expect_err("a production app on a memory cache doesn't start");
     assert!(error.to_string().contains("lives in one process"), "{error}");
+    // A setup that can't work is no answer to a request: the framework would show an abort's message to a visitor.
+    assert!(!error.type_name().ends_with("HttpError"), "{error:?}");
 
     Ok(())
 }

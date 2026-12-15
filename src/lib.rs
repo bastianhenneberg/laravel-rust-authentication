@@ -420,7 +420,7 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
             held.get_or_init(testing::no_breaches);
         }
         let checked = match startup::problem(app.config()) {
-            Some(problem) => Err(laravel::abort_with(500, problem)),
+            Some(problem) => Err(laravel::Error::msg(problem)),
             None => Ok(()),
         };
 
@@ -575,3 +575,8 @@ pub fn routes<U: AuthenticationUser>(route: &mut Router) {
         });
     route.post("/logout", sessions::destroy::<U>);
 }
+
+// The README's examples need an application, so they compile without running, and with the pages' types.
+#[doc = include_str!("../docs/readme-examples.md")]
+#[cfg(all(doctest, feature = "ui"))]
+struct ReadmeExamples;

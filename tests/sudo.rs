@@ -466,3 +466,30 @@ async fn a_moved_address_lands_in_the_log_and_names_who_moved_it(app: Applicatio
 
     Ok(())
 }
+
+// The way with a link has no sudo when the link is opened: the request for the new address asked for it, and the link
+// proves the mailbox. Its change lands in the log too.
+#[laravel::test(app = common::create)]
+async fn an_address_confirmed_with_a_link_lands_in_the_log_without_sudo(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com", 1).await;
+
+    app.post("/address-confirmed")
+        .with_cookies_from(&session)
+        .header("user-agent", "Firefox")
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    let entries = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::AddressConfirmed))
+        .get()
+        .await?;
+    let logged: Vec<_> = entries
+        .iter()
+        .map(|entry| (entry.user_id, entry.by_user_id, entry.user_agent.as_deref()))
+        .collect();
+    assert_eq!(logged, [(ada.id, None, Some("Firefox"))]);
+
+    Ok(())
+}

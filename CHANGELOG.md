@@ -4,6 +4,37 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## 0.15.1 – 2026-12-15
+
+The budget for new recovery codes counts as 0.15.0 promised, fewer queries on each request, and examples that compile.
+
+### Upgrading
+
+With `ui`, run `laravel authentication:ui` and `wayfinder:generate` again: the security log has a new kind of entry,
+`address_confirmed`, which the pages name.
+
+### Added
+
+- `security_log::address_confirmed` and `Kind::AddressConfirmed`: an application logs a new address that its owner
+  confirmed by opening the link sent to it, where no sudo is asked for (OWASP ASVS 6.3.7).
+
+### Fixed
+
+- Switching off the authenticator app or removing the last passkey cost the account no set of recovery codes when its
+  transaction started over after a deadlock and the cache kept its counts in the database: the canceled transaction
+  took the count back, and the next try didn't take it again. The budget is now taken outside the transaction, once,
+  with every cache store.
+- The startup check refuses a setup the package can't work in with a plain error instead of an HTTP abort.
+- The examples of `AuthenticationUser`, `revoke_everything`, `first_password_link_at_console` and the README compile
+  and are tested: `AuthenticationUser` showed no `emails_of` and `hidden_accounts`, and `with_auth` takes two
+  arguments.
+
+### Performance
+
+- A page reads the account's second factors once: the check for a second factor a manager has to have and the
+  confirmation on the page share one query, one query less on every page that shows a `Confirmation`.
+- A browser that stays signed in notes which session it holds once for each session instead of on every request.
+
 ## 0.15.0 – 2026-12-13
 
 Public API without positional flags, the tests on every database the framework supports, an hourly budget per client

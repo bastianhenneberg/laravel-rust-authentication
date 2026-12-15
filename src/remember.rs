@@ -283,12 +283,39 @@ pub(crate) async fn forget_this(request: &Request) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Notes `session_id` as the session of the remembered browser of `request`, if it is one of `user_id`'s: a new ID,
-/// as signing in or confirming with sudo gives one, is noted at the browser's next request.
-pub(crate) async fn follow(request: &Request, user_id: i64, session_id: &str) -> laravel::Result<()> {
+/// The session key that holds the remembered browser and session [`follow`] last noted, so the next request of the same
+/// session writes nothing.
+const FOLLOWED: &str = "authentication.remember_followed";
+
+/// Notes the session of `session` as the session of the remembered browser of `request`, if it is one of `user_id`'s,
+/// once: a new ID, as signing in or confirming with sudo gives one, is noted at the browser's next request, and a
+/// request of a session already noted writes nothing.
+pub(crate) async fn follow(request: &Request, user_id: i64, session: &Session) -> laravel::Result<()> {
     let Some(selector) = selector_of(request) else {
         return Ok(());
     };
+    let noted = (selector, session.id());
+    if session.get::<(String, String)>(FOLLOWED).as_ref() == Some(&noted) {
+        return Ok(());
+    }
+    note(&noted.0, user_id, &noted.1).await?;
+    session.put(FOLLOWED, noted);
+
+    Ok(())
+}
+
+/// Notes `session_id` as the session of the remembered browser of `request`, if it is one of `user_id`'s, without
+/// keeping in the session that it did: for the request that signed the browser in again with its cookie. Two such
+/// requests that crossed each start a session, and the browser goes on with the one whose answer came last, which then
+/// notes itself at its next request.
+pub(crate) async fn follow_restored(request: &Request, user_id: i64, session_id: &str) -> laravel::Result<()> {
+    match selector_of(request) {
+        Some(selector) => note(&selector, user_id, session_id).await,
+        None => Ok(()),
+    }
+}
+
+async fn note(selector: &str, user_id: i64, session_id: &str) -> laravel::Result<()> {
     db::table(TABLE)
         .filter(col("selector").eq(selector))
         .filter(col("user_id").eq(user_id))

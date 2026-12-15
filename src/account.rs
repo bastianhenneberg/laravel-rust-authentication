@@ -93,7 +93,19 @@ pub struct SignUp {
 
 /// The application's user type, as the package needs it.
 ///
-/// ```ignore
+/// ```no_run
+/// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+/// # use std::collections::HashMap;
+/// # use laravel::db::{self, col};
+/// # use laravel::model::create;
+/// # use laravel_rust_authentication::{AuthenticationUser, EmailAddress, Locale, SignUp};
+/// # struct Permission;
+/// # const MANAGE_USERS: Permission = Permission;
+/// # impl User {
+/// #     async fn has_permission(&self, _: &Permission) -> laravel::Result<bool> {
+/// #         Ok(self.is_super_admin)
+/// #     }
+/// # }
 /// impl AuthenticationUser for User {
 ///     fn email(&self) -> &str {
 ///         &self.email
@@ -127,11 +139,22 @@ pub struct SignUp {
 ///         User::find(id).await
 ///     }
 ///
+///     async fn emails_of(ids: &[i64]) -> laravel::Result<HashMap<i64, String>> {
+///         let users = User::query().filter(User::id.is_in(ids.to_vec())).get().await?;
+///
+///         Ok(users.into_iter().map(|user| (user.id, user.email)).collect())
+///     }
+///
+///     fn hidden_accounts(&self) -> Option<laravel::db::Builder> {
+///         (!self.is_super_admin).then(|| db::table("users").select(["id"]).filter(col("is_super_admin").eq(true)))
+///     }
+///
 ///     async fn register(sign_up: SignUp) -> laravel::Result<Self> {
 ///         create!(User { name: sign_up.name, email: sign_up.email.as_str(), password: sign_up.password, is_active: true })
 ///             .await
 ///     }
 /// }
+/// # fn main() {}
 /// ```
 ///
 /// Who manages accounts and who changes how everyone signs in are always the application's answers: an account type

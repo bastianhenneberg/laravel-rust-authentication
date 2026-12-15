@@ -15,10 +15,10 @@ mod required;
 pub mod reset;
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 use laravel::crypt;
-use laravel::db::{self, col, values};
+use laravel::db::{self, Transaction, col, values};
 use laravel::mail;
 use laravel::prelude::*;
 use laravel::rate_limit::Limit;
@@ -155,9 +155,26 @@ pub async fn has_second_factor(user_id: i64) -> laravel::Result<bool> {
     second_factors(&[user_id]).exists().await
 }
 
-/// The account's second factors in one query: whether its authenticator app is on, and how many passkeys it has.
-#[cfg(all(feature = "ui", feature = "passkeys"))]
-pub(crate) async fn factors(user_id: i64) -> laravel::Result<(bool, u64)> {
+/// The second factors of an account: whether its authenticator app is on, and how many passkeys it has.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Factors {
+    pub(crate) app: bool,
+    pub(crate) passkeys: u64,
+}
+
+impl Factors {
+    /// Whether the account has a second factor at all.
+    pub(crate) const fn any(self) -> bool {
+        self.app || self.passkeys > 0
+    }
+}
+
+/// The account's second factors in one query, read once for a request: the middleware that asks for one and the
+/// confirmation on its page share it. A change to them is seen from the next request on, so whatever changes them reads
+/// [`has_second_factor`] instead.
+#[cfg(feature = "passkeys")]
+#[laravel::once]
+pub(crate) async fn factors(user_id: i64) -> laravel::Result<Factors> {
     let row = db::query!(
         "SELECT
             (SELECT count(*) FROM authentication_two_factor WHERE user_id = {user_id} AND confirmed_at IS NOT NULL) AS app,
@@ -169,13 +186,21 @@ pub(crate) async fn factors(user_id: i64) -> laravel::Result<(bool, u64)> {
     let app: i64 = row.try_get("app")?;
     let passkeys: i64 = row.try_get("passkeys")?;
 
-    Ok((app > 0, u64::try_from(passkeys).unwrap_or_default()))
+    Ok(Factors {
+        app: app > 0,
+        passkeys: u64::try_from(passkeys).unwrap_or_default(),
+    })
 }
 
-/// The account's second factors: whether its authenticator app is on, and no passkeys, as the package has none.
-#[cfg(all(feature = "ui", not(feature = "passkeys")))]
-pub(crate) async fn factors(user_id: i64) -> laravel::Result<(bool, u64)> {
-    Ok((is_on(user_id).await?, 0))
+/// The account's second factors, read once for a request: whether its authenticator app is on, and no passkeys, as
+/// the package has none.
+#[cfg(not(feature = "passkeys"))]
+#[laravel::once]
+pub(crate) async fn factors(user_id: i64) -> laravel::Result<Factors> {
+    Ok(Factors {
+        app: is_on(user_id).await?,
+        passkeys: 0,
+    })
 }
 
 /// When each of the accounts `user_ids` got its first second factor, the authenticator app or a passkey, for those
@@ -644,31 +669,32 @@ pub async fn destroy<U: AuthenticationUser>(
     };
     let user_id = user.auth_id();
     let budget = NewSetBudget::default();
-    let throttled = crate::account_lock::holding_the_account(async |_| {
-        // The account's passkeys are held, as removing one holds them, so neither counts on the other factor staying.
-        #[cfg(feature = "passkeys")]
-        let passkeys = !passkeys::held(user_id).await?.is_empty();
-        #[cfg(not(feature = "passkeys"))]
-        let passkeys = false;
-        if !is_on(user_id).await? {
-            invalid!(code => NOT_ON);
-        }
-        if !passkeys && required_for(&*user).await? {
-            invalid!(code => REQUIRED_HERE);
-        }
-        if passkeys {
-            forget_app(user_id).await?;
-            return Ok(None);
-        }
-        // The recovery codes go with the last factor, and the next one brings a new set: counted here, where they go,
-        // so going round costs a set however its requests overtake one another.
-        if let Some(throttled) = budget.take(&request, user_id).await? {
-            return Ok(Some(throttled));
-        }
-        forget(user_id).await?;
-        Ok(None)
-    })
-    .await?;
+    let throttled = budget
+        .holding_the_account(&request, user_id, async |_| {
+            // The account's passkeys are held, as removing one holds them, so neither counts on the other factor staying.
+            #[cfg(feature = "passkeys")]
+            let passkeys = !passkeys::held(user_id).await?.is_empty();
+            #[cfg(not(feature = "passkeys"))]
+            let passkeys = false;
+            if !is_on(user_id).await? {
+                invalid!(code => NOT_ON);
+            }
+            if !passkeys && required_for(&*user).await? {
+                invalid!(code => REQUIRED_HERE);
+            }
+            if passkeys {
+                forget_app(user_id).await?;
+                return Ok(BudgetedChange::Done);
+            }
+            // The recovery codes go with the last factor, and the next one brings a new set: counted here, where they go,
+            // so going round costs a set however its requests overtake one another.
+            if let Some(held_back) = budget.holds_back() {
+                return Ok(held_back);
+            }
+            forget(user_id).await?;
+            Ok(BudgetedChange::Done)
+        })
+        .await?;
     if let Some(throttled) = throttled {
         return throttle::refuse(&request, "code", throttled, TooMany::Requests);
     }
@@ -743,39 +769,55 @@ async fn new_set_budget(request: &Request, user_id: i64) -> laravel::Result<Opti
     .await
 }
 
-/// The budget for a new set of recovery codes, taken once for a request however often the transaction around it
-/// starts over.
+/// The budget for a new set of recovery codes of a change that holds the account, taken outside its transaction: a
+/// transaction that starts over after a deadlock would take back what a cache in the database counted, and a cache
+/// elsewhere would count again on the next try. Outside, it counts once with every cache store.
 #[derive(Debug, Default)]
-pub(crate) struct NewSetBudget(Mutex<Option<Budget>>);
+pub(crate) struct NewSetBudget(OnceLock<Option<Throttled>>);
 
-/// What taking the budget for a new set came to.
+/// What a change that may remove the last second factor, and with it the recovery codes, came to.
 #[derive(Clone, Copy, Debug)]
-enum Budget {
-    Left,
-    Out(Throttled),
+pub(crate) enum BudgetedChange {
+    /// It changed what it had to.
+    Done,
+    /// It would remove the last factor, but the budget for a new set is spent: nothing changed.
+    Throttled(Throttled),
+    /// It would remove the last factor, and the budget isn't taken yet: nothing changed.
+    NeedsBudget,
 }
 
 impl NewSetBudget {
-    pub(crate) async fn take(&self, request: &Request, user_id: i64) -> laravel::Result<Option<Throttled>> {
-        if let Some(budget) = self.0.lock().ok().and_then(|taken| *taken) {
-            return Ok(budget.throttled());
+    /// Runs `change` holding the account, as [`holding_the_account`](crate::account_lock::holding_the_account) does.
+    /// When it needs this budget, the budget is taken outside the transaction and `change` runs once more, finding it
+    /// taken. `None` when it is done, or how long to wait while the budget is spent.
+    pub(crate) async fn holding_the_account<F>(
+        &self,
+        request: &Request,
+        user_id: i64,
+        change: F,
+    ) -> laravel::Result<Option<Throttled>>
+    where
+        F: AsyncFnOnce(&mut Transaction<'_>) -> laravel::Result<BudgetedChange> + Clone,
+    {
+        loop {
+            match crate::account_lock::holding_the_account(change.clone()).await? {
+                BudgetedChange::Done => return Ok(None),
+                BudgetedChange::Throttled(throttled) => return Ok(Some(throttled)),
+                BudgetedChange::NeedsBudget => {
+                    let taken = new_set_budget(request, user_id).await?;
+                    self.0.get_or_init(|| taken);
+                }
+            }
         }
-        let budget = new_set_budget(request, user_id)
-            .await?
-            .map_or(Budget::Left, Budget::Out);
-        if let Ok(mut taken) = self.0.lock() {
-            *taken = Some(budget);
-        }
-
-        Ok(budget.throttled())
     }
-}
 
-impl Budget {
-    const fn throttled(self) -> Option<Throttled> {
-        match self {
-            Self::Left => None,
-            Self::Out(throttled) => Some(throttled),
+    /// For the change that removes the last second factor: what holds it back, if anything, as the spent budget or one
+    /// not taken yet.
+    pub(crate) fn holds_back(&self) -> Option<BudgetedChange> {
+        match self.0.get() {
+            None => Some(BudgetedChange::NeedsBudget),
+            Some(Some(throttled)) => Some(BudgetedChange::Throttled(*throttled)),
+            Some(None) => None,
         }
     }
 }
