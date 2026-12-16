@@ -150,8 +150,9 @@ async fn remove<U: AuthenticationUser>(
             if last_factor && two_factor::required_for(user).await? {
                 invalid!(passkey => LAST_ONE);
             }
-            // Without a second factor its recovery codes stand for nothing, and the next passkey brings a new set: counted
-            // here, where they go, so adding and removing costs a set however the requests overtake one another.
+            // Without a second factor its recovery codes stand for nothing, and the next passkey brings a new set:
+            // counted here, where they go, so adding and removing costs a set however the requests overtake one
+            // another.
             if last_factor && let Some(held_back) = budget.holds_back() {
                 return Ok(held_back);
             }

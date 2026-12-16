@@ -4,6 +4,27 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## 0.16.0 – 2026-12-16
+
+Built on laravel-rust-localization 0.6 and laravel-rust-mcp-access 0.10.
+
+### Upgrading
+
+Raise `laravel-rust-localization` to `0.6` and, with `mcp`, `laravel-rust-mcp-access` to `0.10` in the same step, and
+follow the "Upgrading" parts of their changelogs. The package shows their types (`Locale` implements
+`PrefersLocale`, `ManageProof::by_token` takes an `McpRequest` and an `McpHolder`), so an application with the older
+versions would get two copies of each. Nothing else in the package's API changes.
+
+laravel-rust-mcp-access 0.10 runs a writing tool again when the database ends it for a conflict with another call.
+`send_first_password_link` called from such a tool sends its mail once, after the commit, and
+`FirstPasswordLinkSent`'s listeners run then, except those with `at_dispatch`. With a cache outside the database a
+call run again finds its own window taken and answers `FirstPasswordLink::Wait`.
+
+### Tests
+
+- A remembered browser whose session sudo renewed is noted with the new session: ending that session in the list of
+  devices takes the browser's staying signed in along.
+
 ## 0.15.1 – 2026-12-15
 
 The budget for new recovery codes counts as 0.15.0 promised, fewer queries on each request, and examples that compile.

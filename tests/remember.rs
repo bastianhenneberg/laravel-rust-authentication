@@ -826,3 +826,38 @@ async fn a_remembered_browser_notes_its_session_only_when_it_changes(app: Applic
 
     Ok(())
 }
+
+// A remembered browser whose session got a new ID from sudo is noted with that one: ending the session in the list
+// takes its remembered browser along, the cookie doesn't sign it back in.
+#[laravel::test(app = with_database_sessions)]
+async fn a_session_renewed_by_sudo_still_takes_its_remembered_browser_along(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let thief = sign_in(&app, "ada@example.com", true).await;
+    let thief_cookie = thief.cookie(REMEMBER).unwrap_or_default();
+    app.get("/home")
+        .with_cookies_from(&thief)
+        .cookie(REMEMBER, &thief_cookie)
+        .await
+        .assert_ok();
+    let thief = with_sudo(&app, &thief).await;
+    app.get("/home")
+        .with_cookies_from(&thief)
+        .cookie(REMEMBER, &thief_cookie)
+        .await
+        .assert_ok();
+    let here = with_sudo(&app, &sign_in(&app, "ada@example.com", false).await).await;
+    let list = devices(&app, &here).await;
+    assert_eq!(list["sessions"].as_array().map(Vec::len), Some(2), "{list}");
+    let key = other_key(&list);
+
+    app.delete(format!("/profile/devices/{key}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+    come_back(&app, &thief_cookie).await.assert_redirect_to("/login");
+
+    Ok(())
+}

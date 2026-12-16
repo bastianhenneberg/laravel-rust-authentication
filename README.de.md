@@ -18,7 +18,7 @@ was das Paket dann tut, steht unter [Was es kann](#was-es-kann).
 
 ## Voraussetzungen
 
-- laravel-rust 0.3, laravel-rust-localization 0.5, wenn die Anwendung es nutzt (mit 0.4 gäbe es zwei Kopien, und die
+- laravel-rust 0.3, laravel-rust-localization 0.6, wenn die Anwendung es nutzt (mit 0.5 gäbe es zwei Kopien, und die
   Texte des Pakets blieben englisch), Rust 1.99, PostgreSQL (oder eine andere Datenbank, die das Framework kann). Die
   Tests laufen auf PostgreSQL 18, MySQL 8.4, MariaDB 11.8 und SQLite. Für
   MariaDB beginnt die Verbindungs-URL mit `mariadb://`: mit `mysql://` schreibt das Framework die Syntax von MySQL 8,
@@ -34,7 +34,7 @@ was das Paket dann tut, steht unter [Was es kann](#was-es-kann).
 | `passkeys` | ja | Passkeys, über `webauthn-rs`, das fünf Crates unter MPL-2.0 mitbringt (siehe [Lizenz](#lizenz)). Ohne es hat das Paket keine Passkey-Routen, die Seiten zeigen keine, die Einstellungen können sie nicht einschalten, und ein Passkey aus einem Build mit ihnen zählt nichts. Seine Tabellen bleiben, sodass das Feature ab- oder anzuschalten keine Migration braucht und nichts verliert. |
 | `ui` | nein | Die Seiten zum Anmelden, für die Sicherheit des Kontos und die Einstellungen, mit Inertia gerendert, und `laravel authentication:ui`. Ohne es antworten dieselben Routen mit JSON. |
 | `typescript` | nein | `ts_rs::TS` für die Typen, mit denen die Routen antworten, mit dem Präfix `Authentication`, für eine Anwendung, die ihre Seiten selbst gegen das JSON schreibt. `ui` bringt es mit. |
-| `mcp` | nein | `ManageProof::by_token`, für eine Anwendung, die MCP mit `laravel-rust-mcp-access` 0.9 anbietet: Das Token eines Verwalters, das schreiben darf, schickt einen Link zu einem ersten Passwort, wie sein Sudo im Browser. Eine Anmelde-Einstellung zu öffnen bleibt im Browser. |
+| `mcp` | nein | `ManageProof::by_token`, für eine Anwendung, die MCP mit `laravel-rust-mcp-access` 0.10 anbietet: Das Token eines Verwalters, das schreiben darf, schickt einen Link zu einem ersten Passwort, wie sein Sudo im Browser. Eine Anmelde-Einstellung zu öffnen bleibt im Browser. |
 | `testing` | nein | Für die Tests der Anwendung, in ihren `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, ein Have I Been Pwned, das kein Passwort kennt, `testing::breach_service` und `testing::breached` für einen Test, der einen Treffer oder einen Ausfall braucht, und die gespeicherten Einträge des Sicherheitsprotokolls als `security_log::SecurityEvent`, die die Anwendung selbst nur über `security_log::visible` liest. Was es bringt, dient nur Tests und kann sich mit jeder Version ändern, außerhalb der semantischen Versionierung. |
 
 ## 1. Installieren
@@ -43,10 +43,10 @@ Das Crate hinzufügen, mit den Seiten, wenn man sie will, und seinen Hilfen für
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.15", features = ["ui"] }
+laravel-rust-authentication = { version = "0.16", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.15", features = ["testing"] }
+laravel-rust-authentication = { version = "0.16", features = ["testing"] }
 ```
 
 Ohne Passkeys, und damit ohne MPL-2.0-Crate im Baum, an beiden Stellen, weil Cargo sie sonst für die Tests wieder
@@ -54,10 +54,10 @@ hereinholt:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.15", default-features = false, features = ["ui"] }
+laravel-rust-authentication = { version = "0.16", default-features = false, features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.15", default-features = false, features = ["testing"] }
+laravel-rust-authentication = { version = "0.16", default-features = false, features = ["testing"] }
 ```
 
 Mit `ui` führst du danach `laravel authentication:ui` aus: Es schreibt die Seiten nach `resources/js` (siehe
@@ -634,6 +634,12 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
 Lies für jede Version, die du überspringst, den Teil „Upgrading“ in CHANGELOG.md. Führ dann `laravel migrate` aus,
 weil eine neue Version Migrationen mitbringen kann, und mit `ui` noch einmal `laravel authentication:ui`, damit die
 Seiten zur neuen Version passen; `assert_ui_current` schlägt fehl, bis du es getan hast.
+
+### Von 0.15 auf 0.16
+
+- `laravel-rust-localization` auf `0.6` und mit `mcp` `laravel-rust-mcp-access` auf `0.10` im selben Schritt anheben,
+  nach dem Teil „Upgrading“ ihrer Changelogs. Die API des Pakets bleibt gleich; nur die Versionen dieser beiden
+  Crates, deren Typen sie zeigt, ändern sich.
 
 ### Von 0.14 auf 0.15
 

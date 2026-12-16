@@ -671,7 +671,8 @@ pub async fn destroy<U: AuthenticationUser>(
     let budget = NewSetBudget::default();
     let throttled = budget
         .holding_the_account(&request, user_id, async |_| {
-            // The account's passkeys are held, as removing one holds them, so neither counts on the other factor staying.
+            // The account's passkeys are held, as removing one holds them, so neither counts on the other factor
+            // staying.
             #[cfg(feature = "passkeys")]
             let passkeys = !passkeys::held(user_id).await?.is_empty();
             #[cfg(not(feature = "passkeys"))]
@@ -686,8 +687,8 @@ pub async fn destroy<U: AuthenticationUser>(
                 forget_app(user_id).await?;
                 return Ok(BudgetedChange::Done);
             }
-            // The recovery codes go with the last factor, and the next one brings a new set: counted here, where they go,
-            // so going round costs a set however its requests overtake one another.
+            // The recovery codes go with the last factor, and the next one brings a new set: counted here, where they
+            // go, so going round costs a set however its requests overtake one another.
             if let Some(held_back) = budget.holds_back() {
                 return Ok(held_back);
             }

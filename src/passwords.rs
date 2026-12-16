@@ -409,6 +409,10 @@ pub enum FirstPasswordLink {
 /// kind goes out per account in 15 minutes. The account's log notes who sent it, and the MCP token they sent it with;
 /// [`FirstPasswordLinkSent`] is dispatched in the same transaction.
 ///
+/// Called from a writing MCP tool, it may run again for one call: the mail goes out once, after the commit, and
+/// [`FirstPasswordLinkSent`]'s listeners run then, except those with `at_dispatch`. With a cache outside the database
+/// a call run again finds its own window taken and answers [`FirstPasswordLink::Wait`].
+///
 /// Only a confirmation the session holds makes a [`Sudo`]; no code can make one up:
 ///
 /// ```compile_fail,E0451
