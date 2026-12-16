@@ -121,8 +121,8 @@ pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> larave
 /// A browser goes on to the page it was sent to the login from, if it is one of the application's, or else home; a
 /// JSON client gets `204`. A failed try puts [`FAILED`] on `email`, too many tries [`THROTTLED`] (a JSON client gets
 /// `429` with `Retry-After`). A right password that attackers know signs nobody in and gets the same answer as a wrong
-/// one, so it confirms nothing to whoever tries leaked pairs; only the owner learns why, by a mail with a link to choose
-/// a new one, sent after the answer.
+/// one, so it confirms nothing to whoever tries leaked pairs; only the owner learns why, by a mail with a link to
+/// choose a new one, sent after the answer.
 ///
 /// # Errors
 ///

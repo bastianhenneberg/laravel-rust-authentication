@@ -518,8 +518,8 @@ fn setup<U: AuthenticationUser>(user: &U, secret: &str) -> laravel::Result<Setup
 
 /// `POST /two-factor`: starts setting up with a new secret.
 ///
-/// It asks for sudo, so a stranger at an open screen can't put their own phone in. Starting again replaces a secret that waits. While the app's secret is spent, this sets it up anew; the
-/// spent one stays until the new one works.
+/// It asks for sudo, so a stranger at an open screen can't put their own phone in. Starting again replaces a secret
+/// that waits. While the app's secret is spent, this sets it up anew; the spent one stays until the new one works.
 ///
 /// A JSON client gets `201`, a browser goes back.
 ///
@@ -566,8 +566,8 @@ pub struct Confirmed {
 
 /// `PUT /two-factor`: switches two-factor sign-in on once a code shows the app holds the waiting secret.
 ///
-/// It answers with eight recovery codes, in plain text only here. Every other session of the account ends, so none that someone
-/// else had outlasts the second factor; the owner gets a mail.
+/// It answers with eight recovery codes, in plain text only here. Every other session of the account ends, so none that
+/// someone else had outlasts the second factor; the owner gets a mail.
 ///
 /// # Errors
 ///
@@ -650,8 +650,9 @@ pub async fn update<U: AuthenticationUser>(
 
 /// `DELETE /two-factor`: switches two-factor sign-in off.
 ///
-/// It asks for sudo, which for this account held a code. The secret, a waiting one and every recovery code go, every other session ends, and the owner gets a mail.
-/// An account with a passkey keeps it as its second factor, and its recovery codes with it.
+/// It asks for sudo, which for this account held a code. The secret, a waiting one and every recovery code go, every
+/// other session ends, and the owner gets a mail. An account with a passkey keeps it as its second factor, and its
+/// recovery codes with it.
 ///
 /// # Errors
 ///

@@ -150,8 +150,13 @@ pub struct SignUp {
 ///     }
 ///
 ///     async fn register(sign_up: SignUp) -> laravel::Result<Self> {
-///         create!(User { name: sign_up.name, email: sign_up.email.as_str(), password: sign_up.password, is_active: true })
-///             .await
+///         create!(User {
+///             name: sign_up.name,
+///             email: sign_up.email.as_str(),
+///             password: sign_up.password,
+///             is_active: true,
+///         })
+///         .await
 ///     }
 /// }
 /// # fn main() {}
@@ -452,8 +457,8 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
     /// Fails when the account can't be looked up.
     fn find_by_id(id: i64) -> impl Future<Output = laravel::Result<Option<Self>>> + Send;
 
-    /// The addresses of the accounts with the keys `ids`, all in one query, for a list that names many accounts at once,
-    /// such as everyone's security log. A key without an account is left out.
+    /// The addresses of the accounts with the keys `ids`, all in one query, for a list that names many accounts at
+    /// once, such as everyone's security log. A key without an account is left out.
     ///
     /// # Errors
     ///

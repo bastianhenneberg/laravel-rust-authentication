@@ -532,8 +532,8 @@ pub fn settings_routes<U: AuthenticationUser>(route: &mut Router) {
 /// second factor, a browser goes to `GET /two-factor-challenge`: the application's page that asks for the code.
 ///
 /// With the `ui` feature each of them gets its page: `GET /login`, `/two-factor-challenge`, `/forgot-password`,
-/// `/reset-password`, `/register`, `/register/confirmation` and `/magic-link`, and `GET /new-recovery-code`, which shows the code that
-/// replaced a recovery code used to sign in.
+/// `/reset-password`, `/register`, `/register/confirmation` and `/magic-link`, and `GET /new-recovery-code`, which
+/// shows the code that replaced a recovery code used to sign in.
 ///
 /// They are open on purpose, as they are for whoever isn't signed in yet: each checks what it takes itself, a password,
 /// a code or a link, and the attempts are throttled.

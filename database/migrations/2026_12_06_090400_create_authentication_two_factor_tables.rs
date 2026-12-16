@@ -5,8 +5,8 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
         .create("authentication_two_factor", |table| {
             table.id();
             table.foreign_id("user_id").unique().constrained().cascade_on_delete();
-            // The secret of the authenticator app, encrypted with APP_KEY; and one waiting for its first code while it is
-            // set up, so a confirmed secret stays until the new one works...
+            // The secret of the authenticator app, encrypted with APP_KEY; and one waiting for its first code while it
+            // is set up, so a confirmed secret stays until the new one works...
             table.text("secret").nullable();
             table.text("pending_secret").nullable();
             table.timestamp("confirmed_at").nullable();

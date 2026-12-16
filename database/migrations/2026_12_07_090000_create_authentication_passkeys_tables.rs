@@ -21,8 +21,8 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.text("passkey");
             table.big_integer("counter").default(0);
             table.string("name").length(100);
-            // What the browser said about it: whether it is kept on the authenticator, and whether it is synced to other
-            // devices (the backup flags). Shown only, never a reason to let anyone in...
+            // What the browser said about it: whether it is kept on the authenticator, and whether it is synced to
+            // other devices (the backup flags). Shown only, never a reason to let anyone in...
             table.boolean("discoverable").nullable();
             table.boolean("backup_eligible").default(false);
             table.boolean("backup_state").default(false);

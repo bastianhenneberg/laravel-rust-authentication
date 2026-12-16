@@ -1,9 +1,9 @@
 //! Signing up: `POST /register` and `PUT /register/confirmation`.
 //!
-//! A sign-up waits in a table of its own until its person confirms it, with the link from the mail and the password they
-//! chose: only whoever chose it and reads the mailbox can. So an address someone else typed never holds an account,
-//! and the answer to a sign-up is the same whether the address is new, waiting, or has an account (OWASP ASVS 6.3.8).
-//! Sign-ups nobody confirmed go after 7 days.
+//! A sign-up waits in a table of its own until its person confirms it, with the link from the mail and the password
+//! they chose: only whoever chose it and reads the mailbox can. So an address someone else typed never holds an
+//! account, and the answer to a sign-up is the same whether the address is new, waiting, or has an account (OWASP ASVS
+//! 6.3.8). Sign-ups nobody confirmed go after 7 days.
 //!
 //! Each sign-up that gets a mail waits with its own link and password, at most three per address: a stranger who signs
 //! up with someone else's address can't spoil their link. The confirmation of one drops the others.
@@ -29,8 +29,8 @@ use crate::throttle::TooMany;
 use crate::{AuthenticationUser, EmailAddress, Locale, Methods, SecurityContact, SignUp, throttle, toast};
 use laravel_rust_support::sha256_hex;
 
-/// The message for a name with a control character, such as NUL, which the database refuses, or a format character, such
-/// as a right-to-left override, which turns a name around on an administrator's page.
+/// The message for a name with a control character, such as NUL, which the database refuses, or a format character,
+/// such as a right-to-left override, which turns a name around on an administrator's page.
 pub const INVISIBLE_CHARACTERS: &str = "The :attribute field can't contain control or invisible characters.";
 
 /// The message for a confirmation that doesn't work: a wrong password, or a sign-up that is gone.
@@ -141,7 +141,8 @@ pub async fn edit(links: Inject<crate::ui::Links>) -> laravel::Result<Response> 
 
 /// `POST /register`: keeps the sign-up and mails a link to confirm it.
 ///
-/// An address with an account is reminded that it has one instead. The answer is the same in every case: `202` for a JSON client, back for a browser.
+/// An address with an account is reminded that it has one instead. The answer is the same in every case: `202` for a
+/// JSON client, back for a browser.
 ///
 /// # Errors
 ///

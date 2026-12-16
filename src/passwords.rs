@@ -254,9 +254,10 @@ pub async fn store<U: AuthenticationUser>(
 
 /// `PUT /reset-password`: sets the new password, if the link works and the account may sign in.
 ///
-/// Ends every session of the account, makes every other device new and lifts the lock on new devices, mails the owner, and makes this browser
-/// a known device; it signs nobody in. A browser goes to the login, a JSON client gets `204`. The page's own Inertia
-/// visit loads the login as a new page, which leaves the token and the page's `Referrer-Policy` behind.
+/// Ends every session of the account, makes every other device new and lifts the lock on new devices, mails the owner,
+/// and makes this browser a known device; it signs nobody in. A browser goes to the login, a JSON client gets `204`.
+/// The page's own Inertia visit loads the login as a new page, which leaves the token and the page's `Referrer-Policy`
+/// behind.
 ///
 /// # Errors
 ///

@@ -428,7 +428,8 @@ async fn ending_one_device_keeps_the_others(app: Application) -> laravel::Result
     Ok(())
 }
 
-// OWASP ASVS 7.5.2: ending a session in the list ends it, the browser's remember cookie doesn't sign it straight back in.
+// OWASP ASVS 7.5.2: ending a session in the list ends it, the browser's remember cookie doesn't sign it straight back
+// in.
 #[laravel::test(app = with_database_sessions)]
 async fn an_ended_session_takes_its_remembered_browser_along(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;

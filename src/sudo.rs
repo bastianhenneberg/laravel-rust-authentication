@@ -2,8 +2,9 @@
 //!
 //! Confirming asks for the whole sign-in again (OWASP ASVS 7.5.1): the password, and for an account with a second
 //! factor a code too, from the app or a recovery code. A wrong password counts toward the lock like a sign-in from a
-//! new device, a wrong code toward the account's wrong codes; and gives the session a new ID (ASVS 7.2.4). It then lasts 15 minutes. A [`Sudo`] is
-//! bound to the account it was confirmed for: one for another account never comes out of this session.
+//! new device, a wrong code toward the account's wrong codes; and gives the session a new ID (ASVS 7.2.4). It then
+//! lasts 15 minutes. A [`Sudo`] is bound to the account it was confirmed for: one for another account never comes out
+//! of this session.
 
 use laravel::hash::Password;
 use laravel::prelude::*;
