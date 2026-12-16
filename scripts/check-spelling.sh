@@ -1,24 +1,58 @@
 #!/usr/bin/env bash
-# Fails on British spellings in the code, its docs, its pages and the README, which are written in US English. The
-# changelog keeps what earlier releases said; the list of common passwords is data; webauthn-rs names its feature
-# `danger-allow-state-serialisation`, HTML its attribute `aria-labelledby`, the README the translation key
-# `passkeys.cancelled` that 0.15 renamed, and the frontend's translation test looks for British spellings itself.
+# The package writes US English: a British spelling in its code, its docs or its pages is a slip. Files not added
+# yet are read too. Never read: the changelog, which keeps what earlier releases said, the German docs, the lock
+# files, this script and the agents' skills, which are others' text. What a package has to spell the British way
+# stands in `scripts/spelling-exceptions`, each with its reason above it: `skip <path>` leaves a file out,
+# `word <word>` takes just that word out of a line, so whatever else stands on the line is still read.
 set -euo pipefail
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 
-root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
-cd "$root"
+verbs='recognis|normalis|capitalis|organis|initialis|serialis|authoris|customis|optimis|summaris|prioritis|categoris|'
+verbs+='standardis|utilis|sanitis|tokenis|memoris|visualis|localis'
+british="($verbs)(e|ed|es|er|ers|ing|ation|ations)|analys(e|es|ed|ing)\\b|"
+british+='colour|behaviour|favour|honour|neighbour|centre|cancell(ed|ing)|labell(ed|ing)(?!by)|travell(ed|ing|er)|'
+british+='modell(ed|ing)|catalogue|licence|misspelt|whilst'
 
-british='recognis|normalis|capitalis|organis|initialis|serialis|authoris|customis|optimis|summaris|prioritis|'
-british+='categoris|standardis|utilis|sanitis|tokenis|memoris|visualis|analys(e|es|ed|ing)\b|localis(e|ed|es|ing|ation)|'
-british+='colour|behaviour|favour|honour|centre|cancell(ed|ing)|labell(ed|ing)|travell|modell|catalogue|licence|'
-british+='misspelt|whilst'
-
-# The names above are taken out of a line, not the line itself: whatever else stands on it is still checked.
-excused='danger-allow-state-serialisation|aria-labelledby|passkeys\.cancelled'
-
-if git grep -n -i -E "$british" -- src tests resources/js README.md Cargo.toml \
-    ':!src/common_passwords.txt' ':!resources/js/tests/pages/i18n.test.ts' |
-    sed -E "s/$excused//g" | grep -i -E "$british"; then
-    echo "British spelling above: write it in US English." >&2
-    exit 1
+paths=(':!CHANGELOG.md' ':!*.de.md' ':!*.lock' ':!package-lock.json' ':!scripts/check-spelling.sh' ':!.agents')
+excused=()
+if [[ -f scripts/spelling-exceptions ]]; then
+    while read -r kind value; do
+        case $kind in
+            '' | '#'*) ;;
+            skip) paths+=(":!$value") ;;
+            word) excused+=("$value") ;;
+            *)
+                echo "scripts/spelling-exceptions: \`$kind\` is neither \`skip\` nor \`word\`." >&2
+                exit 2
+                ;;
+        esac
+    done <scripts/spelling-exceptions
 fi
+
+status=0
+found=$(git grep --untracked -n -I -i -P "$british" -- . "${paths[@]}") || status=$?
+case $status in
+    0) ;;
+    1) exit 0 ;;
+    *)
+        echo "git grep failed with exit code $status: the spelling was not checked." >&2
+        exit 2
+        ;;
+esac
+
+for word in "${excused[@]}"; do
+    found=$(perl -pe 's/\Q'"$word"'\E//gi' <<<"$found")
+done
+slips=$(grep -i -P "$british" <<<"$found") || status=$?
+case $status in
+    0)
+        echo "$slips"
+        echo "British spelling above: write it in US English." >&2
+        exit 1
+        ;;
+    1) exit 0 ;;
+    *)
+        echo "grep failed with exit code $status: the spelling was not checked." >&2
+        exit 2
+        ;;
+esac

@@ -1,0 +1,8 @@
+# The list of common passwords is data.
+skip src/common_passwords.txt
+# The test of the English texts names the British spellings it looks for.
+skip resources/js/tests/pages/i18n.test.ts
+# webauthn-rs names its feature this way.
+word danger-allow-state-serialisation
+# The upgrade notes name the translation key that 0.15 renamed.
+word passkeys.cancelled
