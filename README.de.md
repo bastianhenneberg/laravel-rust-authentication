@@ -43,10 +43,10 @@ Das Crate hinzufügen, mit den Seiten, wenn man sie will, und seinen Hilfen für
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.16", features = ["ui"] }
+laravel-rust-authentication = { version = "0.17", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.16", features = ["testing"] }
+laravel-rust-authentication = { version = "0.17", features = ["testing"] }
 ```
 
 Ohne Passkeys, und damit ohne MPL-2.0-Crate im Baum, an beiden Stellen, weil Cargo sie sonst für die Tests wieder
@@ -54,10 +54,10 @@ hereinholt:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.16", default-features = false, features = ["ui"] }
+laravel-rust-authentication = { version = "0.17", default-features = false, features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.16", default-features = false, features = ["testing"] }
+laravel-rust-authentication = { version = "0.17", default-features = false, features = ["testing"] }
 ```
 
 Mit `ui` führst du danach `laravel authentication:ui` aus: Es schreibt die Seiten nach `resources/js` (siehe
