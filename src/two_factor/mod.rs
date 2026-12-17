@@ -432,12 +432,17 @@ fn new_secret() -> laravel::Result<String> {
 }
 
 /// The code to confirm the setup with, or to change two-factor sign-in.
-#[derive(Debug)]
 #[laravel::input]
 #[validate(anyone)]
 pub struct Code {
     #[validate(required)]
     code: String,
+}
+
+impl std::fmt::Debug for Code {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Code(hidden)")
+    }
 }
 
 /// `GET /two-factor`, among the account's routes: where its two-factor sign-in stands.

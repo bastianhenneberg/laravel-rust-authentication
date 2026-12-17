@@ -129,7 +129,7 @@ impl std::fmt::Debug for MailCode {
 
 impl MailCode {
     /// A new code, every one of the hundred million as likely.
-    pub(super) fn new() -> laravel::Result<Self> {
+    pub(crate) fn new() -> laravel::Result<Self> {
         const CODES: u32 = 100_000_000;
         // The largest multiple of a hundred million a u32 holds; a draw above it is drawn again, so no code comes up
         // more often (RFC 4226 §5.3 takes the remainder as it is, which favors the lower codes a little).

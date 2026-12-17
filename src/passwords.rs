@@ -46,7 +46,6 @@ pub struct Forgotten {
 }
 
 /// The new password, with the token and the address from the link's fragment.
-#[derive(Debug)]
 #[laravel::input]
 #[validate(anyone)]
 pub struct NewPassword {
@@ -59,6 +58,15 @@ pub struct NewPassword {
     /// The link is one to a first password (`first=1`), which only changes the words of a refusal.
     #[serde(default)]
     first: bool,
+}
+
+/// Without the token, which sets the account's password, the password and the address.
+impl std::fmt::Debug for NewPassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewPassword")
+            .field("first", &self.first)
+            .finish_non_exhaustive()
+    }
 }
 
 impl NewPassword {

@@ -71,7 +71,6 @@ pub struct Register {
 }
 
 /// The token from the link's fragment and the password chosen at the sign-up, to confirm it.
-#[derive(Debug)]
 #[laravel::input]
 #[validate(anyone)]
 pub struct Confirmation {
@@ -79,6 +78,12 @@ pub struct Confirmation {
     token: String,
     #[validate(required)]
     password: Password,
+}
+
+impl std::fmt::Debug for Confirmation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Confirmation(hidden)")
+    }
 }
 
 /// The page to sign up on.

@@ -126,7 +126,6 @@ impl Stay {
 }
 
 /// The account a [`Verified`] signed in, and the cookie that makes this browser one of its known devices.
-#[derive(Debug)]
 #[must_use = "the cookie makes the browser a known device; send it with the response"]
 #[non_exhaustive]
 pub struct LoggedIn<U> {
@@ -137,6 +136,15 @@ pub struct LoggedIn<U> {
     /// The cookie that keeps the browser signed in, if it is to stay: send it with the response, or take an earlier
     /// one off the browser.
     pub remember: Option<Cookie>,
+}
+
+/// Without the cookies, whose values sign the browser in.
+impl<U> std::fmt::Debug for LoggedIn<U> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoggedIn")
+            .field("stays_signed_in", &self.remember.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 /// Checks `email` and `password` from `request`, counting the try before the password is hashed.

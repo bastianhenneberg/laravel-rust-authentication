@@ -60,13 +60,18 @@ impl<'u, U: AuthenticationUser> Sudo<'u, U> {
 }
 
 /// The password to confirm, and for an account with a second factor a code.
-#[derive(Debug)]
 #[laravel::input]
 #[validate(anyone)]
 pub struct Confirm {
     #[validate(required)]
     password: Password,
     code: Option<String>,
+}
+
+impl std::fmt::Debug for Confirm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Confirm(hidden)")
+    }
 }
 
 /// `POST /confirm-password`, among the account's routes: confirms who the signed-in account is, for 15 minutes.

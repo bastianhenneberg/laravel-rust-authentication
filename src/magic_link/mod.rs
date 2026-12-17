@@ -61,12 +61,17 @@ pub struct LinkRequest {
 }
 
 /// The token from the link's fragment.
-#[derive(Debug)]
 #[laravel::input]
 #[validate(anyone)]
 pub struct LinkToken {
     #[validate(required)]
     token: String,
+}
+
+impl std::fmt::Debug for LinkToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LinkToken(hidden)")
+    }
 }
 
 /// `POST /magic-link`: mails a link to sign in, if an account that may use one has the address.

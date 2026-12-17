@@ -32,6 +32,8 @@ pub mod events;
 mod first_password;
 mod full_page;
 mod guards;
+#[cfg(test)]
+mod hidden_in_debug;
 mod known_password;
 mod lockout;
 pub mod login;

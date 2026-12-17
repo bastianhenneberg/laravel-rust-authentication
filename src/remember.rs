@@ -77,7 +77,6 @@ fn cookie(selector: &str, verifier: &str, expires_at: Timestamp) -> Cookie {
 }
 
 /// What the browser's remember cookie came to.
-#[derive(Debug)]
 pub(crate) enum Restored<U> {
     /// No cookie, or one that no longer signs in.
     Nobody,
@@ -88,6 +87,19 @@ pub(crate) enum Restored<U> {
         remembered: i64,
         cookie: Option<Cookie>,
     },
+}
+
+/// Without the renewed cookie, whose value signs the browser in.
+impl<U> std::fmt::Debug for Restored<U> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Nobody => f.write_str("Nobody"),
+            Self::User { remembered, .. } => f
+                .debug_struct("User")
+                .field("remembered", remembered)
+                .finish_non_exhaustive(),
+        }
+    }
 }
 
 #[derive(Debug)]

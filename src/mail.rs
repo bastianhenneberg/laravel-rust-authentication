@@ -240,11 +240,20 @@ impl Mailable for CodesFromMailStopped {
 }
 
 /// A link to choose a new password, for 60 minutes.
-#[derive(Debug)]
 pub struct ResetPasswordLink {
     locale: Locale,
     url: String,
     contact: SecurityContact,
+}
+
+/// Without the link, which sets the account's password.
+impl std::fmt::Debug for ResetPasswordLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResetPasswordLink")
+            .field("locale", &self.locale)
+            .field("contact", &self.contact)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ResetPasswordLink {
@@ -284,13 +293,23 @@ impl Mailable for ResetPasswordLink {
 
 /// A link to sign in with in place of the password, and a code to type in its place, for the minutes the settings say,
 /// once, in the browser that asked for it.
-#[derive(Debug)]
 pub struct MagicLinkMail {
     locale: Locale,
     url: String,
     code: MailCode,
     minutes: LinkLifetime,
     contact: SecurityContact,
+}
+
+/// Without the link and its code, which sign the account in.
+impl std::fmt::Debug for MagicLinkMail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MagicLinkMail")
+            .field("locale", &self.locale)
+            .field("minutes", &self.minutes)
+            .field("contact", &self.contact)
+            .finish_non_exhaustive()
+    }
 }
 
 impl MagicLinkMail {
@@ -365,11 +384,20 @@ fn host_of(url: &str) -> &str {
 
 /// The account's password signed in, but attackers know it: it is among the most common ones or appeared in a data
 /// breach. A link to choose a new one, as [`ResetPasswordLink`] has it.
-#[derive(Debug)]
 pub struct KnownPasswordLink {
     locale: Locale,
     url: String,
     contact: SecurityContact,
+}
+
+/// Without the link, which sets the account's password.
+impl std::fmt::Debug for KnownPasswordLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KnownPasswordLink")
+            .field("locale", &self.locale)
+            .field("contact", &self.contact)
+            .finish_non_exhaustive()
+    }
 }
 
 impl KnownPasswordLink {
@@ -465,11 +493,19 @@ impl Mailable for PasswordChangedNotice {
 }
 
 /// A link to confirm a sign-up, for 60 minutes, together with the password chosen for it.
-#[derive(Debug)]
 pub struct ConfirmSignUp {
     locale: Locale,
     url: String,
     contact: SecurityContact,
+}
+
+impl std::fmt::Debug for ConfirmSignUp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConfirmSignUp")
+            .field("locale", &self.locale)
+            .field("contact", &self.contact)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ConfirmSignUp {
