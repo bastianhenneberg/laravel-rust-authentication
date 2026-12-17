@@ -91,22 +91,41 @@ async fn end_sessions_of<U: AuthenticationUser>(user: U) -> laravel::Result<Ende
 /// package.
 #[command("authentication:prune")]
 pub async fn prune(console: &mut Console) -> laravel::Result<()> {
-    let deleted = security_log::prune().await?;
-    let sign_ups = crate::registration::prune().await?;
-    let links = crate::magic_link::prune().await?;
-    let first_password_links = crate::first_password::prune().await?;
+    let Pruned {
+        security_log_entries,
+        sign_ups,
+        links,
+        first_password_links,
+    } = in_own_task(prune_all).await?;
     console.success(said(
         format!(
-            "Gelöscht, was nicht mehr gilt. Einträge im Sicherheitsprotokoll: {deleted}, unbestätigte Registrierungen: \
-             {sign_ups}, Anmelde-Links: {links}, Links zum ersten Passwort: {first_password_links}."
+            "Gelöscht, was nicht mehr gilt. Einträge im Sicherheitsprotokoll: {security_log_entries}, unbestätigte \
+             Registrierungen: {sign_ups}, Anmelde-Links: {links}, Links zum ersten Passwort: {first_password_links}."
         ),
         format!(
-            "Deleted what no longer holds. Security log entries: {deleted}, unconfirmed sign-ups: {sign_ups}, links to \
-             sign in: {links}, links to a first password: {first_password_links}."
+            "Deleted what no longer holds. Security log entries: {security_log_entries}, unconfirmed sign-ups: \
+             {sign_ups}, links to sign in: {links}, links to a first password: {first_password_links}."
         ),
     ));
 
     Ok(())
+}
+
+/// How many entries and links of each kind the pruning deleted.
+struct Pruned {
+    security_log_entries: u64,
+    sign_ups: u64,
+    links: u64,
+    first_password_links: u64,
+}
+
+async fn prune_all() -> laravel::Result<Pruned> {
+    Ok(Pruned {
+        security_log_entries: security_log::prune().await?,
+        sign_ups: crate::registration::prune().await?,
+        links: crate::magic_link::prune().await?,
+        first_password_links: crate::first_password::prune().await?,
+    })
 }
 
 /// Sign an account out everywhere, or every account: for a stolen device, or after a breach.
@@ -254,4 +273,16 @@ fn no_account(email: &EmailAddress) -> String {
         format!("Kein Konto hat die Adresse {email}."),
         format!("No account has the address {email}."),
     )
+}
+
+/// Starts `work` in a task of its own, which begins at the foot of a thread's stack, and waits for it. The scheduler
+/// runs a command deep in its own frames, which in a debug build of laravel-rust 0.4 take most of the 2 MiB of a
+/// runtime's or a test's thread. The work's future is made and boxed only in the new task: made here, it would take a
+/// frame of its size on the deep stack first.
+async fn in_own_task<T, Work>(work: impl FnOnce() -> Work + Send + 'static) -> laravel::Result<T>
+where
+    T: Send + 'static,
+    Work: Future<Output = laravel::Result<T>> + Send + 'static,
+{
+    laravel::task::spawn(async move { Box::pin(work()).await }).await?
 }
