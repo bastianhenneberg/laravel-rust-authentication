@@ -15,7 +15,7 @@ use serde::Serialize;
 use crate::mail::describe;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
-use crate::{AuthenticationUser, remember, revoke, toast};
+use crate::{AuthenticationUser, account_lock, remember, revoke, toast};
 use laravel_rust_support::{same_hash, sha256_hex};
 
 /// The message for ending this browser's own session here instead of signing out.
@@ -200,7 +200,7 @@ pub async fn destroy<U: AuthenticationUser>(
     };
 
     let config = laravel::config();
-    db::transaction(async |_| {
+    account_lock::holding_the_account(user.auth_id(), async |_| {
         db::table(config.session.table.as_str())
             .filter(col("id").eq(&id))
             .delete()
@@ -228,7 +228,7 @@ pub async fn forget<U: AuthenticationUser>(
     let Some(_sudo) = Sudo::current(&session, &*user) else {
         return sudo::required(&request);
     };
-    db::transaction(async |_| {
+    account_lock::holding_the_account(user.auth_id(), async |_| {
         let deleted = db::table(REMEMBERED)
             .filter(col("id").eq(id))
             .filter(col("user_id").eq(user.auth_id()))
@@ -258,7 +258,7 @@ pub async fn destroy_others<U: AuthenticationUser>(
     let Some(_sudo) = Sudo::current(&session, &*user) else {
         return sudo::required(&request);
     };
-    db::transaction(async |_| {
+    account_lock::holding_the_account(user.auth_id(), async |_| {
         revoke::end_other_sessions(user.auth_id(), &session).await?;
         let mut others = db::table(REMEMBERED).filter(col("user_id").eq(user.auth_id()));
         if let Some(selector) = remember::selector_of(&request) {

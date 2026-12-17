@@ -104,7 +104,7 @@ impl NewSetBudget {
         F: AsyncFnOnce(&mut Transaction<'_>) -> laravel::Result<BudgetedChange> + Clone,
     {
         loop {
-            match crate::account_lock::holding_the_account(change.clone()).await? {
+            match crate::account_lock::holding_the_account(user_id, change.clone()).await? {
                 BudgetedChange::Done => return Ok(None),
                 BudgetedChange::Throttled(throttled) => return Ok(Some(throttled)),
                 BudgetedChange::NeedsBudget => {
@@ -133,7 +133,7 @@ const SETS_AN_HOUR: Limit = Limit::per_hour(10);
 pub(super) async fn new_set<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<RecoveryCodes> {
     let user_id = user.auth_id();
     let new_codes = codes::NewCodes::hashed().await?;
-    let recovery_codes = db::transaction(async |_| {
+    let recovery_codes = crate::account_lock::holding_the_account(user_id, async |_| {
         // New codes are a new authenticator: their count starts anew.
         db::table(TABLE)
             .filter(col("user_id").eq(user_id))

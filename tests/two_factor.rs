@@ -842,7 +842,8 @@ async fn the_eight_recovery_codes_are_stored_in_one_statement(app: Application) 
 
     let enabled = enabled(&app, "ada@example.com").await?;
     assert_eq!(enabled.recovery_codes.len(), 8);
-    assert_eq!(std::mem::take(&mut *writes.lock().unwrap()), ["delete", "insert"]);
+    // The first set deletes nothing: there is nothing to delete, and a delete would lock its neighbors' gap.
+    assert_eq!(std::mem::take(&mut *writes.lock().unwrap()), ["insert"]);
 
     app.post("/profile/two-factor/recovery-codes")
         .with_cookies_from(&enabled.session)

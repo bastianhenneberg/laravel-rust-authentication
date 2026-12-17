@@ -1,32 +1,36 @@
 //! Changes to an account's second factors that hold the account until they end, so two requests at the same moment
 //! take turns.
 
-use laravel::db::{self, DatabaseError, ErrorKind, Transaction};
+use laravel::db::{self, DatabaseError, ErrorKind, Transaction, col};
 use laravel::prelude::*;
 
 /// The message when another request kept changing the account at the same moment.
 pub const BUSY: &str = "This account was changed by another request at the same moment. Try again.";
 
-/// Runs `change` in a transaction, from the start again up to three times in all when the database cancels it for
-/// another request that changes the account at the same moment, after a pause that grows, and answers `409` with
-/// [`BUSY`] after the third.
+/// Runs `change` in a transaction that holds the account `user_id` first, from the start again up to three times in
+/// all when the database cancels it for another request that changes the account at the same moment, after a pause
+/// that grows, and answers `409` with [`BUSY`] after the third.
 ///
 /// Postgres and MySQL hold the account with row locks, so the later request waits; SQLite has none, and cancels the
 /// later of two writers at once instead, so the pause gives the other time to finish. `change` may only write to the
 /// database: the framework holds back events until the commit (only a listener registered with `at_dispatch` runs on
 /// every attempt), but anything else would happen once for every attempt.
-pub(crate) async fn holding_the_account<T, F>(change: F) -> laravel::Result<T>
+pub(crate) async fn holding_the_account<T, F>(user_id: i64, change: F) -> laravel::Result<T>
 where
     F: AsyncFnOnce(&mut Transaction<'_>) -> laravel::Result<T> + Clone,
 {
+    let held = async move |transaction: &mut Transaction<'_>| {
+        hold(user_id).await?;
+        change(transaction).await
+    };
     for pause in [100, 400] {
-        match db::transaction(change.clone()).await {
+        match db::transaction(held.clone()).await {
             Err(error) if is_contention(&error) => laravel::task::sleep(pause.milliseconds()).await,
             done => return done,
         }
     }
 
-    db::transaction(change).await.map_err(|error| {
+    db::transaction(held).await.map_err(|error| {
         if is_contention(&error) {
             laravel::abort_with(
                 StatusCode::CONFLICT,
@@ -36,6 +40,25 @@ where
             error
         }
     })
+}
+
+/// Holds the account's row in `users`, by its primary key, until the transaction ends.
+///
+/// It comes before anything else the transaction reads or writes, in every change of the package that holds the
+/// account: then two changes of one account take turns at their first statement, and never each hold a row the other
+/// waits for. An ordinary read after it sees what the last change of the account committed, also on MySQL and MariaDB,
+/// whose snapshot starts with the first ordinary read; one before it could read an older state. The other writers keep
+/// the same order without it: signing in writes each row in a statement of its own, setting a password writes the
+/// account's row first, and deleting the account deletes that row first and the package's rows with it.
+async fn hold(user_id: i64) -> laravel::Result<()> {
+    db::table("users")
+        .filter(col("id").eq(user_id))
+        .select(["id"])
+        .lock_for_update()
+        .get::<(i64,)>()
+        .await?;
+
+    Ok(())
 }
 
 /// Whether the database canceled the transaction for another one at the same moment: a deadlock, a serialization

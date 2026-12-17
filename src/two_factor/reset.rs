@@ -77,7 +77,7 @@ pub(crate) async fn reset_unchecked<U: AuthenticationUser>(
     origin: &Origin,
 ) -> laravel::Result<()> {
     let user_id = user.auth_id();
-    crate::account_lock::holding_the_account(async |_| {
+    crate::account_lock::holding_the_account(user_id, async |_| {
         // Held first, as adding or removing a passkey and switching the app off hold them first: in another order the
         // owner removing the last passkey meanwhile would wait for the reset while the reset waits for the owner.
         #[cfg(feature = "passkeys")]

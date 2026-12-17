@@ -8,10 +8,12 @@ All notable changes to this crate are documented here. The format follows
 
 ### Upgrading
 
-Nothing to change. One of the security fixes below moves events into the transaction of their change. A listener of
-`TwoFactorEnabled`, `TwoFactorDisabled`, `RecoveryCodesRegenerated`, `PasskeyAdded`, `PasskeyRemoved` or
-`PasskeyRenamed` with `#[listener(at_dispatch)]` now runs in that transaction, and a failing one undoes the change, as
-the events for an audit log always did. Queued listeners still run after the commit.
+Nothing to change. Some of the fixes below move events into the transaction of their change. A listener of
+`TwoFactorEnabled`, `TwoFactorDisabled`, `RecoveryCodesRegenerated`, `RecoveryCodeUsed`, `PasskeyAdded`,
+`PasskeyRemoved` or `PasskeyRenamed` with `#[listener(at_dispatch)]` now runs in that transaction, and a failing one
+undoes the change, as the events for an audit log always did. When the database cancels such a transaction for another
+request at the same moment, the change starts over, up to three times in all, and the listener runs again with it: it
+should only write to the database. Queued listeners still run once, after the commit.
 
 ### Security
 
@@ -32,6 +34,16 @@ the events for an audit log always did. Queued listeners still run after the com
   `ConfirmSignUp` leaves out their cookies, tokens, codes, passwords and links, so a `{:?}` in a log line or an error
   report doesn't show them. Before, `LoggedIn` showed the value of the cookie that keeps a browser signed in for 30
   days.
+
+### Fixed
+
+- On MySQL and MariaDB, switching two-factor sign-in on or getting new recovery codes at the same moment as other
+  accounts could end in a `500`. Deleting an account's codes before storing new ones locked the gap in the index where
+  its codes would be, which accounts without codes share, and two of them then waited for each other. The codes are
+  read and deleted by their keys now, and nothing is deleted for an account without any, in a transaction that holds
+  the account's row first. Switching the app on, new recovery codes, the code that replaces a used one, ending devices
+  and renaming a passkey also start over after a deadlock, as the other changes to the second factor did, and answer
+  `409` after the third try.
 
 ## 0.17.1 – 2026-12-17
 

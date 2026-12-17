@@ -331,9 +331,22 @@ pub(crate) async fn waiting<U: AuthenticationUser>(session: &Session) -> laravel
 /// Gives the account a new recovery code for the one it used, logs it and tells the owner, without the code.
 pub(crate) async fn replace_recovery_code<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<String> {
     let user_id = user.auth_id();
-    let code = codes::issue(user_id).await?;
-    security_log::record(user_id, Kind::RecoveryCodeUsed, origin).await?;
-    RecoveryCodeUsed { user_id }.dispatch().await?;
+    let code = loop {
+        let new_code = codes::NewCode::hashed().await?;
+        let stored = crate::account_lock::holding_the_account(user_id, async |_| {
+            let Some(code) = new_code.store(user_id).await? else {
+                return Ok(None);
+            };
+            security_log::record(user_id, Kind::RecoveryCodeUsed, origin).await?;
+            RecoveryCodeUsed { user_id }.dispatch().await?;
+
+            Ok(Some(code))
+        })
+        .await?;
+        if let Some(code) = stored {
+            break code;
+        }
+    };
     notify(user, TwoFactorNews::RecoveryCodeUsed).await?;
 
     Ok(code)

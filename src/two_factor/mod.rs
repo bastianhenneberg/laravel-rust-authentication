@@ -45,7 +45,7 @@ use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
 use crate::throttle::{self, Attempt, TooMany};
 use crate::{AuthenticationUser, Methods, TwoFactor};
-use crate::{device, remember, revoke, toast};
+use crate::{account_lock, device, remember, revoke, toast};
 
 /// The message for a code that doesn't work.
 pub const WRONG_CODE: &str = "The code is invalid.";
@@ -333,7 +333,7 @@ pub async fn update<U: AuthenticationUser>(
     }
 
     let new_codes = codes::NewCodes::hashed().await?;
-    let recovery_codes = db::transaction(async |_| {
+    let recovery_codes = account_lock::holding_the_account(user_id, async |_| {
         // Exactly the secret the code was checked against: a setup started meanwhile replaced it.
         let now = Timestamp::from(laravel::now());
         let confirmed = db::table(TABLE)

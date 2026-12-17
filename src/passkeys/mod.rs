@@ -18,7 +18,6 @@ mod records;
 mod relying;
 pub mod sign_in;
 
-use laravel::db;
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
 use serde::Serialize;
@@ -209,7 +208,7 @@ pub(crate) async fn reset<U: AuthenticationUser>(user: &U, by: Option<i64>) -> l
 
 async fn renamed<U: AuthenticationUser>(user: &U, id: i64, name: &PasskeyName, origin: &Origin) -> laravel::Result<()> {
     let user_id = user.auth_id();
-    db::transaction(async |_| {
+    account_lock::holding_the_account(user_id, async |_| {
         if !records::rename(user_id, id, name.as_str()).await? {
             return Err(laravel::abort(StatusCode::NOT_FOUND));
         }
@@ -368,7 +367,7 @@ pub async fn store<U: AuthenticationUser>(
 
     let first_factor = !two_factor::has_second_factor(user_id).await?;
     let codes = two_factor::CodesForPasskey::made_for(user_id).await?;
-    let (id, recovery_codes) = account_lock::holding_the_account(async |_| {
+    let (id, recovery_codes) = account_lock::holding_the_account(user_id, async |_| {
         // The options made the handle this passkey was made for; a reset since took it along with every passkey, and
         // a passkey stored now would be the account's second factor again, without a handle to sign in by.
         if !records::hold_handle(user_id).await? {

@@ -1525,6 +1525,16 @@ async fn confirm_with_passkey(app: &Application, session: &TestResponse, seed: u
 
 /// Sets the authenticator app up for the session's account, which has sudo.
 async fn app_on(app: &Application, session: &TestResponse) {
+    let code = app_set_up(app, session).await;
+    app.put("/profile/two-factor")
+        .with_cookies_from(session)
+        .json(json!({ "code": code }))
+        .await
+        .assert_ok();
+}
+
+/// Starts setting up the authenticator app in `session`; the code that confirms it now.
+async fn app_set_up(app: &Application, session: &TestResponse) -> String {
     app.post("/profile/two-factor")
         .with_cookies_from(session)
         .json(json!({}))
@@ -1534,15 +1544,11 @@ async fn app_on(app: &Application, session: &TestResponse) {
         .as_str()
         .unwrap_or_default()
         .to_owned();
-    let code = totp_rs::Totp::from_url(&url).map_or_default(|totp| {
+
+    totp_rs::Totp::from_url(&url).map_or_default(|totp| {
         totp.generate(u64::try_from(laravel::now().timestamp().as_second()).unwrap_or_default())
             .to_string()
-    });
-    app.put("/profile/two-factor")
-        .with_cookies_from(session)
-        .json(json!({ "code": code }))
-        .await
-        .assert_ok();
+    })
 }
 
 /// Runs `first` and `second` at once, while the test holds the rows of `user`'s account, passkeys, handle and app:
@@ -2401,6 +2407,77 @@ async fn renaming_a_passkey_changes_nothing_when_the_log_fails(app: Application)
         .value::<String>("name")
         .await?;
     assert_eq!(name.as_deref(), Some("MacBook"));
+
+    Ok(())
+}
+
+/// Ten accounts switch the app on, get new recovery codes and switch it off, each at the same moment as the others. On
+/// MySQL and MariaDB a delete of an account's codes by the account locks the gap in the index where they would be, and
+/// accounts without codes share it: two of them storing their first codes waited for each other's gap, and one of them
+/// failed.
+#[laravel::test(app = own_database::database_server)]
+async fn accounts_change_their_second_factor_at_the_same_moment(_server: Application) -> laravel::Result<()> {
+    const ACCOUNTS: usize = 10;
+    let (app, database) = own_database::on_own_database(
+        "many_accounts",
+        &[("DB_MAX_CONNECTIONS", "40"), ("SESSION_DRIVER", "database")],
+    )
+    .await?;
+    let app = &app;
+    let mut sessions = Vec::new();
+    for n in 0..ACCOUNTS {
+        let name = format!("Account{n}");
+        app.scope(async || User::named(&name).await).await?;
+        sessions.push(with_sudo(app, &signed_in(app, &format!("account{n}@example.com")).await).await);
+    }
+    let sessions = &sessions;
+    let all: Vec<usize> = (0..ACCOUNTS).collect();
+    let mut refused = Vec::new();
+
+    for round in 0..3 {
+        let mut codes = Vec::new();
+        for session in sessions {
+            codes.push(app_set_up(app, session).await);
+        }
+        let codes = &codes;
+        // Only what the accounts do at once is measured here, not how many tries one client gets.
+        app.scope(async || laravel::cache::flush().await).await?;
+        let on = laravel::task::map(all.clone(), ACCOUNTS, async |n: usize| {
+            Ok::<_, laravel::Error>(
+                app.put("/profile/two-factor")
+                    .with_cookies_from(&sessions[n])
+                    .json(json!({ "code": codes[n] }))
+                    .await,
+            )
+        })
+        .await?;
+        let new_codes = laravel::task::map(all.clone(), ACCOUNTS, async |n: usize| {
+            Ok::<_, laravel::Error>(
+                app.post("/profile/two-factor/recovery-codes")
+                    .with_cookies_from(&sessions[n])
+                    .json(json!({}))
+                    .await,
+            )
+        })
+        .await?;
+        let off = laravel::task::map(all.clone(), ACCOUNTS, async |n: usize| {
+            Ok::<_, laravel::Error>(
+                app.delete("/profile/two-factor")
+                    .with_cookies_from(&sessions[n])
+                    .json(json!({}))
+                    .await,
+            )
+        })
+        .await?;
+        for (step, answers) in [("on", on), ("new codes", new_codes), ("off", off)] {
+            for answer in answers.iter().filter(|answer| !answer.status().is_success()) {
+                refused.push(format!("round {round}, {step}: {} {}", answer.status(), answer.text()));
+            }
+        }
+    }
+    database.drop_now().await?;
+
+    assert!(refused.is_empty(), "{refused:#?}");
 
     Ok(())
 }

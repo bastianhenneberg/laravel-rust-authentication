@@ -91,31 +91,44 @@ fn eight_codes() -> laravel::Result<Vec<String>> {
     Ok(codes)
 }
 
-/// Stores one new recovery code for the account, with a selector it doesn't have yet, and returns it.
-pub(crate) async fn issue(user_id: i64) -> laravel::Result<String> {
-    loop {
+/// One new recovery code with its hash, made before the transaction that stores it, as [`NewCodes`] are.
+pub(super) struct NewCode {
+    code: String,
+    verifier: hash::PasswordHash,
+}
+
+impl NewCode {
+    pub(super) async fn hashed() -> laravel::Result<Self> {
         let code = random_code()?;
-        let (selector, verifier) = code.split_at(SELECTOR);
+        let verifier = hash::make(&code[SELECTOR..]).await?;
+
+        Ok(Self { code, verifier })
+    }
+
+    /// Stores the code for the account and returns it readable; `None` when the account has a code with its selector,
+    /// so that another one has to be made.
+    pub(super) async fn store(&self, user_id: i64) -> laravel::Result<Option<String>> {
+        let selector = &self.code[..SELECTOR];
         let taken = db::table(TABLE)
             .filter(col("user_id").eq(user_id))
             .filter(col("selector").eq(selector))
             .exists()
             .await?;
         if taken {
-            continue;
+            return Ok(None);
         }
         let now = Timestamp::from(laravel::now());
         db::table(TABLE)
             .insert(values! {
                 user_id: user_id,
                 selector: selector,
-                verifier: hash::make(verifier).await?.as_str(),
+                verifier: self.verifier.as_str(),
                 created_at: now,
                 updated_at: now,
             })
             .await?;
 
-        return Ok(readable(&code));
+        Ok(Some(readable(&self.code)))
     }
 }
 
@@ -154,9 +167,18 @@ pub(super) async fn left(user_id: i64) -> laravel::Result<u64> {
     db::table(TABLE).filter(col("user_id").eq(user_id)).count().await
 }
 
-/// Deletes the account's recovery codes.
+/// Deletes the account's recovery codes, in a transaction that holds the account, as every change that writes them
+/// does.
+///
+/// It reads them first and deletes them by their keys, and nothing at all when there are none. A delete by the account
+/// on MySQL and MariaDB also locks the gap in the index where its codes would be, and an account without any shares
+/// that gap with its neighbors: two of them storing new codes at the same moment would each wait for the other's gap.
+/// The read is current, as the account is held before it.
 pub(super) async fn forget(user_id: i64) -> laravel::Result<()> {
-    db::table(TABLE).filter(col("user_id").eq(user_id)).delete().await?;
+    let ids: Vec<i64> = db::table(TABLE).filter(col("user_id").eq(user_id)).pluck("id").await?;
+    if !ids.is_empty() {
+        db::table(TABLE).filter(col("id").is_in(ids)).delete().await?;
+    }
 
     Ok(())
 }
