@@ -89,8 +89,8 @@ async fn end_sessions_of<U: AuthenticationUser>(user: U) -> laravel::Result<Ende
     .await
 }
 
-/// Delete the security log's entries older than 90 days and sign-ups nobody confirmed for 7. Scheduled daily by the
-/// package.
+/// Delete the security log's entries older than 90 days, sign-ups nobody confirmed for 7, and links to sign in or to a
+/// first password that no longer work. Scheduled daily by the package.
 #[command("authentication:prune")]
 pub async fn prune(console: &mut Console) -> laravel::Result<()> {
     let Pruned {
@@ -121,6 +121,7 @@ struct Pruned {
     first_password_links: u64,
 }
 
+/// Deletes what no longer holds, kind by kind; the command runs it in a task of its own.
 async fn prune_all() -> laravel::Result<Pruned> {
     Ok(Pruned {
         security_log_entries: security_log::prune().await?,
