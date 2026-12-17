@@ -48,7 +48,7 @@ pub(crate) async fn known<U: AuthenticationUser>(
     let (Some(device), Some(id), Some(key)) = (parts.next(), parts.next(), parts.next()) else {
         return Ok(None);
     };
-    if id != user.auth_id().to_string() || key != key_of(user).await? {
+    if id != user.auth_id().to_string() || !same_hash(&key_of(user).await?, key) {
         return Ok(None);
     }
     let forgotten = db::table(DEVICES)

@@ -148,7 +148,7 @@ pub(crate) async fn restore<U: AuthenticationUser>(request: &Request) -> laravel
     let Some(user) = U::find_by_id(row.user_id).await? else {
         return Ok(Restored::Nobody);
     };
-    if !user.may_sign_in() || key_of(&user).await? != row.password_key {
+    if !user.may_sign_in() || !same_hash(&row.password_key, &key_of(&user).await?) {
         delete(row.id).await?;
         return Ok(Restored::Nobody);
     }
