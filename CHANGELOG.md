@@ -8,7 +8,7 @@ All notable changes to this crate are documented here. The format follows
 
 ### Upgrading
 
-Nothing to change. Two security fixes; one of them moves events into the transaction of their change. A listener of
+Nothing to change. One of the security fixes below moves events into the transaction of their change. A listener of
 `TwoFactorEnabled`, `TwoFactorDisabled`, `RecoveryCodesRegenerated`, `PasskeyAdded`, `PasskeyRemoved` or
 `PasskeyRenamed` with `#[listener(at_dispatch)]` now runs in that transaction, and a failing one undoes the change, as
 the events for an audit log always did. Queued listeners still run after the commit.
