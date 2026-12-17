@@ -219,16 +219,28 @@ async fn delete(id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Ends every remembered browser and every session of the account whose old cookie came back, and tells the owner.
+/// Ends every session and every remembered browser of the account whose old cookie came back, logs it and tells the
+/// owner.
+///
+/// The ending is committed on its own, before the log entry and the event, which go together in a second transaction:
+/// here the package answers an attack, and nobody stands in front of it to try again. The thief has to be out even
+/// when the log can't be written; every other change keeps its log entry in its own transaction, where someone sees the
+/// error and tries again.
 async fn stolen<U: AuthenticationUser>(user_id: i64, origin: &Origin) -> laravel::Result<()> {
     tracing::warn!(
         user = user_id,
         "An old remember cookie came back; every remembered browser and session was ended."
     );
-    forget_all(user_id).await?;
-    revoke::end_sessions(user_id).await?;
-    security_log::record(user_id, Kind::RememberCookieStolen, origin).await?;
-    RememberedDeviceStolen { user_id }.dispatch().await?;
+    crate::account_lock::holding_the_account(user_id, async |_| {
+        revoke::end_sessions(user_id).await?;
+        forget_all(user_id).await
+    })
+    .await?;
+    crate::account_lock::holding_the_account(user_id, async |_| {
+        security_log::record(user_id, Kind::RememberCookieStolen, origin).await?;
+        RememberedDeviceStolen { user_id }.dispatch().await
+    })
+    .await?;
 
     let Some(user) = U::find_by_id(user_id).await? else {
         return Ok(());

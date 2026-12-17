@@ -208,6 +208,32 @@ async fn a_stolen_remember_cookie_ends_every_remembered_device(app: Application)
     Ok(())
 }
 
+// The package answers an attack here, and nobody tries again: the thief is out even while the log can't be written.
+#[laravel::test(app = with_database_sessions)]
+async fn a_stolen_remember_cookie_ends_everything_even_when_the_log_fails(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let stolen = remembered(&app, "ada@example.com").await;
+    remembered(&app, "ada@example.com").await;
+    let thief = come_back(&app, &stolen).await;
+    thief.assert_ok();
+    app.travel(2.minutes());
+    let mail = mail::fake();
+    break_the_security_log().await?;
+
+    come_back(&app, &stolen).await.assert_server_error();
+
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+    let sessions = db::table("sessions").filter(col("user_id").eq(ada.id)).count().await?;
+    assert_eq!(sessions, 0);
+    app.get("/home")
+        .with_cookies_from(&thief)
+        .await
+        .assert_redirect_to("/login");
+    mail.assert_not_sent::<StolenRememberCookie>();
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn a_made_up_cookie_signs_nobody_in(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;

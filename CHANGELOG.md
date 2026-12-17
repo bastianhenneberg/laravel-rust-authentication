@@ -11,9 +11,11 @@ All notable changes to this crate are documented here. The format follows
 Nothing to change. Some of the fixes below move events into the transaction of their change. A listener of
 `TwoFactorEnabled`, `TwoFactorDisabled`, `RecoveryCodesRegenerated`, `RecoveryCodeUsed`, `PasskeyAdded`,
 `PasskeyRemoved` or `PasskeyRenamed` with `#[listener(at_dispatch)]` now runs in that transaction, and a failing one
-undoes the change, as the events for an audit log always did. When the database cancels such a transaction for another
-request at the same moment, the change starts over, up to three times in all, and the listener runs again with it: it
-should only write to the database. Queued listeners still run once, after the commit.
+undoes the change, as the events for an audit log always did. `RememberedDeviceStolen` comes in the transaction of its
+log entry, after the sessions and remembered browsers have ended: a failing listener undoes the entry, never the
+ending. When the database cancels such a transaction for another request at the same moment, the change starts over,
+up to three times in all, and the listener runs again with it: it should only write to the database. Queued listeners
+still run once, after the commit.
 
 ### Security
 
@@ -26,6 +28,10 @@ should only write to the database. Queued listeners still run once, after the co
   commit, and when it failed the change stood unlogged, such as two-factor sign-in switched off. The other sessions and
   remembered browsers the change ends end in the same transaction. The mail to the owner goes after the commit: a mail
   that went out isn't taken back.
+- When an old remember cookie comes back, the account's sessions and remembered browsers end in a transaction of their
+  own, committed before the log entry and `RememberedDeviceStolen` are written in a second: the package answers an
+  attack there, nobody tries again, and the thief is out even while the log can't be written. Before, the ending and
+  its entry were written one after the other without a transaction.
 - Switching two-factor sign-in off ends the account's browsers that stay signed in, as switching it on and removing a
   passkey do. It ended the other sessions before, but a browser that stayed signed in came straight back with its
   cookie.
