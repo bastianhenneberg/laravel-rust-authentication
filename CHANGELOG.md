@@ -4,6 +4,16 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## 0.17.1 – 2026-12-17
+
+### Fixed
+
+- `authentication:prune` gets through when the scheduler runs it in a debug build of laravel-rust 0.4. The scheduler's
+  own frames take most of the 2 MiB of a worker or test thread there, and with the pruning on top of them an application
+  with more scheduled work could overflow it. The pruning now runs in a task of its own, which starts at the foot of the
+  stack, with the command's context and tracing span, and the command waits for it. Release builds and the main thread
+  were not affected.
+
 ## 0.17.0 – 2026-12-17
 
 Built on laravel-rust 0.4, which closes several request and WebSocket memory amplification paths.
