@@ -102,7 +102,7 @@ impl<U> std::fmt::Debug for Restored<U> {
     }
 }
 
-#[derive(Debug)]
+#[derive(db::FromRow)]
 struct Row {
     id: i64,
     user_id: i64,
@@ -191,7 +191,7 @@ fn split(value: &str) -> Option<(String, String)> {
 }
 
 async fn find(selector: &str) -> laravel::Result<Option<Row>> {
-    let row = db::table(TABLE)
+    db::table(TABLE)
         .filter(col("selector").eq(selector))
         .select([
             "id",
@@ -204,45 +204,9 @@ async fn find(selector: &str) -> laravel::Result<Option<Row>> {
             "password_key",
             "expires_at",
         ])
-        .first::<Columns>()
-        .await?;
-
-    Ok(row.map(
-        |(
-            id,
-            user_id,
-            verifier_hash,
-            previous_verifier_hash,
-            renewed_at,
-            renewed_by_user_agent,
-            renewed_by_ip,
-            password_key,
-            expires_at,
-        )| Row {
-            id,
-            user_id,
-            verifier_hash,
-            previous_verifier_hash,
-            renewed_at,
-            renewed_by_user_agent,
-            renewed_by_ip,
-            password_key,
-            expires_at,
-        },
-    ))
+        .first()
+        .await
 }
-
-type Columns = (
-    i64,
-    i64,
-    String,
-    Option<String>,
-    Option<Timestamp>,
-    Option<String>,
-    Option<String>,
-    String,
-    Timestamp,
-);
 
 /// Whether the remembered browser `id` is still remembered.
 pub(crate) async fn still(id: i64) -> laravel::Result<bool> {

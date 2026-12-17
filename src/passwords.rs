@@ -109,7 +109,7 @@ pub async fn change<U: AuthenticationUser>(
     let Some(user) = auth.user().await? else {
         return Err(laravel::abort(401));
     };
-    let Some(sudo) = Sudo::current(&session, &user) else {
+    let Some(_sudo) = Sudo::current(&session, &user) else {
         return sudo::required(request);
     };
     if let Some(throttled) = throttle::client(request, "password-change", &user.auth_id().to_string()).await? {
@@ -125,17 +125,7 @@ pub async fn change<U: AuthenticationUser>(
         let Some(changed) = auth.user().await? else {
             return Err(laravel::abort(401));
         };
-        device::forget_all(&changed).await?;
-        crate::revoke::drop_reset_link(changed.auth_id()).await?;
-        crate::magic_link::drop_open(changed.auth_id()).await?;
-        crate::first_password::drop_open(changed.auth_id()).await?;
-        security_log::record(sudo.user().auth_id(), Kind::PasswordChanged, &origin).await?;
-        PasswordChanged {
-            user_id: changed.auth_id(),
-            by_link: false,
-        }
-        .dispatch()
-        .await?;
+        password_set(&changed, Kind::PasswordChanged, &origin).await?;
 
         Ok(changed)
     })
@@ -260,6 +250,24 @@ pub async fn store<U: AuthenticationUser>(
     Ok(Redirect::back().into_response())
 }
 
+/// What a new password of `user` sets off, in the transaction that stores it: every device of the account turns new,
+/// every link that sets a password or signs in without one goes, and the change is logged as `kind`, the owner's own
+/// change or a reset by a link, and announced.
+async fn password_set<U: AuthenticationUser>(user: &U, kind: Kind, origin: &Origin) -> laravel::Result<()> {
+    let user_id = user.auth_id();
+    device::forget_all(user).await?;
+    crate::revoke::drop_reset_link(user_id).await?;
+    crate::magic_link::drop_open(user_id).await?;
+    crate::first_password::drop_open(user_id).await?;
+    security_log::record(user_id, kind, origin).await?;
+    PasswordChanged {
+        user_id,
+        by_link: kind == Kind::PasswordReset,
+    }
+    .dispatch()
+    .await
+}
+
 /// `PUT /reset-password`: sets the new password, if the link works and the account may sign in.
 ///
 /// Ends every session of the account, makes every other device new and lifts the lock on new devices, mails the owner,
@@ -309,16 +317,7 @@ pub async fn update<U: AuthenticationUser>(
             Some(link) => link.spend(&passwords, email, &password).await?,
             None => passwords.reset(email, &chosen.token, &password).await?,
         };
-        device::forget_all(&user).await?;
-        crate::magic_link::drop_open(user.auth_id()).await?;
-        crate::first_password::drop_open(user.auth_id()).await?;
-        security_log::record(user.auth_id(), Kind::PasswordReset, &origin).await?;
-        PasswordChanged {
-            user_id: user.auth_id(),
-            by_link: true,
-        }
-        .dispatch()
-        .await?;
+        password_set(&user, Kind::PasswordReset, &origin).await?;
 
         Ok(user)
     })
