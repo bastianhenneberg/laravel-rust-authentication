@@ -692,7 +692,8 @@ async fn while_the_password_changes(
 ) -> laravel::Result<TestResponse> {
     let locked = AtomicBool::new(false);
     let held = app.scope(async || {
-        // SQLite holds no row, so there the change starts over once the sign-in wrote.
+        // SQLite holds no row but the whole database, from the start of a transaction on: there the sign-in's first
+        // write waits for the change.
         db::transaction_with_attempts(3, async |_| {
             db::table("users")
                 .filter(col("id").eq(user_id))
@@ -722,18 +723,19 @@ async fn while_the_password_changes(
     Ok(response)
 }
 
-/// The password digest the account's known devices were last signed in with.
-async fn device_digest(user_id: i64) -> laravel::Result<Option<String>> {
+/// The key the account's known devices hold, and the password digest they were last signed in with.
+async fn device_key(user_id: i64) -> laravel::Result<Option<(String, String)>> {
     db::table("authentication_accounts")
         .filter(col("user_id").eq(user_id))
-        .value::<String>("password_digest")
+        .select(["device_key", "password_digest"])
+        .first::<(String, String)>()
         .await
 }
 
 #[laravel::test(app = own_database::database_server)]
 async fn a_password_set_while_the_old_one_signs_in_stays(_server: Application) -> laravel::Result<()> {
     let (app, database) = own_database::on_own_database("login_rehash_race", &[("BCRYPT_ROUNDS", "5")]).await?;
-    let (ada, newer, device, digest) = app
+    let (ada, newer, device, before) = app
         .scope(async || {
             let mut ada = User::named("Ada").await?;
             update!(ada {
@@ -741,9 +743,9 @@ async fn a_password_set_while_the_old_one_signs_in_stays(_server: Application) -
             })
             .await?;
             let device = known_since_before(&ada, "browser").await?;
-            let digest = device_digest(ada.id).await?;
+            let before = device_key(ada.id).await?;
             let newer = laravel::hash::make(Password::from("a new password, set right now".to_owned())).await?;
-            Ok::<_, laravel::Error>((ada, newer, device, digest))
+            Ok::<_, laravel::Error>((ada, newer, device, before))
         })
         .await?;
 
@@ -758,25 +760,31 @@ async fn a_password_set_while_the_old_one_signs_in_stays(_server: Application) -
     )
     .await?;
 
-    signed_in.assert_no_content();
-    let (stored, digest_after) = app
+    // Where the database holds the row, the sign-in waits after checking the old password and goes through; on SQLite
+    // it waits before, finds the new one and is refused.
+    if db::default_connection()?.driver() == db::Driver::Sqlite {
+        signed_in.assert_unprocessable();
+    } else {
+        signed_in.assert_no_content();
+    }
+    let (stored, after) = app
         .scope(async || {
             let stored = User::find(ada.id)
                 .await?
                 .map_or_default(|user| user.password.as_str().to_owned());
-            Ok::<_, laravel::Error>((stored, device_digest(ada.id).await?))
+            Ok::<_, laravel::Error>((stored, device_key(ada.id).await?))
         })
         .await?;
     database.drop_now().await?;
     assert_eq!(stored, newer.as_str(), "the new password stays");
-    assert!(digest.is_some(), "the browser was known before");
-    // Where the database holds the row, the sign-in waits and finds a password it didn't check; SQLite holds none, so
-    // there the sign-in may store its stronger hash first, and the change comes after. Either way the devices know
-    // another password's digest, so the new password makes them new.
-    assert_ne!(
-        digest_after,
-        Some(laravel_rust_support::sha256_hex(newer.as_str())),
-        "the devices don't know the new password's digest"
+    let (key_before, _) = before.unwrap_or_default();
+    let (key_after, digest_after) = after.unwrap_or_default();
+    assert!(!key_before.is_empty(), "the browser was known before");
+    // Either way the browser known before doesn't count with the new password: its key is new already, or it keeps
+    // another password's digest, which the new password replaces with a new key at its next sign-in.
+    assert!(
+        key_after != key_before || digest_after != laravel_rust_support::sha256_hex(newer.as_str()),
+        "the devices known before don't count with the new password"
     );
 
     Ok(())
