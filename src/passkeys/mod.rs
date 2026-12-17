@@ -34,7 +34,9 @@ use crate::sudo::{self, Sudo};
 use crate::throttle::{self, Throttled, TooMany};
 use crate::two_factor::{self, BudgetedChange, NewSetBudget, RecoveryCodes};
 use crate::{AuthenticationUser, Methods, account_lock, remember, revoke, toast};
-use ceremony::Ceremony;
+pub use ceremony::NEED_SERVER_SESSIONS;
+pub(crate) use ceremony::sessions_hold_ceremonies;
+use ceremony::{Ceremony, ensure_sessions_hold_ceremonies};
 #[cfg(feature = "ui")]
 pub(crate) use records::count;
 pub(crate) use records::{added, held};
@@ -237,7 +239,8 @@ pub async fn index<U: AuthenticationUser>(user: Authenticated<U>) -> laravel::Re
 ///
 /// # Errors
 ///
-/// `404` while passkeys are off; `423` without sudo; [`TOO_MANY`] on `name` for an account with 20.
+/// `404` while passkeys are off; `409` with [`NEED_SERVER_SESSIONS`] while sessions are kept in their cookie; `423`
+/// without sudo; [`TOO_MANY`] on `name` for an account with 20.
 pub async fn create<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
@@ -247,6 +250,7 @@ pub async fn create<U: AuthenticationUser>(
         return Err(laravel::abort(StatusCode::NOT_FOUND));
     };
     laravel::abort_if(!Methods::current().await?.passkeys(), 404)?;
+    ensure_sessions_hold_ceremonies()?;
     let Some(_sudo) = Sudo::current(&session, &*user) else {
         return sudo::required(&request);
     };

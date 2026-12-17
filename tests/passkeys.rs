@@ -13,21 +13,25 @@ use authenticator::Authenticator;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::{PASSWORD, User};
+use laravel::auth::events::{LoggedIn, UserAuthenticated};
 use laravel::db::{self, col, values};
 use laravel::model::update;
 use laravel::testing::prelude::*;
 use laravel::testing::{TestRequest, TestResponse};
+use laravel::time::Timestamp;
 use laravel::{event, mail};
 use laravel_rust_authentication::PASSKEYS_UNAVAILABLE;
 use laravel_rust_authentication::account_lock::BUSY;
 use laravel_rust_authentication::events::{
     PasskeyAdded, PasskeyCloneSuspected, PasskeyRemoved, PasskeyRenamed, TwoFactorReset,
 };
-use laravel_rust_authentication::passkeys::{EXPIRED, FAILED, INVALID_NAME, LAST_ONE, TOO_MANY};
+use laravel_rust_authentication::passkeys::{EXPIRED, FAILED, INVALID_NAME, LAST_ONE, NEED_SERVER_SESSIONS, TOO_MANY};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::two_factor::{self, CODE_REQUIRED};
 use laravel_rust_authentication::{MagicLink, MagicLinkMail, Methods, TwoFactor, TwoFactorNotice};
+use laravel_rust_support::sha256_hex;
 use serde_json::{Value, json};
+use webauthn_rs::prelude::{Url, Uuid, WebauthnBuilder};
 
 const TABLE: &str = "authentication_passkeys";
 
@@ -598,6 +602,191 @@ async fn password_then_passkey(app: &Application, email: &str) -> TestResponse {
         .await;
     signed.assert_ok();
     signed
+}
+
+#[laravel::test(app = common::create)]
+async fn the_framework_hears_of_a_sign_in_only_after_the_passkey(app: Application) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    User::named("Ada").await?;
+    let key = &mut Authenticator::new(1);
+    with_passkey(&app, "ada@example.com", key).await;
+    let events = event::fake();
+
+    let waiting = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await;
+    let options = app
+        .post("/two-factor-challenge/passkey/options")
+        .with_cookies_from(&waiting)
+        .json(json!({}))
+        .await;
+    home(&app, &waiting).await;
+
+    assert_eq!(waiting.json(), json!({ "two_factor": true }));
+    events.assert_not_dispatched::<LoggedIn<User>>();
+    events.assert_not_dispatched::<UserAuthenticated<User>>();
+    app.post("/two-factor-challenge/passkey")
+        .with_cookies_from(&waiting)
+        .json(json!({ "credential": key.sign(&options.json()) }))
+        .await
+        .assert_ok();
+    events.assert_dispatched::<LoggedIn<User>>();
+
+    Ok(())
+}
+
+/// Sessions kept in their cookie, as the framework keeps them unless told otherwise.
+fn with_cookie_sessions() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database"), ("SESSION_DRIVER", "cookie")])
+        .create()
+}
+
+/// Passkeys switched on past the settings' checks, as before sessions moved into their cookie.
+async fn passkeys_stored_on(app: &Application) -> laravel::Result<()> {
+    store_methods(app, app.scope(Methods::current).await?.with_passkeys(true)).await
+}
+
+/// Stores `key` as a passkey of `user` as adding one does, without a ceremony in the session.
+async fn stored_passkey(user: &User, key: &mut Authenticator) -> laravel::Result<i64> {
+    let webauthn = WebauthnBuilder::new("localhost", &Url::parse("http://localhost")?)?.build()?;
+    let handle = Uuid::new_v4();
+    let (options, state) = webauthn.start_passkey_registration(handle, &user.email, &user.name, None)?;
+    let credential = serde_json::from_value(key.register(&serde_json::to_value(options)?))?;
+    let passkey = webauthn.finish_passkey_registration(&credential, &state)?;
+    db::table("authentication_passkey_handles")
+        .insert(values! { user_id: user.id, handle: handle.to_string() })
+        .await?;
+
+    db::table(TABLE)
+        .insert_get_id(
+            values! {
+                user_id: user.id,
+                credential_hash: sha256_hex(passkey.cred_id()),
+                passkey: serde_json::to_string(&passkey)?,
+                counter: 0_i64,
+                name: "MacBook",
+                discoverable: Some(true),
+                backup_eligible: false,
+                backup_state: false,
+                created_at: Timestamp::from(laravel::now()),
+            },
+            "id",
+        )
+        .await
+}
+
+fn assert_needs_server_sessions(response: &TestResponse) {
+    response.assert_status(409);
+    assert_eq!(response.json()["message"], NEED_SERVER_SESSIONS, "{}", response.text());
+}
+
+#[laravel::test(app = with_cookie_sessions)]
+async fn passkeys_switch_on_only_with_sessions_kept_on_the_server(app: Application) -> laravel::Result<()> {
+    store_methods(&app, Methods::default().with_managers_need_second_factor(false)).await?;
+    let mut ada = User::named("Ada").await?;
+    update!(ada { is_admin: true }).await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+
+    let refused = app
+        .put("/super-admin/authentication")
+        .with_cookies_from(&session)
+        .json(json!({
+            "registration": false,
+            "email_verification": true,
+            "password_reset": true,
+            "two_factor": "optional",
+            "managers_need_second_factor": false,
+            "new_device_mail": true,
+            "passkeys": true,
+        }))
+        .await;
+
+    assert_refused(&refused, "passkeys", NEED_SERVER_SESSIONS);
+    assert!(!app.scope(Methods::current).await?.passkeys());
+
+    Ok(())
+}
+
+#[laravel::test(app = with_cookie_sessions)]
+async fn with_sessions_in_their_cookie_no_passkey_signs_in(app: Application) -> laravel::Result<()> {
+    passkeys_stored_on(&app).await?;
+    let ada = User::named("Ada").await?;
+    stored_passkey(&ada, &mut Authenticator::new(1)).await?;
+
+    let without_address = app.post("/login/passkey/options").json(json!({})).await;
+    let waiting = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await;
+    let second_step = app
+        .post("/two-factor-challenge/passkey/options")
+        .with_cookies_from(&waiting)
+        .json(json!({}))
+        .await;
+
+    assert_needs_server_sessions(&without_address);
+    assert_eq!(waiting.json(), json!({ "two_factor": true }));
+    assert_needs_server_sessions(&second_step);
+
+    Ok(())
+}
+
+#[laravel::test(app = with_cookie_sessions)]
+async fn with_sessions_in_their_cookie_no_passkey_confirms_and_nobody_learns_whose_there_are(
+    app: Application,
+) -> laravel::Result<()> {
+    passkeys_stored_on(&app).await?;
+    let ada = User::named("Ada").await?;
+    User::named("Bob").await?;
+    let adas = signed_in(&app, "ada@example.com").await;
+    let bobs = signed_in(&app, "bob@example.com").await;
+    stored_passkey(&ada, &mut Authenticator::new(1)).await?;
+
+    for session in [&adas, &bobs] {
+        let options = app
+            .post("/profile/confirm-password/passkey/options")
+            .with_cookies_from(session)
+            .json(json!({}))
+            .await;
+        assert_needs_server_sessions(&options);
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = with_cookie_sessions)]
+async fn with_sessions_in_their_cookie_no_passkey_is_added_and_the_list_and_removing_still_work(
+    app: Application,
+) -> laravel::Result<()> {
+    passkeys_stored_on(&app).await?;
+    let ada = User::named("Ada").await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    let id = stored_passkey(&ada, &mut Authenticator::new(1)).await?;
+
+    let options = app
+        .post("/profile/passkeys/options")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await;
+    let list = app
+        .get("/profile/passkeys")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await;
+    let removed = app
+        .delete(format!("/profile/passkeys/{id}"))
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await;
+
+    assert_needs_server_sessions(&options);
+    list.assert_ok().assert_json_count(1);
+    removed.assert_no_content();
+    assert_eq!(stored(&ada).await?, 0);
+
+    Ok(())
 }
 
 #[laravel::test(app = with_database_sessions)]

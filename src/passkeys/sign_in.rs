@@ -11,7 +11,7 @@ use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
 use webauthn_rs::prelude::{PublicKeyCredential, Webauthn, WebauthnError};
 
-use super::ceremony::Ceremony;
+use super::ceremony::{Ceremony, ensure_sessions_hold_ceremonies};
 use super::records::{self, Stored};
 use super::{EXPIRED, FAILED, party};
 use crate::events::PasskeyCloneSuspected;
@@ -88,9 +88,12 @@ async fn signing_in() -> laravel::Result<Webauthn> {
 ///
 /// # Errors
 ///
-/// `404` while passkeys are off.
+/// `404` while passkeys are off; `409` with [`NEED_SERVER_SESSIONS`](super::NEED_SERVER_SESSIONS) while sessions are
+/// kept in their cookie.
 pub async fn create(session: Session) -> laravel::Result<Response> {
-    let (options, state) = signing_in().await?.start_discoverable_authentication()?;
+    let webauthn = signing_in().await?;
+    ensure_sessions_hold_ceremonies()?;
+    let (options, state) = webauthn.start_discoverable_authentication()?;
     Ceremony::SignIn(state).begin(&session);
 
     Ok(Json(options).into_response())
@@ -219,11 +222,13 @@ pub(super) async fn own_passkey(user_id: i64, credential: &PublicKeyCredential) 
 /// # Errors
 ///
 /// [`EXPIRED`](crate::two_factor::challenge::EXPIRED) on `passkey` when no sign-in waits or the account has no passkey;
-/// `404` when `APP_URL` can't have passkeys.
+/// `404` when `APP_URL` can't have passkeys; `409` with [`NEED_SERVER_SESSIONS`](super::NEED_SERVER_SESSIONS) while
+/// sessions are kept in their cookie.
 pub async fn challenge_options<U: AuthenticationUser>(session: Session) -> laravel::Result<Response> {
     let Some(webauthn) = party() else {
         return Err(laravel::abort(StatusCode::NOT_FOUND));
     };
+    ensure_sessions_hold_ceremonies()?;
     let Some(waiting) = challenge::waiting::<U>(&session).await? else {
         invalid!(passkey => challenge::EXPIRED);
     };

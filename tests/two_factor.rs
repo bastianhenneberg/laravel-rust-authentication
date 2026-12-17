@@ -5,6 +5,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use common::{PASSWORD, User};
+use laravel::auth::events::{LoggedIn, UserAuthenticated};
 use laravel::db::{self, col, values};
 use laravel::event::{self, Event};
 use laravel::mail;
@@ -334,6 +335,26 @@ async fn the_password_alone_no_longer_signs_in(app: Application) -> laravel::Res
         .form([("email", "ada@example.com"), ("password", PASSWORD)])
         .await
         .assert_redirect_to("http://localhost/two-factor-challenge");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_framework_hears_of_a_sign_in_only_after_the_second_factor(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let events = event::fake();
+
+    let waiting = password_step(&app, "ada@example.com").await;
+    app.get("/home").with_cookies_from(&waiting).await;
+
+    events.assert_not_dispatched::<LoggedIn<User>>();
+    events.assert_not_dispatched::<UserAuthenticated<User>>();
+    challenge(&app, &waiting, &code_now(&enabled.otpauth_url))
+        .await
+        .assert_no_content();
+    events.assert_dispatched::<LoggedIn<User>>();
 
     Ok(())
 }

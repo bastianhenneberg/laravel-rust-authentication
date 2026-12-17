@@ -4,7 +4,7 @@
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
 
-use super::ceremony::Ceremony;
+use super::ceremony::{Ceremony, ensure_sessions_hold_ceremonies};
 use super::sign_in::{Assertion, checked, own_passkey};
 use super::{EXPIRED, FAILED, party, records};
 use crate::security_log::Origin;
@@ -20,15 +20,18 @@ use crate::{AuthenticationUser, sudo, throttle};
 ///
 /// # Errors
 ///
-/// `404` for an account without a passkey, and when `APP_URL` can't have passkeys.
+/// `404` for an account without a passkey, and when `APP_URL` can't have passkeys; `409` with
+/// [`NEED_SERVER_SESSIONS`](super::NEED_SERVER_SESSIONS) while sessions are kept in their cookie, for every account.
 pub async fn confirm_options<U: AuthenticationUser>(
     user: Authenticated<U>,
     session: Session,
 ) -> laravel::Result<Response> {
-    let passkeys = records::of_account(user.auth_id()).await?;
-    let Some(webauthn) = party().filter(|_| !passkeys.is_empty()) else {
+    let Some(webauthn) = party() else {
         return Err(laravel::abort(StatusCode::NOT_FOUND));
     };
+    ensure_sessions_hold_ceremonies()?;
+    let passkeys = records::of_account(user.auth_id()).await?;
+    laravel::abort_if(passkeys.is_empty(), 404)?;
     let (options, state) = webauthn.start_passkey_authentication(&passkeys)?;
     Ceremony::Confirm {
         user: user.auth_id(),

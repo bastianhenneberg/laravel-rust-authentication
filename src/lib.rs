@@ -167,6 +167,11 @@ pub const MESSAGES: &[(&str, &str)] = &[
     #[cfg(feature = "passkeys")]
     ("authentication_last_passkey", passkeys::LAST_ONE),
     ("authentication_passkeys_unavailable", PASSKEYS_UNAVAILABLE),
+    #[cfg(feature = "passkeys")]
+    (
+        "authentication_passkeys_need_server_sessions",
+        passkeys::NEED_SERVER_SESSIONS,
+    ),
 ];
 
 /// `english`, one of the [`MESSAGES`] named `name`, in the request's language: the application's translation under

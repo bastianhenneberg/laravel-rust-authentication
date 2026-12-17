@@ -95,6 +95,21 @@ async fn a_remembered_browser_comes_back_signed_in(app: Application) -> laravel:
 }
 
 #[laravel::test(app = common::create)]
+async fn staying_signed_in_never_sets_the_frameworks_remember_cookie(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    let signed_in = sign_in(&app, "ada@example.com", true).await;
+    let back = come_back(&app, &signed_in.cookie(REMEMBER).unwrap_or_default()).await;
+
+    signed_in
+        .assert_cookie_present(REMEMBER)
+        .assert_cookie_missing("remember_web");
+    back.assert_ok().assert_cookie_missing("remember_web");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn without_the_box_nothing_is_remembered(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
 

@@ -4,6 +4,39 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## 0.17.0 – 2026-12-17
+
+Built on laravel-rust 0.4, which closes several request and WebSocket memory amplification paths.
+
+### Upgrading
+
+Requires laravel-rust 0.4. Raise `laravel-rust` to `0.4`, `laravel-rust-localization` to `0.7`, with `ui`
+`laravel-rust-wayfinder` to `0.4` and with `mcp` `laravel-rust-mcp-access` to `0.11` in the same step, and follow the
+"Upgrading" parts of their changelogs. A new message to translate: `authentication_passkeys_need_server_sessions`.
+
+Signing in and out through the package now also sends the framework's own `LoggedIn`, `UserAuthenticated` and
+`LoggedOut` events, which laravel-rust 0.4 dispatches from `Auth::login` and `Auth::logout`; an application's listeners
+for them run there too. The package's own events stay as they are. laravel-rust 0.4 checks the expiration date in its
+"remember me" cookie; the package never sets that cookie, so nobody it keeps signed in is signed out by the upgrade.
+
+### Changed
+
+- While sessions are kept in their cookie, the framework's default, no passkey ceremony starts: the options for signing
+  in, for the second step, for confirming and for adding a passkey answer `409` with the new
+  `passkeys::NEED_SERVER_SESSIONS`, before the account's passkeys are looked at, and passkeys can't be switched on.
+  The state of a ceremony with a few passkeys outgrows the 4 KB a browser keeps of a cookie; laravel-rust 0.4 answers
+  that with an error where 0.3 lost the session silently. On a server the package already needs
+  `SESSION_DRIVER=database`, so this concerns a developer's machine and tests. Passkeys already stored can still be
+  listed and removed.
+- Passkeys on webauthn-rs 0.6.3.
+
+### Tests
+
+- The framework's sign-in events come only once every factor is through: not after the password while a code or a
+  passkey is still asked for.
+- Staying signed in sets only the package's cookie, never the framework's `remember_web`, both when signing in and
+  when the browser comes back.
+
 ## 0.16.0 – 2026-12-16
 
 Built on laravel-rust-localization 0.6 and laravel-rust-mcp-access 0.10.

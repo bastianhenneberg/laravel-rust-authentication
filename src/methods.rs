@@ -389,7 +389,8 @@ impl Methods {
     /// # Errors
     ///
     /// [`PASSKEYS_UNAVAILABLE`] on `passkeys` for switching passkeys on while `APP_URL` can't
-    /// have them; when the feature store can't be read or written.
+    /// have them, and `passkeys::NEED_SERVER_SESSIONS` while sessions are kept in their cookie; when the feature store
+    /// can't be read or written.
     pub async fn save<U: AuthenticationUser>(self, sudo: &Sudo<'_, U>, request: &Request) -> laravel::Result<()> {
         let by = sudo.user().auth_id();
         let origin = Origin::of(request);
@@ -417,7 +418,8 @@ impl Methods {
     ///
     /// `403` with [`LOOSENING_NEEDS_SUDO`] for a change that opens something, and nothing is stored;
     /// [`PASSKEYS_UNAVAILABLE`] on `passkeys` for switching passkeys on while `APP_URL` can't have
-    /// them; or when the feature store can't be read or written.
+    /// them, and `passkeys::NEED_SERVER_SESSIONS` while sessions are kept in their cookie; or when the feature store
+    /// can't be read or written.
     pub async fn save_without_sudo(self) -> laravel::Result<()> {
         db::transaction(async |_| {
             let before = Self::current().await?;
@@ -441,6 +443,10 @@ impl Methods {
         }
         if self.passkeys && !before.passkeys && !passkeys_available() {
             invalid!(passkeys => PASSKEYS_UNAVAILABLE);
+        }
+        #[cfg(feature = "passkeys")]
+        if self.passkeys && !before.passkeys && !crate::passkeys::sessions_hold_ceremonies() {
+            invalid!(passkeys => crate::passkeys::NEED_SERVER_SESSIONS);
         }
 
         feature::activate_with(methods, serde_json::to_value(self)?).await?;

@@ -18,7 +18,7 @@ web routes, with `User` your user type implementing `AuthenticationUser`. The si
 
 ## Requirements
 
-- laravel-rust 0.3, laravel-rust-localization 0.6 if the application uses it (with 0.5 there would be two copies, and
+- laravel-rust 0.4, laravel-rust-localization 0.7 if the application uses it (with 0.6 there would be two copies, and
   the package's texts would stay English), Rust 1.99, PostgreSQL (or another database the framework supports). The
   tests run on PostgreSQL 18, MySQL 8.4, MariaDB 11.8 and SQLite. For MariaDB the connection
   URL starts with `mariadb://`: with `mysql://` the framework writes MySQL 8's syntax, which MariaDB refuses as soon as
@@ -26,7 +26,7 @@ web routes, with `User` your user type implementing `AuthenticationUser`. The si
 - The accounts in a table `users`, with their ID in `id` and their password hash in `password`: the package's tables
   refer to it, and a password hashed anew as it signs in is written there directly, so nothing that follows the
   account's changes, such as an audit log, takes it for a new one.
-- With `ui`: `laravel-rust-wayfinder` 0.3 in the application, for the pages' types, and `react` 19 and
+- With `ui`: `laravel-rust-wayfinder` 0.4 in the application, for the pages' types, and `react` 19 and
   `@inertiajs/react` 3.
 
 | Feature | Default | What it does |
@@ -153,7 +153,8 @@ In German, for `lang/de/validation.json`:
     "authentication_too_many_passkeys": "Ein Konto hat höchstens 20 Passkeys. Entferne zuerst einen.",
     "authentication_invalid_passkey_name": "Gib dem Passkey einen Namen mit höchstens 100 Zeichen, ohne Steuer- oder unsichtbare Zeichen.",
     "authentication_last_passkey": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, und dies ist sein letzter Passkey.",
-    "authentication_passkeys_unavailable": "Passkeys brauchen das Feature passkeys und APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung."
+    "authentication_passkeys_unavailable": "Passkeys brauchen das Feature passkeys und APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung.",
+    "authentication_passkeys_need_server_sessions": "Passkeys brauchen Sitzungen, die auf dem Server liegen, nicht im Cookie: Setze SESSION_DRIVER=database."
 }
 ```
 
@@ -591,13 +592,23 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
 - **A start that refuses a setup it can't work with.** The application doesn't start on a cache store that keeps
   nothing or, outside a developer's machine and tests, lives in one process: a password reset link sent by one process
   must be checked by another. Outside a developer's machine and tests it needs `SESSION_DRIVER=database` too: only a
-  session in the database can be ended from elsewhere.
+  session in the database can be ended from elsewhere. On a developer's machine, sessions kept in their cookie, the
+  framework's default, can't hold a passkey's request, which outgrows the 4 KB a browser keeps of a cookie with a few
+  passkeys: passkeys can't be switched on then, and asking for one answers `409` with
+  `authentication_passkeys_need_server_sessions`. Passkeys already stored can still be listed and removed.
 
 ## Updating
 
 Read the "Upgrading" part of CHANGELOG.md for every version you skip. Then run `laravel migrate`, as a new version
 can bring migrations, and with `ui` run `laravel authentication:ui` again, so the pages match the new version;
 `assert_ui_current` fails until you do.
+
+### From 0.16 to 0.17
+
+- Raise `laravel-rust` to `0.4`, `laravel-rust-localization` to `0.7`, with `ui` `laravel-rust-wayfinder` to `0.4`
+  and with `mcp` `laravel-rust-mcp-access` to `0.11` in the same step, following the "Upgrading" parts of their
+  changelogs. The package's API is the same.
+- Translate the new message `authentication_passkeys_need_server_sessions`.
 
 ### From 0.15 to 0.16
 
@@ -623,7 +634,7 @@ can bring migrations, and with `ui` run `laravel authentication:ui` again, so th
 ## Limitations
 
 - The session check runs in the `web` group. An application that removes it there, or signs users in with a session
-  on routes outside the group, isn't protected by it. laravel-rust 0.3 gives a service provider no way to read the
+  on routes outside the group, isn't protected by it. laravel-rust 0.4 gives a service provider no way to read the
   final middleware at startup, so this can't be checked when the application starts.
 - A session ended from elsewhere, by `revoke_everything` or a stolen remember cookie, leaves the key of its history in
   that browser until the tab is closed: no answer goes to that browser to drop it. Its next request signs it out.
