@@ -2,6 +2,7 @@
 
 mod common;
 mod failing_log;
+mod signing_in;
 
 use std::sync::{Arc, Mutex};
 
@@ -25,6 +26,7 @@ use laravel_rust_authentication::two_factor::{CODE_REQUIRED, NOT_PENDING, REQUIR
 use laravel_rust_authentication::{ForgottenDevice, TwoFactorNotice};
 use laravel_rust_localization::LocalizationExt;
 use serde_json::{Value, json};
+use signing_in::{signed_in, with_sudo};
 use totp_rs::Totp;
 
 const TABLE: &str = "authentication_two_factor";
@@ -35,25 +37,6 @@ struct Enabled {
     session: TestResponse,
     otpauth_url: String,
     recovery_codes: Vec<String>,
-}
-
-async fn signed_in(app: &Application, email: &str) -> TestResponse {
-    let response = app
-        .post("/login")
-        .json(json!({ "email": email, "password": PASSWORD }))
-        .await;
-    response.assert_no_content();
-    response
-}
-
-async fn with_sudo(app: &Application, session: &TestResponse) -> TestResponse {
-    let confirmed = app
-        .post("/profile/confirm-password")
-        .with_cookies_from(session)
-        .json(json!({ "password": PASSWORD }))
-        .await;
-    confirmed.assert_no_content();
-    confirmed
 }
 
 async fn status(app: &Application, session: &TestResponse) -> Value {

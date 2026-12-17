@@ -4,6 +4,7 @@
 mod common;
 mod full_page;
 mod mailed;
+mod signing_in;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,12 +14,12 @@ use common::{PASSWORD, User};
 use laravel::db::{self, col, values};
 use laravel::mail;
 use laravel::model::update;
-use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::{Methods, NewDeviceSignIn, assert_ui_current};
 use laravel_rust_localization::LocalizationExt;
 use serde_json::{Value, json};
+use signing_in::{signed_in, with_sudo};
 use totp_rs::Totp;
 
 /// The TypeScript the pages read their props from, as `wayfinder:generate` writes it into an application: checked in
@@ -56,25 +57,6 @@ async fn set_methods(app: &Application, methods: Value) -> laravel::Result<()> {
         .await?;
 
     Ok(())
-}
-
-async fn signed_in(app: &Application, email: &str) -> TestResponse {
-    let response = app
-        .post("/login")
-        .json(json!({ "email": email, "password": PASSWORD }))
-        .await;
-    response.assert_no_content();
-    response
-}
-
-async fn with_sudo(app: &Application, session: &TestResponse) -> TestResponse {
-    let confirmed = app
-        .post("/profile/confirm-password")
-        .with_cookies_from(session)
-        .json(json!({ "password": PASSWORD }))
-        .await;
-    confirmed.assert_no_content();
-    confirmed
 }
 
 fn code_now(otpauth_url: &str) -> String {

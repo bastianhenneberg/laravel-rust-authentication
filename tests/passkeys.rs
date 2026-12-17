@@ -7,7 +7,9 @@ mod common;
 mod failing_log;
 mod mailed;
 mod own_database;
+mod signing_in;
 
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use authenticator::Authenticator;
@@ -33,6 +35,7 @@ use laravel_rust_authentication::two_factor::{self, CODE_REQUIRED};
 use laravel_rust_authentication::{MagicLink, MagicLinkMail, Methods, TwoFactor, TwoFactorNotice};
 use laravel_rust_support::sha256_hex;
 use serde_json::{Value, json};
+use signing_in::{signed_in, with_sudo};
 use webauthn_rs::prelude::{Url, Uuid, WebauthnBuilder};
 
 const TABLE: &str = "authentication_passkeys";
@@ -55,25 +58,6 @@ async fn store_methods(app: &Application, methods: Methods) -> laravel::Result<(
     .await?;
 
     Ok(())
-}
-
-async fn signed_in(app: &Application, email: &str) -> TestResponse {
-    let response = app
-        .post("/login")
-        .json(json!({ "email": email, "password": PASSWORD }))
-        .await;
-    response.assert_no_content();
-    response
-}
-
-async fn with_sudo(app: &Application, session: &TestResponse) -> TestResponse {
-    let confirmed = app
-        .post("/profile/confirm-password")
-        .with_cookies_from(session)
-        .json(json!({ "password": PASSWORD }))
-        .await;
-    confirmed.assert_no_content();
-    confirmed
 }
 
 /// Asks for the options of a new passkey and answers them with `key`.
@@ -2195,8 +2179,21 @@ async fn switching_off_again_after_a_deadlock_spends_one_set_of_a_memory_cache(
     switching_off_after_a_deadlock("passkey_deadlock_budget_memory", "memory").await
 }
 
+/// Whether the tests run on Postgres, the one database that cancels the transaction that waited first, which a test of
+/// a deadlock needs to know. Elsewhere it says so on stderr, past the test harness's capture, so a run there doesn't
+/// pass the test without anyone seeing that it checked nothing.
+fn on_postgres() -> laravel::Result<bool> {
+    if db::default_connection()?.driver() == db::Driver::Postgres {
+        return Ok(true);
+    }
+    let test = std::thread::current().name().unwrap_or("a test").to_owned();
+    writeln!(std::io::stderr(), "skipped {test}: it runs on Postgres only")?;
+
+    Ok(false)
+}
+
 async fn switching_off_after_a_deadlock(database: &str, cache: &str) -> laravel::Result<()> {
-    if db::default_connection()?.driver() != db::Driver::Postgres {
+    if !on_postgres()? {
         return Ok(());
     }
     let (app, database) = own_database::on_own_database(database, &[("CACHE_STORE", cache)]).await?;
@@ -2277,7 +2274,7 @@ async fn removing_the_last_passkey_again_after_a_deadlock_spends_one_set_of_a_me
 }
 
 async fn removing_the_last_passkey_after_a_deadlock(database: &str, cache: &str) -> laravel::Result<()> {
-    if db::default_connection()?.driver() != db::Driver::Postgres {
+    if !on_postgres()? {
         return Ok(());
     }
     let (app, database) = own_database::on_own_database(database, &[("CACHE_STORE", cache)]).await?;
