@@ -571,14 +571,14 @@ pub struct Confirmed {
 
 /// `PUT /two-factor`: switches two-factor sign-in on once a code shows the app holds the waiting secret.
 ///
-/// It answers with eight recovery codes, in plain text only here. Every other session of the account ends, so none that
-/// someone else had outlasts the second factor; the owner gets a mail.
+/// It answers with eight recovery codes, in plain text only here. Every other session of the account and every browser
+/// that stays signed in end, so none that someone else had outlasts the second factor; the owner gets a mail.
 ///
 /// # Errors
 ///
 /// [`NOT_PENDING`] without a waiting setup, [`WRONG_CODE`] for a code that doesn't fit it, too many tries
-/// [`CONFIRMATIONS_THROTTLED`](crate::sessions::CONFIRMATIONS_THROTTLED) on `code`; after the right code, more than
-/// more sets of recovery codes than the account's budget allows (six a minute from one client, ten an hour)
+/// [`CONFIRMATIONS_THROTTLED`](crate::sessions::CONFIRMATIONS_THROTTLED) on `code`; after the right code, more sets
+/// of recovery codes than the account's budget allows (six a minute from one client, ten an hour)
 /// [`REQUESTS_THROTTLED`](crate::sessions::REQUESTS_THROTTLED) on `code`;
 /// `423` without sudo.
 pub async fn update<U: AuthenticationUser>(
@@ -652,8 +652,8 @@ pub async fn update<U: AuthenticationUser>(
 /// `DELETE /two-factor`: switches two-factor sign-in off.
 ///
 /// It asks for sudo, which for this account held a code. The secret, a waiting one and every recovery code go, every
-/// other session ends, and the owner gets a mail. An account with a passkey keeps it as its second factor, and its
-/// recovery codes with it.
+/// other session and every browser that stays signed in end, and the owner gets a mail. An account with a passkey keeps
+/// it as its second factor, and its recovery codes with it.
 ///
 /// # Errors
 ///
@@ -696,6 +696,8 @@ pub async fn destroy<U: AuthenticationUser>(
                 forget(user_id).await?;
             }
             revoke::end_other_sessions(user_id, &session).await?;
+            // A browser that stays signed in would come straight back with its cookie.
+            remember::forget_all(user_id).await?;
             security_log::record(user_id, Kind::TwoFactorDisabled, &Origin::of(&request)).await?;
             TwoFactorDisabled { user_id }.dispatch().await?;
 

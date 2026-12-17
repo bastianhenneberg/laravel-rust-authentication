@@ -1320,6 +1320,41 @@ async fn staying_signed_in_waits_for_the_code(app: Application) -> laravel::Resu
     Ok(())
 }
 
+#[laravel::test(app = with_database_sessions)]
+async fn switching_it_off_ends_the_browsers_that_stay_signed_in_as_the_other_sessions(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let waiting = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD, "remember": true }))
+        .await;
+    let elsewhere = challenge(&app, &waiting, &code_now(&enabled.otpauth_url)).await;
+    elsewhere.assert_no_content();
+    let remembered = elsewhere.cookie("authentication_remember").unwrap_or_default();
+
+    app.delete("/profile/two-factor")
+        .with_cookies_from(&enabled.session)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    app.get("/home")
+        .with_cookies_from(&elsewhere)
+        .cookie("authentication_remember", &remembered)
+        .await
+        .assert_redirect_to("/login");
+    let left = db::table("authentication_remembered_devices")
+        .filter(col("user_id").eq(ada.id))
+        .count()
+        .await?;
+    assert_eq!(left, 0);
+    app.get("/home").with_cookies_from(&enabled.session).await.assert_ok();
+
+    Ok(())
+}
+
 const DEVICE: &str = "authentication_device";
 
 /// Signs `email` in once on a browser, which then is a known device; the plain value of its device cookie.

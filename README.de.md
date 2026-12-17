@@ -551,20 +551,20 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
 - **Zwei-Faktor-Anmeldung mit einer Authenticator-App.** Unter `account_routes` beginnt `POST /two-factor` nach Sudo
   eine Einrichtung: ein Geheimnis aus 160 Zufallsbits, mit `APP_KEY` verschlüsselt gespeichert, das `GET /two-factor`
   einer Sitzung mit Sudo als QR-Code in SVG, als `otpauth://`-Link und in Vierergruppen zeigt, bis ein Code es mit `PUT
-  /two-factor` bestätigt. Das schaltet sie an, beendet jede andere Sitzung und antwortet mit acht Ersatzcodes, nur dort
-  im Klartext. Nach dem richtigen Passwort meldet `POST /login` niemanden an: Ein JSON-Client bekommt `{ "two_factor":
-  true }`, ein Browser geht zu `GET /two-factor-challenge`, und `POST /two-factor-challenge` meldet innerhalb von fünf
-  Minuten mit einem Code an. Ein Code gilt für seinen 30-Sekunden-Schritt und den davor und danach, jeder Schritt nur
-  einmal, auch wenn zwei Anfragen gleichzeitig kommen (RFC 6238). Codes zählen wie Passwörter: 5 je Minute und 20 je
-  Stunde je bekanntem Gerät des Kontos, von neuen Geräten 5 je Minute je IP, 30 je Minute und 300 je Stunde je IP über
-  alle Konten und 20 je Stunde über alle IPs; wer das Passwort kennt, hält den Besitzer auf dessen eigenem Browser also
-  nie auf. Falsche Codes in Folge von neuen Geräten: ab fünf bekommt der Besitzer eine Mail (höchstens eine je Stunde),
-  und bei 100 nehmen das Geheimnis der App oder die Ersatzcodes von einem neuen Gerät keinen Code mehr (NIST SP
-  800-63B-4 §3.2.2), beide getrennt gezählt; wie bei 100 falschen Passwörtern benutzen die bekannten Geräte des
-  Besitzers sie weiter, und eine neue Einrichtung oder neue Ersatzcodes geben sie neuen Geräten zurück. Nur ein Code
-  derselben Art, der passt, setzt seine Zählung zurück; ein neues Passwort nicht. Falsche Codes von einem bekannten
-  Gerät verbrauchen nichts: Sie zählen mit seinen falschen Passwörtern, und zehn in Folge machen es zu einem neuen
-  Gerät, mit Mail an den Besitzer.
+  /two-factor` bestätigt. Das schaltet sie an, beendet jede andere Sitzung und jeden Browser, der angemeldet bleibt, und
+  antwortet mit acht Ersatzcodes, nur dort im Klartext. Nach dem richtigen Passwort meldet `POST /login` niemanden an:
+  Ein JSON-Client bekommt `{ "two_factor": true }`, ein Browser geht zu `GET /two-factor-challenge`, und `POST
+  /two-factor-challenge` meldet innerhalb von fünf Minuten mit einem Code an. Ein Code gilt für seinen
+  30-Sekunden-Schritt und den davor und danach, jeder Schritt nur einmal, auch wenn zwei Anfragen gleichzeitig kommen
+  (RFC 6238). Codes zählen wie Passwörter: 5 je Minute und 20 je Stunde je bekanntem Gerät des Kontos, von neuen Geräten
+  5 je Minute je IP, 30 je Minute und 300 je Stunde je IP über alle Konten und 20 je Stunde über alle IPs; wer das
+  Passwort kennt, hält den Besitzer auf dessen eigenem Browser also nie auf. Falsche Codes in Folge von neuen Geräten:
+  ab fünf bekommt der Besitzer eine Mail (höchstens eine je Stunde), und bei 100 nehmen das Geheimnis der App oder die
+  Ersatzcodes von einem neuen Gerät keinen Code mehr (NIST SP 800-63B-4 §3.2.2), beide getrennt gezählt; wie bei 100
+  falschen Passwörtern benutzen die bekannten Geräte des Besitzers sie weiter, und eine neue Einrichtung oder neue
+  Ersatzcodes geben sie neuen Geräten zurück. Nur ein Code derselben Art, der passt, setzt seine Zählung zurück; ein
+  neues Passwort nicht. Falsche Codes von einem bekannten Gerät verbrauchen nichts: Sie zählen mit seinen falschen
+  Passwörtern, und zehn in Folge machen es zu einem neuen Gerät, mit Mail an den Besitzer.
 - **Ersatzcodes** als `XXXXXX-XXXXXX-XXXXXX` in Crockfords Base32: Groß- und Kleinschreibung, Leerzeichen und Striche
   sind egal, `O` gilt als `0`, `I` und `L` als `1`. Die ersten vier Zeichen finden den Code, die übrigen vierzehn liegen
   als bcrypt-Hash, und ein unbekannter Code kostet trotzdem einen Hash. Ein Ersatzcode gilt einmal; an seine Stelle
@@ -577,10 +577,10 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
   pro Minute je Konto und Client und zehn pro Stunde für das Konto über alle Adressen (jeder kostet acht bcrypt-Hashes
   und eine Mail; die App einschalten und den letzten zweiten Faktor entfernen, dessen Codes mitgehen, sodass der nächste
   einen Satz mitbringt, zählen zum selben Budget, ein Kreislauf zwischen ihnen bringt also nichts, wie auch immer sich
-  die Anfragen überholen), `DELETE /two-factor` schaltet ab und beendet jede andere Sitzung, beides nach Sudo; ein
-  Konto, das einen zweiten Faktor haben muss (die Einstellung `Required`, oder `manages_accounts`, solange
-  `managers_need_second_factor` an ist), kann ihn nicht abschalten. Jede Änderung schickt dem Besitzer eine Mail
-  (`TwoFactorNotice`) und löst ein Ereignis aus.
+  die Anfragen überholen), `DELETE /two-factor` schaltet ab und beendet jede andere Sitzung und jeden Browser, der
+  angemeldet bleibt, beides nach Sudo; ein Konto, das einen zweiten Faktor haben muss (die Einstellung `Required`, oder
+  `manages_accounts`, solange `managers_need_second_factor` an ist), kann ihn nicht abschalten. Jede Änderung schickt
+  dem Besitzer eine Mail (`TwoFactorNotice`) und löst ein Ereignis aus.
 - **Ein zweiter Faktor, der da sein muss.** Steht die Einstellung auf `Required`, muss jedes Konto einen einrichten; ist
   `managers_need_second_factor` an (die Vorgabe), jedes Konto, dessen `manages_accounts` es sagt, auch wenn ein zweiter
   Faktor für die übrigen nur freiwillig ist (AAL2, NIST SP 800-63B-4 §2.2.1). Bis es einen hat, erreicht ein

@@ -521,18 +521,19 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
 - **Two-factor sign-in with an authenticator app.** Among `account_routes`, `POST /two-factor` starts a setup after
   sudo: a secret of 160 random bits, kept encrypted with `APP_KEY`, shown by `GET /two-factor` to a session with sudo as
   a QR code in SVG, an `otpauth://` link and in groups of four, until a code confirms it with `PUT /two-factor`. That
-  switches it on, ends every other session and answers with eight recovery codes, in plain text only there. After the
-  right password, `POST /login` signs nobody in: a JSON client gets `{ "two_factor": true }`, a browser goes to `GET
-  /two-factor-challenge`, and `POST /two-factor-challenge` signs in with a code within five minutes. A code counts for
-  its 30-second step and the ones before and after, and each step only once, also when two requests race (RFC 6238).
-  Codes are counted like passwords: 5 a minute and 20 an hour per known device of the account, and from new devices 5 a
-  minute per IP, 30 a minute and 300 an hour per IP over every account and 20 an hour over all IPs, so someone who knows
-  the password never holds the owner back on their own browser. Wrong codes in a row from new devices: from five the
-  owner gets a mail (at most one an hour), and at 100 the app's secret or the recovery codes take no code from a new
-  device any more (NIST SP 800-63B-4 §3.2.2), each counted apart; as with 100 wrong passwords, the owner's known devices
-  go on using them, and a new setup or new recovery codes bring them back for new devices. Only a code of the same kind
-  that works starts its count anew; a new password doesn't. Wrong codes from a known device spend nothing: they count
-  with its wrong passwords, and ten in a row make it a new device, with a mail to the owner.
+  switches it on, ends every other session and every browser that stays signed in, and answers with eight recovery
+  codes, in plain text only there. After the right password, `POST /login` signs nobody in: a JSON client gets `{
+  "two_factor": true }`, a browser goes to `GET /two-factor-challenge`, and `POST /two-factor-challenge` signs in with a
+  code within five minutes. A code counts for its 30-second step and the ones before and after, and each step only once,
+  also when two requests race (RFC 6238). Codes are counted like passwords: 5 a minute and 20 an hour per known device
+  of the account, and from new devices 5 a minute per IP, 30 a minute and 300 an hour per IP over every account and 20
+  an hour over all IPs, so someone who knows the password never holds the owner back on their own browser. Wrong codes
+  in a row from new devices: from five the owner gets a mail (at most one an hour), and at 100 the app's secret or the
+  recovery codes take no code from a new device any more (NIST SP 800-63B-4 §3.2.2), each counted apart; as with 100
+  wrong passwords, the owner's known devices go on using them, and a new setup or new recovery codes bring them back for
+  new devices. Only a code of the same kind that works starts its count anew; a new password doesn't. Wrong codes from a
+  known device spend nothing: they count with its wrong passwords, and ten in a row make it a new device, with a mail to
+  the owner.
 - **Recovery codes** as `XXXXXX-XXXXXX-XXXXXX` in Crockford's base32: case, spaces and dashes don't matter, and `O`
   reads as `0`, `I` and `L` as `1`. The first four characters find the code, the other fourteen are kept as a bcrypt
   hash, and an unknown code costs a hash all the same. A recovery code works once; a new one takes its place, shown
@@ -545,9 +546,9 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   the account over every address (each costs eight bcrypt hashes and a mail; switching the app on and removing the last
   second factor, whose codes go with it so that the next one brings a set, count toward the same budget, so going round
   between them gains nothing however the requests overtake one another), `DELETE /two-factor` switches it off and ends
-  every other session, both after sudo; an account that has to have a second factor (the setting `Required`, or
-  `manages_accounts` while `managers_need_second_factor` is on) can't switch it off. Every change mails the owner
-  (`TwoFactorNotice`) and fires an event.
+  every other session and every browser that stays signed in, both after sudo; an account that has to have a second
+  factor (the setting `Required`, or `manages_accounts` while `managers_need_second_factor` is on) can't switch it off.
+  Every change mails the owner (`TwoFactorNotice`) and fires an event.
 - **A second factor that has to be there.** While the setting is `Required`, every account has to set one up; while
   `managers_need_second_factor` is on (the default), every account whose `manages_accounts` says so, also when a second
   factor is only optional for the rest (AAL2, NIST SP 800-63B-4 §2.2.1). Until it has one, a signed-in account reaches

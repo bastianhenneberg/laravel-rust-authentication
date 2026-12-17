@@ -24,6 +24,9 @@ the events for an audit log always did. Queued listeners still run after the com
   commit, and when it failed the change stood unlogged, such as two-factor sign-in switched off. The other sessions and
   remembered browsers the change ends end in the same transaction. The mail to the owner goes after the commit: a mail
   that went out isn't taken back.
+- Switching two-factor sign-in off ends the account's browsers that stay signed in, as switching it on and removing a
+  passkey do. It ended the other sessions before, but a browser that stayed signed in came straight back with its
+  cookie.
 - The `Debug` output of `LoggedIn`, `LinkToken`, `NewPassword`, `two_factor::Code`, `sudo::Confirm`,
   `registration::Confirmation` and the mails `ResetPasswordLink`, `MagicLinkMail`, `KnownPasswordLink` and
   `ConfirmSignUp` leaves out their cookies, tokens, codes, passwords and links, so a `{:?}` in a log line or an error
