@@ -32,8 +32,9 @@ for them run there too. The package's own events stay as they are. laravel-rust 
 
 ### Tests
 
-- The framework's sign-in events come only once every factor is through: not after the password while a code or a
-  passkey is still asked for.
+- The framework's sign-in events come only once every factor is through: not after the password or a link from the
+  mail while a code or a passkey is still asked for. A link without a second factor sends them at once, and confirming
+  the password for sudo sends none.
 - A sign-in that crosses a password change on SQLite: laravel-rust 0.4 starts each SQLite transaction with
   `BEGIN IMMEDIATE`, so the sign-in waits for the change before it checks the password, and is refused. The test
   expects that there, and checks what it is about on every database: the browser known before doesn't count with the

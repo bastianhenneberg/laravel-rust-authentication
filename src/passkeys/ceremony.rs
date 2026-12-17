@@ -2,9 +2,9 @@
 //!
 //! The state, with the challenge, waits in the session, which the package keeps in the database on a server, never in
 //! the browser: while sessions are kept in their cookie, as the framework does unless told otherwise, no ceremony
-//! starts, since a browser keeps no cookie over 4 KB and the state of a few passkeys is more. It says what the ceremony is for and for which account, so the answer to one can't finish another,
-//! and it is taken out before the answer is checked: each challenge counts once, for five minutes (WebAuthn Level 3
-//! §13.4.3).
+//! starts, since a browser keeps no cookie over 4 KB and the state of a few passkeys is more. The state says what the
+//! ceremony is for and for which account, so the answer to one can't finish another, and it is taken out before the
+//! answer is checked: each challenge counts once, for five minutes (WebAuthn Level 3 §13.4.3).
 
 use laravel::config::session::Driver;
 use laravel::prelude::*;

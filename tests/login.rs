@@ -777,6 +777,7 @@ async fn a_password_set_while_the_old_one_signs_in_stays(_server: Application) -
         .await?;
     database.drop_now().await?;
     assert_eq!(stored, newer.as_str(), "the new password stays");
+    assert!(after.is_some(), "the account still has its devices' key");
     let (key_before, _) = before.unwrap_or_default();
     let (key_after, digest_after) = after.unwrap_or_default();
     assert!(!key_before.is_empty(), "the browser was known before");

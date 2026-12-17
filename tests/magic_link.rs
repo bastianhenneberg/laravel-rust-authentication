@@ -7,11 +7,12 @@ mod full_page;
 mod mailed;
 
 use common::{PASSWORD, User};
+use laravel::auth::events::{LoggedIn, UserAuthenticated};
 use laravel::db::{self, AssertSqlSafe, col, values};
-use laravel::mail;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use laravel::{event, mail};
 use laravel_rust_authentication::magic_link::code::{INVALID_CODE, OTHER_BROWSER as CODE_IN_OTHER_BROWSER};
 use laravel_rust_authentication::magic_link::{INVALID_LINK, OTHER_BROWSER};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
@@ -1344,6 +1345,44 @@ async fn signing_in_with_the_password_lets_stopped_codes_work_again(app: Applica
     let again = ask(&app, "ada@example.com", None).await;
     let new_code = mailed_code(&mail, 2).await;
     type_code(&app, Some(&again), &new_code).await.assert_no_content();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_framework_hears_of_a_link_sign_in_only_after_the_second_factor(app: Application) -> laravel::Result<()> {
+    allow(&app, MagicLink::WithSecondFactor, 10).await?;
+    let ada = User::named("Ada").await?;
+    with_second_factor(&ada).await?;
+    let mail = mail::fake();
+    let events = event::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let token = mailed_token(&mail, 1).await;
+    let waiting = redeem(&app, Some(&asked), &token).await;
+    app.get("/home").with_cookies_from(&waiting).await;
+
+    assert_eq!(waiting.json(), json!({ "two_factor": true }));
+    events.assert_not_dispatched::<LoggedIn<User>>();
+    events.assert_not_dispatched::<UserAuthenticated<User>>();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_framework_hears_of_a_link_sign_in_without_a_second_factor_at_once(
+    app: Application,
+) -> laravel::Result<()> {
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let mail = mail::fake();
+    let events = event::fake();
+
+    let asked = ask(&app, "ada@example.com", None).await;
+    let token = mailed_token(&mail, 1).await;
+    redeem(&app, Some(&asked), &token).await.assert_no_content();
+
+    events.assert_dispatched::<LoggedIn<User>>();
 
     Ok(())
 }

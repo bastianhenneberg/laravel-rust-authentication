@@ -4,6 +4,7 @@ mod common;
 mod mailed;
 
 use common::{PASSWORD, User};
+use laravel::auth::events::{LoggedIn, LoggedOut};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::{event, mail};
@@ -490,6 +491,20 @@ async fn an_address_confirmed_with_a_link_lands_in_the_log_without_sudo(app: App
         .map(|entry| (entry.user_id, entry.by_user_id, entry.user_agent.as_deref()))
         .collect();
     assert_eq!(logged, [(ada.id, None, Some("Firefox"))]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn confirming_the_password_is_no_new_sign_in_for_the_framework(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com", 1).await;
+    let events = event::fake();
+
+    confirm(&app, &session, PASSWORD).await.assert_no_content();
+
+    events.assert_not_dispatched::<LoggedIn<User>>();
+    events.assert_not_dispatched::<LoggedOut<User>>();
 
     Ok(())
 }
