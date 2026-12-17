@@ -4,6 +4,27 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## Unreleased
+
+### Upgrading
+
+Nothing to change. Two security fixes; one of them moves events into the transaction of their change. A listener of
+`TwoFactorEnabled`, `TwoFactorDisabled`, `RecoveryCodesRegenerated`, `PasskeyAdded`, `PasskeyRemoved` or
+`PasskeyRenamed` with `#[listener(at_dispatch)]` now runs in that transaction, and a failing one undoes the change, as
+the events for an audit log always did. Queued listeners still run after the commit.
+
+### Security
+
+- `authentication:end-sessions` ends the account's browsers that stay signed in too, in the same transaction, and
+  `--all` those of every account. Before, it deleted only the sessions, and a stolen device that stayed signed in came
+  back with its remember cookie at its next request, for up to 30 days.
+- A change to the second factor, a passkey or the account's devices is written with its security log entry in one
+  transaction: switching two-factor sign-in on or off, new recovery codes, adding, removing and renaming a passkey,
+  ending a device, every other device or a browser that stays signed in. Before, the entry was written after the
+  commit, and when it failed the change stood unlogged, such as two-factor sign-in switched off. The other sessions and
+  remembered browsers the change ends end in the same transaction. The mail to the owner goes after the commit: a mail
+  that went out isn't taken back.
+
 ## 0.17.1 – 2026-12-17
 
 ### Fixed

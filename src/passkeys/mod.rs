@@ -18,6 +18,7 @@ mod records;
 mod relying;
 pub mod sign_in;
 
+use laravel::db;
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
 use serde::Serialize;
@@ -130,12 +131,14 @@ pub async fn rename<U: AuthenticationUser>(user: &U, id: i64, name: &PasskeyName
     renamed(user, id, name, &Origin::default()).await
 }
 
-/// Removes the passkey `id` of the account that confirmed with `sudo` for `request`: `404` when it has no such passkey,
-/// [`LAST_ONE`] for the last second factor of an account that has to have one. As the last second factor it spends a
-/// set of recovery codes, or says how long to wait instead.
+/// Removes the passkey `id` of the account that confirmed with `sudo` for `request` in `session`, and ends its other
+/// sessions and every browser of it that stays signed in: `404` when it has no such passkey, [`LAST_ONE`] for the last
+/// second factor of an account that has to have one. As the last second factor it spends a set of recovery codes, or
+/// says how long to wait instead.
 async fn remove<U: AuthenticationUser>(
     sudo: &Sudo<'_, U>,
     id: i64,
+    session: &Session,
     request: &Request,
 ) -> laravel::Result<Option<Throttled>> {
     let user = sudo.user();
@@ -162,6 +165,17 @@ async fn remove<U: AuthenticationUser>(
             if last_factor {
                 two_factor::forget(user_id).await?;
             }
+            revoke::end_other_sessions(user_id, session).await?;
+            // A browser that stays signed in may have signed in with it, as one with a copy of it would.
+            remember::forget_all(user_id).await?;
+            security_log::record(user_id, Kind::PasskeyRemoved, &Origin::of(request)).await?;
+            PasskeyRemoved {
+                user_id,
+                passkey_id: id,
+                by: None,
+            }
+            .dispatch()
+            .await?;
 
             Ok(BudgetedChange::Done)
         })
@@ -170,14 +184,6 @@ async fn remove<U: AuthenticationUser>(
         return Ok(throttled);
     }
 
-    security_log::record(user_id, Kind::PasskeyRemoved, &Origin::of(request)).await?;
-    PasskeyRemoved {
-        user_id,
-        passkey_id: id,
-        by: None,
-    }
-    .dispatch()
-    .await?;
     two_factor::notify(user, TwoFactorNews::PasskeyRemoved).await?;
     Ok(None)
 }
@@ -203,16 +209,18 @@ pub(crate) async fn reset<U: AuthenticationUser>(user: &U, by: Option<i64>) -> l
 
 async fn renamed<U: AuthenticationUser>(user: &U, id: i64, name: &PasskeyName, origin: &Origin) -> laravel::Result<()> {
     let user_id = user.auth_id();
-    if !records::rename(user_id, id, name.as_str()).await? {
-        return Err(laravel::abort(StatusCode::NOT_FOUND));
-    }
-    security_log::record(user_id, Kind::PasskeyRenamed, origin).await?;
-
-    PasskeyRenamed {
-        user_id,
-        passkey_id: id,
-    }
-    .dispatch()
+    db::transaction(async |_| {
+        if !records::rename(user_id, id, name.as_str()).await? {
+            return Err(laravel::abort(StatusCode::NOT_FOUND));
+        }
+        security_log::record(user_id, Kind::PasskeyRenamed, origin).await?;
+        PasskeyRenamed {
+            user_id,
+            passkey_id: id,
+        }
+        .dispatch()
+        .await
+    })
     .await
 }
 
@@ -370,21 +378,22 @@ pub async fn store<U: AuthenticationUser>(
             invalid!(name => TOO_MANY);
         }
         let id = records::insert(user_id, &passkey, &described(&name, &credential, &passkey)).await?;
+        let recovery_codes = codes.store(user_id).await?;
+        if first_factor {
+            revoke::end_other_sessions(user_id, &session).await?;
+            // A browser that stays signed in signed in without the new factor, so it has to sign in again.
+            remember::forget_all(user_id).await?;
+        }
+        security_log::record(user_id, Kind::PasskeyAdded, &Origin::of(request)).await?;
+        PasskeyAdded {
+            user_id,
+            passkey_id: id,
+        }
+        .dispatch()
+        .await?;
 
-        Ok((id, codes.store(user_id).await?))
+        Ok((id, recovery_codes))
     })
-    .await?;
-    if first_factor {
-        revoke::end_other_sessions(user_id, &session).await?;
-        // A browser that stays signed in signed in without the new factor, so it has to sign in again.
-        remember::forget_all(user_id).await?;
-    }
-    security_log::record(user_id, Kind::PasskeyAdded, &Origin::of(request)).await?;
-    PasskeyAdded {
-        user_id,
-        passkey_id: id,
-    }
-    .dispatch()
     .await?;
     two_factor::notify(&*user, TwoFactorNews::PasskeyAdded).await?;
 
@@ -476,12 +485,9 @@ pub async fn destroy<U: AuthenticationUser>(
     let Some(sudo) = Sudo::current(&session, &*user) else {
         return sudo::required(&request);
     };
-    if let Some(throttled) = remove(&sudo, id, &request).await? {
+    if let Some(throttled) = remove(&sudo, id, &session, &request).await? {
         return throttle::refuse(&request, "passkey", throttled, TooMany::Requests);
     }
-    revoke::end_other_sessions(user.auth_id(), &session).await?;
-    // A browser that stays signed in may have signed in with it, as one with a copy of it would.
-    remember::forget_all(user.auth_id()).await?;
 
     if request.wants_json() {
         return Ok(StatusCode::NO_CONTENT.into_response());

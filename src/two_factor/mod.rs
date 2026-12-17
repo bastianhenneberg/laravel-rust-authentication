@@ -628,22 +628,18 @@ pub async fn update<U: AuthenticationUser>(
         if confirmed == 0 {
             invalid!(code => NOT_PENDING);
         }
-        new_codes.store(user_id).await
+        let recovery_codes = new_codes.store(user_id).await?;
+        revoke::end_other_sessions(user_id, &session).await?;
+        // A browser that stays signed in signed in without the new factor, so it has to sign in again.
+        remember::forget_all(user_id).await?;
+        security_log::record(user_id, Kind::TwoFactorEnabled, &Origin::of(request)).await?;
+        TwoFactorEnabled { user_id }.dispatch().await?;
+
+        Ok(recovery_codes)
     })
     .await?;
     attempt.succeeded().await?;
-
-    revoke::end_other_sessions(user_id, &session).await?;
-    // A browser that stays signed in signed in without the new factor, so it has to sign in again.
-    remember::forget_all(user_id).await?;
-    changed(
-        &*user,
-        TwoFactorNews::Enabled,
-        Kind::TwoFactorEnabled,
-        &Origin::of(request),
-    )
-    .await?;
-    TwoFactorEnabled { user_id }.dispatch().await?;
+    notify(&*user, TwoFactorNews::Enabled).await?;
 
     hand_out(recovery_codes, &session, request, "authentication.toasts.two_factor_on")
 }
@@ -686,29 +682,25 @@ pub async fn destroy<U: AuthenticationUser>(
             }
             if passkeys {
                 forget_app(user_id).await?;
-                return Ok(BudgetedChange::Done);
+            } else {
+                // The recovery codes go with the last factor, and the next one brings a new set: counted here, where
+                // they go, so going round costs a set however its requests overtake one another.
+                if let Some(held_back) = budget.holds_back() {
+                    return Ok(held_back);
+                }
+                forget(user_id).await?;
             }
-            // The recovery codes go with the last factor, and the next one brings a new set: counted here, where they
-            // go, so going round costs a set however its requests overtake one another.
-            if let Some(held_back) = budget.holds_back() {
-                return Ok(held_back);
-            }
-            forget(user_id).await?;
+            revoke::end_other_sessions(user_id, &session).await?;
+            security_log::record(user_id, Kind::TwoFactorDisabled, &Origin::of(&request)).await?;
+            TwoFactorDisabled { user_id }.dispatch().await?;
+
             Ok(BudgetedChange::Done)
         })
         .await?;
     if let Some(throttled) = throttled {
         return throttle::refuse(&request, "code", throttled, TooMany::Requests);
     }
-    revoke::end_other_sessions(user_id, &session).await?;
-    changed(
-        &*user,
-        TwoFactorNews::Disabled,
-        Kind::TwoFactorDisabled,
-        &Origin::of(&request),
-    )
-    .await?;
-    TwoFactorDisabled { user_id }.dispatch().await?;
+    notify(&*user, TwoFactorNews::Disabled).await?;
 
     if request.wants_json() {
         return Ok(StatusCode::NO_CONTENT.into_response());
@@ -837,17 +829,14 @@ async fn new_set<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::R
             .filter(col("user_id").eq(user_id))
             .update(values! { recovery_failures: 0, recovery_spent_at: None::<Timestamp> })
             .await?;
-        new_codes.store(user_id).await
+        let recovery_codes = new_codes.store(user_id).await?;
+        security_log::record(user_id, Kind::RecoveryCodesRegenerated, origin).await?;
+        RecoveryCodesRegenerated { user_id }.dispatch().await?;
+
+        Ok(recovery_codes)
     })
     .await?;
-    changed(
-        user,
-        TwoFactorNews::NewRecoveryCodes,
-        Kind::RecoveryCodesRegenerated,
-        origin,
-    )
-    .await?;
-    RecoveryCodesRegenerated { user_id }.dispatch().await?;
+    notify(user, TwoFactorNews::NewRecoveryCodes).await?;
 
     Ok(recovery_codes)
 }
@@ -933,17 +922,8 @@ pub(crate) async fn forget(user_id: i64) -> laravel::Result<()> {
     .await
 }
 
-/// Logs the change and mails the owner.
-async fn changed<U: AuthenticationUser>(
-    user: &U,
-    news: TwoFactorNews,
-    kind: Kind,
-    origin: &Origin,
-) -> laravel::Result<()> {
-    security_log::record(user.auth_id(), kind, origin).await?;
-    notify(user, news).await
-}
-
+/// Mails the owner of a change to their second factor, after it is stored: a mail that went out is not taken back when
+/// the change rolls back.
 pub(crate) async fn notify<U: AuthenticationUser>(user: &U, news: TwoFactorNews) -> laravel::Result<()> {
     let contact = laravel::resolve::<SecurityContact>().await?;
 

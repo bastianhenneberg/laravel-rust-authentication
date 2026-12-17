@@ -600,7 +600,9 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
   UTC, wenn `prune_daily_at` nichts anderes sagt). `account_routes` zeigt dem Besitzer seine Einträge, `admin_routes`
   alle, nur einem Konto, dessen `manages_accounts` es sagt (`404` für jedes andere). Nur das Paket schreibt das
   Protokoll: Eine Anwendung liest es mit `security_log::visible`, das die Einträge, die ein `Reader` sehen darf, nach
-  derselben Regel wie die Seiten auflistet, etwa für eine API. `Reader::of(user)` liest, wie das Konto es darf;
+  derselben Regel wie die Seiten auflistet, etwa für eine API. Der Eintrag einer Änderung an zweitem Faktor, Passkeys,
+  Passwort oder Geräten des Kontos entsteht in der Transaktion der Änderung: Lässt er sich nicht schreiben, bleibt die
+  Änderung aus. Die Mail an den Besitzer geht danach. `Reader::of(user)` liest, wie das Konto es darf;
   `Reader::account(id)` nur die eigenen Einträge eines Kontos und `Reader::manager(account)`, mit `hiding(..)`, die
   aller, wie die Anwendung es einschränkt, etwa über ein Token oder als Dienstkonto. Die Ereignisse `SignedIn`,
   `SignInFailed`, `LockedOut`, `SignInRefused`, `DeviceForgotten` und `SignedOut` sind für Listener der Anwendung da.
@@ -614,7 +616,8 @@ und Englisch mit (`vendor/authentication/i18n`); jeder Text lässt sich unter de
 - **Eine Mail bei Anmeldung von einem neuen Gerät**, in der Sprache des Kontos, mit Zeit, Browser, IP und was zu tun
   ist, wenn man es nicht war; höchstens eine in zehn Minuten, abschaltbar mit der Einstellung `new_device_mail`.
   Sicherheits-Mails nennen den Kontakt, den die Anwendung mit `security_contact` angibt.
-- **`authentication:end-sessions {email}` und `--all`**, um ein Konto oder alle überall abzumelden.
+- **`authentication:end-sessions {email}` und `--all`**, um ein Konto oder alle überall abzumelden, auch die Browser,
+  die angemeldet bleiben: Keiner meldet sich mit seinem Cookie wieder an.
 - **`authentication:first-password-link {email}`**, um einen Link zum ersten Passwort eines Kontos auszugeben (siehe
   oben). Seine Seite sagt „Passwort festlegen“ statt „Neues Passwort wählen“, auch für einen gemailten Link zum ersten
   Passwort.

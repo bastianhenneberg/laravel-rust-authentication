@@ -267,9 +267,17 @@ async fn stolen<U: AuthenticationUser>(user_id: i64, origin: &Origin) -> laravel
         .await
 }
 
-/// Ends every remembered browser of the account: for a new password, a new second factor, or a stolen cookie.
+/// Ends every remembered browser of the account: for a new password, a new second factor, a stolen cookie, or its
+/// sessions ended at the console.
 pub(crate) async fn forget_all(user_id: i64) -> laravel::Result<()> {
     db::table(TABLE).filter(col("user_id").eq(user_id)).delete().await?;
+
+    Ok(())
+}
+
+/// Ends every remembered browser of every account: for signing everyone out after a breach.
+pub(crate) async fn forget_everyone() -> laravel::Result<()> {
+    db::table(TABLE).delete().await?;
 
     Ok(())
 }

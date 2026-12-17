@@ -1,8 +1,10 @@
 //! Staying signed in, per browser, and the account's list of devices.
 
 mod common;
+mod failing_log;
 
 use common::{PASSWORD, User};
+use failing_log::break_the_security_log;
 use laravel::db::{self, col};
 use laravel::model::update;
 use laravel::testing::TestResponse;
@@ -624,6 +626,31 @@ async fn a_theft_ends_every_session_of_the_account_the_thiefs_too(app: Applicati
     Ok(())
 }
 
+#[laravel::test(app = with_database_sessions)]
+async fn ending_sessions_at_the_console_ends_the_browsers_that_stay_signed_in(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let bob = User::named("Bob").await?;
+    let adas = remembered(&app, "ada@example.com").await;
+    let bobs = remembered(&app, "bob@example.com").await;
+
+    app.command("authentication:end-sessions ada@example.com")
+        .await
+        .assert_successful();
+
+    come_back(&app, &adas).await.assert_redirect_to("/login");
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+    assert_eq!(remembered_rows(bob.id).await?, 1);
+
+    app.command("authentication:end-sessions --all")
+        .await
+        .assert_successful();
+
+    come_back(&app, &bobs).await.assert_redirect_to("/login");
+    assert_eq!(remembered_rows(bob.id).await?, 0);
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn a_remembered_browser_ended_in_the_list_is_signed_out_at_once(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
@@ -874,6 +901,66 @@ async fn a_session_renewed_by_sudo_still_takes_its_remembered_browser_along(app:
 
     assert_eq!(remembered_rows(ada.id).await?, 0);
     come_back(&app, &thief_cookie).await.assert_redirect_to("/login");
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn ending_a_device_ends_nothing_when_the_log_fails(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let first = sign_in(&app, "ada@example.com", false).await;
+    let here = with_sudo(&app, &sign_in(&app, "ada@example.com", false).await).await;
+    let key = other_key(&devices(&app, &here).await);
+    break_the_security_log().await?;
+
+    app.delete(format!("/profile/devices/{key}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_server_error();
+
+    app.get("/home").with_cookies_from(&first).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn forgetting_a_remembered_browser_forgets_nothing_when_the_log_fails(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    remembered(&app, "ada@example.com").await;
+    let here = with_sudo(&app, &sign_in(&app, "ada@example.com", false).await).await;
+    let id = devices(&app, &here).await["remembered"][0]["id"]
+        .as_i64()
+        .unwrap_or_default();
+    break_the_security_log().await?;
+
+    app.delete(format!("/profile/remembered-devices/{id}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_server_error();
+
+    assert_eq!(remembered_rows(ada.id).await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn ending_every_other_device_ends_nothing_when_the_log_fails(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let other = sign_in(&app, "ada@example.com", false).await;
+    remembered(&app, "ada@example.com").await;
+    let here = with_sudo(&app, &sign_in(&app, "ada@example.com", false).await).await;
+    break_the_security_log().await?;
+
+    app.delete("/profile/devices")
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_server_error();
+
+    app.get("/home").with_cookies_from(&other).await.assert_ok();
+    assert_eq!(remembered_rows(ada.id).await?, 1);
 
     Ok(())
 }

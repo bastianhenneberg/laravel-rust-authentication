@@ -1,10 +1,12 @@
 //! Two-factor sign-in: setting it up, the code after the password, recovery codes and wrong codes in a row.
 
 mod common;
+mod failing_log;
 
 use std::sync::{Arc, Mutex};
 
 use common::{PASSWORD, User};
+use failing_log::break_the_security_log;
 use laravel::auth::events::{LoggedIn, UserAuthenticated};
 use laravel::db::{self, col, values};
 use laravel::event::{self, Event};
@@ -1880,4 +1882,97 @@ async fn a_newer_message_falls_back_to_the_translation_every_limit_had_before(ap
         .assert_invalid_messages(&[("code", "Zu viele Anmeldeversuche. Versuche es in ")]);
 
     Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn switching_it_on_changes_nothing_when_the_log_fails(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let elsewhere = signed_in(&app, "ada@example.com").await;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    app.post("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_created();
+    let url = status(&app, &session).await["setup"]["otpauth_url"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let mail = mail::fake();
+    break_the_security_log().await?;
+
+    app.put("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({ "code": code_now(&url) }))
+        .await
+        .assert_server_error();
+
+    assert_eq!(status(&app, &session).await["state"], "pending");
+    assert_eq!(recovery_codes_left(&ada).await?, 0);
+    app.get("/home").with_cookies_from(&elsewhere).await.assert_ok();
+    mail.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn switching_it_off_changes_nothing_when_the_log_fails(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let elsewhere = challenge(
+        &app,
+        &password_step(&app, "ada@example.com").await,
+        &code_now(&enabled.otpauth_url),
+    )
+    .await;
+    elsewhere.assert_no_content();
+    let mail = mail::fake();
+    break_the_security_log().await?;
+
+    app.delete("/profile/two-factor")
+        .with_cookies_from(&enabled.session)
+        .json(json!({}))
+        .await
+        .assert_server_error();
+
+    assert_eq!(status(&app, &enabled.session).await["state"], "on");
+    assert_eq!(recovery_codes_left(&ada).await?, 8);
+    app.get("/home").with_cookies_from(&elsewhere).await.assert_ok();
+    mail.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn new_recovery_codes_change_nothing_when_the_log_fails(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let before = verifiers(&ada).await?;
+    let mail = mail::fake();
+    break_the_security_log().await?;
+
+    app.post("/profile/two-factor/recovery-codes")
+        .with_cookies_from(&enabled.session)
+        .json(json!({}))
+        .await
+        .assert_server_error();
+
+    assert_eq!(verifiers(&ada).await?, before);
+    mail.assert_nothing_sent();
+
+    Ok(())
+}
+
+/// The stored hashes of the account's recovery codes, in a fixed order.
+async fn verifiers(user: &User) -> laravel::Result<Vec<String>> {
+    let mut verifiers = db::table("authentication_recovery_codes")
+        .filter(col("user_id").eq(user.id))
+        .pluck::<String>("verifier")
+        .await?;
+    verifiers.sort();
+
+    Ok(verifiers)
 }

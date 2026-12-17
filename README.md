@@ -567,6 +567,8 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   otherwise). `account_routes` lists the owner's own entries, `admin_routes` everyone's, only to an account whose
   `manages_accounts` says so (`404` for any other). Only the package writes the log: an application reads it with
   `security_log::visible`, which lists the entries a `Reader` may see by the same rule as the pages, such as for an API.
+  The entry of a change to the account's second factor, passkeys, password or devices is written in the transaction of
+  the change: an entry that can't be written leaves the change undone. The mail to the owner goes after it.
   `Reader::of(user)` reads as the account does; `Reader::account(id)` only an account's own entries and
   `Reader::manager(account)`, with `hiding(..)`, everyone's, as the application narrows it, such as through a token or
   as a service account. The events `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`, `DeviceForgotten` and
@@ -581,7 +583,8 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
 - **A mail on a sign-in from a new device**, in the account's language, with time, browser, IP and what to do if it
   wasn't them; at most one in ten minutes, switched off with the setting `new_device_mail`. Security mails name the
   contact the application gives with `security_contact`.
-- **`authentication:end-sessions {email}` and `--all`**, to sign an account or everyone out everywhere.
+- **`authentication:end-sessions {email}` and `--all`**, to sign an account or everyone out everywhere, the browsers
+  that stay signed in included: none signs in again with its cookie.
 - **`authentication:first-password-link {email}`**, to show a link to an account's first password (see above). Its
   page says "Set your password" rather than "Choose a new password", also for a link mailed to a first password.
 - **Commands in the installation's language.** The package's commands answer in German where `APP_LOCALE` is `de`

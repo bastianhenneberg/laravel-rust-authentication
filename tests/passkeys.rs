@@ -4,6 +4,7 @@
 
 mod authenticator;
 mod common;
+mod failing_log;
 mod mailed;
 mod own_database;
 
@@ -13,6 +14,7 @@ use authenticator::Authenticator;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::{PASSWORD, User};
+use failing_log::break_the_security_log;
 use laravel::auth::events::{LoggedIn, UserAuthenticated};
 use laravel::db::{self, col, values};
 use laravel::model::update;
@@ -2334,4 +2336,74 @@ async fn removing_the_last_passkey_after_a_deadlock(database: &str, cache: &str)
     );
 
     database.drop_now().await
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn a_first_passkey_changes_nothing_when_the_log_fails(app: Application) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    let ada = User::named("Ada").await?;
+    let elsewhere = signed_in(&app, "ada@example.com").await;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    let mail = mail::fake();
+    break_the_security_log().await?;
+
+    add(&app, &session, &mut Authenticator::new(1), "iPhone")
+        .await
+        .assert_server_error();
+
+    assert_eq!(stored(&ada).await?, 0);
+    assert!(!two_factor::has_second_factor(ada.id).await?);
+    home(&app, &elsewhere).await.assert_ok();
+    mail.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn removing_a_passkey_changes_nothing_when_the_log_fails(app: Application) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    let ada = User::named("Ada").await?;
+    let (session, added) = with_passkey(&app, "ada@example.com", &mut Authenticator::new(1)).await;
+    add(&app, &session, &mut Authenticator::new(2), "Spare")
+        .await
+        .assert_created();
+    let id = added.json()["id"].as_i64().unwrap_or_default();
+    let elsewhere = password_then_passkey(&app, "ada@example.com").await;
+    let mail = mail::fake();
+    break_the_security_log().await?;
+
+    app.delete(format!("/profile/passkeys/{id}"))
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_server_error();
+
+    assert_eq!(stored(&ada).await?, 2);
+    home(&app, &elsewhere).await.assert_ok();
+    mail.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn renaming_a_passkey_changes_nothing_when_the_log_fails(app: Application) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    User::named("Ada").await?;
+    let (session, added) = with_passkey(&app, "ada@example.com", &mut Authenticator::new(1)).await;
+    let id = added.json()["id"].as_i64().unwrap_or_default();
+    break_the_security_log().await?;
+
+    app.patch(format!("/profile/passkeys/{id}"))
+        .with_cookies_from(&session)
+        .json(json!({ "name": "Work laptop" }))
+        .await
+        .assert_server_error();
+
+    let name = db::table(TABLE)
+        .filter(col("id").eq(id))
+        .value::<String>("name")
+        .await?;
+    assert_eq!(name.as_deref(), Some("MacBook"));
+
+    Ok(())
 }

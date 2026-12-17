@@ -200,12 +200,17 @@ pub async fn destroy<U: AuthenticationUser>(
     };
 
     let config = laravel::config();
-    db::table(config.session.table.as_str())
-        .filter(col("id").eq(&id))
-        .delete()
-        .await?;
-    remember::forget_session(user.auth_id(), &id).await?;
-    ended(user.auth_id(), &request, "authentication.toasts.device_ended").await
+    db::transaction(async |_| {
+        db::table(config.session.table.as_str())
+            .filter(col("id").eq(&id))
+            .delete()
+            .await?;
+        remember::forget_session(user.auth_id(), &id).await?;
+        security_log::record(user.auth_id(), Kind::DevicesEnded, &Origin::of(&request)).await
+    })
+    .await?;
+
+    answered(&request, "authentication.toasts.device_ended")
 }
 
 /// `DELETE /remembered-devices/{id}`: ends a browser that stays signed in, after sudo; a session it has now stays,
@@ -223,16 +228,20 @@ pub async fn forget<U: AuthenticationUser>(
     let Some(_sudo) = Sudo::current(&session, &*user) else {
         return sudo::required(&request);
     };
-    let deleted = db::table(REMEMBERED)
-        .filter(col("id").eq(id))
-        .filter(col("user_id").eq(user.auth_id()))
-        .delete()
-        .await?;
-    if deleted == 0 {
-        return Err(laravel::abort(StatusCode::NOT_FOUND));
-    }
+    db::transaction(async |_| {
+        let deleted = db::table(REMEMBERED)
+            .filter(col("id").eq(id))
+            .filter(col("user_id").eq(user.auth_id()))
+            .delete()
+            .await?;
+        if deleted == 0 {
+            return Err(laravel::abort(StatusCode::NOT_FOUND));
+        }
+        security_log::record(user.auth_id(), Kind::DevicesEnded, &Origin::of(&request)).await
+    })
+    .await?;
 
-    ended(user.auth_id(), &request, "authentication.toasts.device_forgotten").await
+    answered(&request, "authentication.toasts.device_forgotten")
 }
 
 /// `DELETE /devices`: signs out every other browser of the account and ends every other one that stays signed in,
@@ -249,19 +258,21 @@ pub async fn destroy_others<U: AuthenticationUser>(
     let Some(_sudo) = Sudo::current(&session, &*user) else {
         return sudo::required(&request);
     };
-    revoke::end_other_sessions(user.auth_id(), &session).await?;
-    let mut others = db::table(REMEMBERED).filter(col("user_id").eq(user.auth_id()));
-    if let Some(selector) = remember::selector_of(&request) {
-        others = others.filter(col("selector").ne(selector));
-    }
-    others.delete().await?;
+    db::transaction(async |_| {
+        revoke::end_other_sessions(user.auth_id(), &session).await?;
+        let mut others = db::table(REMEMBERED).filter(col("user_id").eq(user.auth_id()));
+        if let Some(selector) = remember::selector_of(&request) {
+            others = others.filter(col("selector").ne(selector));
+        }
+        others.delete().await?;
+        security_log::record(user.auth_id(), Kind::DevicesEnded, &Origin::of(&request)).await
+    })
+    .await?;
 
-    ended(user.auth_id(), &request, "authentication.toasts.other_devices_ended").await
+    answered(&request, "authentication.toasts.other_devices_ended")
 }
 
-async fn ended(user_id: i64, request: &Request, toast: &'static str) -> laravel::Result<Response> {
-    security_log::record(user_id, Kind::DevicesEnded, &Origin::of(request)).await?;
-
+fn answered(request: &Request, toast: &'static str) -> laravel::Result<Response> {
     if request.wants_json() {
         return Ok(StatusCode::NO_CONTENT.into_response());
     }

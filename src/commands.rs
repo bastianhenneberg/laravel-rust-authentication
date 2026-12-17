@@ -70,11 +70,13 @@ pub(crate) fn register<U: AuthenticationUser>(app: &mut Registrar) {
     app.instance(ConsoleWork::of(first_password::make_at_console::<U>));
 }
 
-/// Ends every session of `user`, logged and announced, in one transaction: a listener that fails leaves them.
+/// Ends every session of `user` and every browser of it that stays signed in, logged and announced, in one
+/// transaction: a listener that fails leaves them.
 async fn end_sessions_of<U: AuthenticationUser>(user: U) -> laravel::Result<Ended> {
     let user_id = user.auth_id();
     db::transaction(async |_| {
         let ended = crate::revoke::end_sessions(user_id).await?;
+        crate::remember::forget_all(user_id).await?;
         security_log::record(user_id, Kind::SessionsEnded, &Origin::default()).await?;
         SessionsEnded {
             of: Sessions::Account(user_id),
@@ -128,7 +130,8 @@ async fn prune_all() -> laravel::Result<Pruned> {
     })
 }
 
-/// Sign an account out everywhere, or every account: for a stolen device, or after a breach.
+/// Sign an account out everywhere, or every account: for a stolen device, or after a breach. Browsers that stay signed
+/// in are ended too, so none signs in again with its cookie.
 #[command("authentication:end-sessions")]
 pub async fn end_sessions(
     /// The account's address.
@@ -153,6 +156,7 @@ pub async fn end_sessions(
     if all {
         let ended = db::transaction(async |_| {
             let ended = sessions.filter(col("user_id").is_not_null()).delete().await?;
+            crate::remember::forget_everyone().await?;
             SessionsEnded {
                 of: Sessions::Everyone,
                 ended,
