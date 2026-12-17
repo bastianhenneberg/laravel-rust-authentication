@@ -384,7 +384,8 @@ impl Methods {
 
     /// Stores these settings, saved by the person who confirmed who they are with `sudo`, in one transaction with what
     /// it dispatches: [`SettingsChanged`] when they differ, and for each change that opens something an entry in their
-    /// security log and [`SettingLoosened`].
+    /// security log and [`SettingLoosened`]. The transaction holds their account first, as every change to it does: the
+    /// entry needs its row, and a change of theirs at the same moment can store the settings' first read.
     ///
     /// # Errors
     ///
@@ -394,7 +395,10 @@ impl Methods {
     pub async fn save<U: AuthenticationUser>(self, sudo: &Sudo<'_, U>, request: &Request) -> laravel::Result<()> {
         let by = sudo.user().auth_id();
         let origin = Origin::of(request);
+        // Not started over after a deadlock: the request remembers the settings it read and wrote, so a second try would
+        // find them stored already and save them without the log entry and the events.
         db::transaction(async |_| {
+            crate::account_lock::hold(by).await?;
             let before = Self::current().await?;
             let opened = self.loosens(&before);
             self.store(&before).await?;

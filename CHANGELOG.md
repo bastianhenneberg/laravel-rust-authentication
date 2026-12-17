@@ -14,8 +14,9 @@ Nothing to change. Some of the fixes below move events into the transaction of t
 undoes the change, as the events for an audit log always did. `RememberedDeviceStolen` comes in the transaction of its
 log entry, after the sessions and remembered browsers have ended: a failing listener undoes the entry, never the
 ending. When the database cancels such a transaction for another request at the same moment, the change starts over,
-up to three times in all, and the listener runs again with it: it should only write to the database. Queued listeners
-still run once, after the commit.
+up to three times in all, and the listener runs again with it: it should only write to the database. The same goes
+now for `SessionsEnded` from `authentication:end-sessions <address>`. Queued listeners still run once, after the
+commit.
 
 ### Security
 
@@ -50,6 +51,9 @@ still run once, after the commit.
   the account's row first. Switching the app on, new recovery codes, the code that replaces a used one, ending devices
   and renaming a passkey also start over after a deadlock, as the other changes to the second factor did, and answer
   `409` after the third try.
+- `authentication:end-sessions <address>` holds the account as every other change to it does: with another change of
+  the same account at the same moment they take turns, and it starts over after a deadlock. When the account stays
+  busy for three tries, `end-sessions` and `reset-two-factor` say so in their own words and change nothing.
 
 ## 0.17.1 – 2026-12-17
 

@@ -2481,3 +2481,289 @@ async fn accounts_change_their_second_factor_at_the_same_moment(_server: Applica
 
     Ok(())
 }
+
+// The console ends an account's sessions while an old remember cookie of it comes back, which ends them too. Before,
+// the cookie ended the remembered browsers first and the console the sessions first: each waited for the other on
+// every database, and the console stopped with the sessions left. Both hold the account first now and take turns.
+#[laravel::test(app = own_database::database_server)]
+async fn the_console_and_a_stolen_cookie_end_the_sessions_in_turn(_server: Application) -> laravel::Result<()> {
+    let (app, database) = own_database::on_own_database(
+        "console_stolen",
+        &[("DB_MAX_CONNECTIONS", "10"), ("SESSION_DRIVER", "database")],
+    )
+    .await?;
+    let app = &app;
+    let mut failed = Vec::new();
+
+    for round in 0..30 {
+        let name = format!("Account{round}");
+        let email = format!("account{round}@example.com");
+        app.scope(async || User::named(&name).await).await?;
+        app.scope(async || laravel::cache::flush().await).await?;
+        let cookie = app
+            .post("/login")
+            .json(json!({ "email": email, "password": PASSWORD, "remember": true }))
+            .await
+            .cookie("authentication_remember")
+            .unwrap_or_default();
+        with_sudo(app, &signed_in(app, &email).await).await;
+        let selector = cookie.split(':').next().unwrap_or_default();
+        let old = format!("{selector}:{}", "x".repeat(64));
+
+        let (ended, came_back) = laravel::task::join!(
+            app.command(&format!("authentication:end-sessions {email}")),
+            app.get("/home").cookie("authentication_remember", &old),
+        );
+        if !ended.error_output().contains("ended: ") {
+            failed.push(format!("round {round}, console: {}", ended.error_output()));
+        }
+        if came_back.status().is_server_error() || came_back.status() == 409 {
+            failed.push(format!(
+                "round {round}, cookie: {} {}",
+                came_back.status(),
+                came_back.text()
+            ));
+        }
+    }
+    database.drop_now().await?;
+
+    assert!(failed.is_empty(), "{failed:#?}");
+
+    Ok(())
+}
+
+// SQLite cancels the later of two writers; held for longer than three tries take, the console says that the account
+// stayed busy and that nothing was done, in its own words.
+#[laravel::test(app = own_database::database_server)]
+async fn the_console_says_so_when_the_account_stays_busy(_server: Application) -> laravel::Result<()> {
+    if db::default_connection()?.driver() != db::Driver::Sqlite {
+        return Ok(());
+    }
+    let (app, database) = own_database::on_own_database("console_busy", &[("SESSION_DRIVER", "database")]).await?;
+    let ada = app.scope(async || User::named("Ada").await).await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    app_on(&app, &session).await;
+    let answered = AtomicBool::new(false);
+    let sessions = async || db::table("sessions").filter(col("user_id").eq(ada.id)).count().await;
+    let before = app.scope(sessions).await?;
+
+    let held = app.scope(async || {
+        let mut other = db::begin().await?;
+        other
+            .query("UPDATE users SET id = id WHERE id = ?")
+            .bind(ada.id)
+            .statement()
+            .await?;
+        while !answered.load(Ordering::SeqCst) {
+            laravel::task::sleep(20.milliseconds()).await;
+        }
+        other.rollback().await
+    });
+    let commands = async {
+        laravel::task::sleep(100.milliseconds()).await;
+        let ended = app.command("authentication:end-sessions ada@example.com").await;
+        let reset = app.command("authentication:reset-two-factor ada@example.com").await;
+        answered.store(true, Ordering::SeqCst);
+        (ended, reset)
+    };
+    let (held, (ended, reset)) = laravel::task::join!(held, commands);
+    held?;
+
+    for answer in [ended, reset] {
+        answer
+            .assert_exit_code(1)
+            .assert_error_output_contains(
+                "ada@example.com was changed otherwise at the same moment three times running; nothing was done.",
+            )
+            .assert_error_output_missing("409");
+    }
+    assert_eq!(app.scope(sessions).await?, before);
+    let app_on_still = app.scope(async || {
+        db::table("authentication_two_factor")
+            .filter(col("user_id").eq(ada.id))
+            .filter(col("confirmed_at").is_not_null())
+            .count()
+            .await
+    });
+    assert_eq!(app_on_still.await?, 1);
+
+    database.drop_now().await
+}
+
+// The owner switches two-factor sign-in off while the console ends the account's sessions. The change holds the
+// account, and the test keeps it at its next row, the app's, until the console has started too. Before, the console
+// deleted the sessions without the account and wanted it only for its log entry, while the change, holding the
+// account, went on to the sessions: each waited for the other, and the database canceled the console. Now the console
+// holds the account first as well, and waits its turn.
+#[laravel::test(app = own_database::database_server)]
+async fn the_console_waits_its_turn_behind_a_change_of_the_owner(_server: Application) -> laravel::Result<()> {
+    if db::default_connection()?.driver() == db::Driver::Sqlite {
+        return Ok(());
+    }
+    let (app, database) = own_database::on_own_database(
+        "console_turns",
+        &[("DB_MAX_CONNECTIONS", "10"), ("SESSION_DRIVER", "database")],
+    )
+    .await?;
+    let ada = app.scope(async || User::named("Ada").await).await?;
+    for _ in 0..2 {
+        app.post("/login")
+            .json(json!({ "email": "ada@example.com", "password": PASSWORD, "remember": true }))
+            .await
+            .assert_no_content();
+    }
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    app_on(&app, &session).await;
+    let (holding, change_waits) = (AtomicBool::new(false), AtomicBool::new(false));
+
+    let held = app.scope(async || {
+        db::transaction(async |_| {
+            db::table("authentication_two_factor")
+                .filter(col("user_id").eq(ada.id))
+                .select(["user_id"])
+                .lock_for_update()
+                .get::<(i64,)>()
+                .await?;
+            holding.store(true, Ordering::SeqCst);
+            statements_waiting(1).await?;
+            change_waits.store(true, Ordering::SeqCst);
+            statements_waiting(2).await
+        })
+        .await
+    });
+    let off = async {
+        while !holding.load(Ordering::SeqCst) {
+            laravel::task::sleep(5.milliseconds()).await;
+        }
+        app.delete("/profile/two-factor")
+            .with_cookies_from(&session)
+            .json(json!({}))
+            .await
+    };
+    let ended = async {
+        while !change_waits.load(Ordering::SeqCst) {
+            laravel::task::sleep(5.milliseconds()).await;
+        }
+        app.command("authentication:end-sessions ada@example.com").await
+    };
+    let (held, off, ended) = laravel::task::join!(held, off, ended);
+    held?;
+
+    off.assert_no_content();
+    ended
+        .assert_exit_code(0)
+        .assert_error_output_contains("Sessions of ada@example.com ended: ");
+    let remembered = app.scope(async || {
+        db::table("authentication_remembered_devices")
+            .filter(col("user_id").eq(ada.id))
+            .count()
+            .await
+    });
+    assert_eq!(remembered.await?, 0);
+
+    database.drop_now().await
+}
+
+/// Waits until `count` statements of other connections to this database have been running for 100 milliseconds,
+/// which here means waiting for a lock, or for two seconds.
+async fn statements_waiting(count: i64) -> laravel::Result<()> {
+    let watching = db::default_connection()?.outside_transaction();
+    let running = if watching.driver() == db::Driver::Postgres {
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    } else {
+        "SELECT count(*) FROM information_schema.processlist WHERE db = database() AND id <> connection_id() \
+         AND command <> 'Sleep' AND info IS NOT NULL"
+    };
+    let mut steady = 0;
+    for _ in 0..100 {
+        steady = if watching.query(running).scalar::<i64>().await? >= Some(count) {
+            steady + 1
+        } else {
+            0
+        };
+        if steady == 5 {
+            break;
+        }
+        laravel::task::sleep(20.milliseconds()).await;
+    }
+
+    Ok(())
+}
+
+// The database cancels the log entry of a loosened setting once, as it would for another request at the same moment,
+// after the setting is written. The request remembers what it read and wrote of the settings, so a second try would
+// find the setting stored and save it without the entry; the settings are saved once, and either everything stands,
+// the setting with its entry, or nothing.
+#[laravel::test(app = own_database::database_server)]
+async fn a_loosened_setting_stands_with_its_log_entry_or_not_at_all(_server: Application) -> laravel::Result<()> {
+    let driver = db::default_connection()?.driver();
+    if driver == db::Driver::Sqlite {
+        return Ok(());
+    }
+    let (app, database) = own_database::on_own_database("settings_canceled_once", &[]).await?;
+    let ada = app.scope(async || User::named("Ada").await).await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    app.scope(async || cancel_the_log_once(driver).await).await?;
+
+    let saved = app
+        .post("/settings/managers-rule-off")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await;
+
+    let stored = app.scope(async || Methods::current().await).await?;
+    let logged = app.scope(async || {
+        db::table("authentication_events")
+            .filter(col("user_id").eq(ada.id))
+            .filter(col("kind").eq("setting_loosened"))
+            .count()
+            .await
+    });
+    let logged = logged.await?;
+    let canceled = if driver == db::Driver::Postgres {
+        "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM cancel_once"
+    } else {
+        "SELECT n FROM cancel_once"
+    };
+    let entries_tried = app.scope(async || db::default_connection()?.query(canceled).scalar::<i64>().await);
+    assert!(entries_tried.await? >= Some(1), "the database never canceled the entry");
+    if saved.status().is_success() {
+        assert!(!stored.managers_need_second_factor());
+        assert_eq!(logged, 1, "the rule is off without its log entry");
+    } else {
+        saved.assert_server_error();
+        assert!(stored.managers_need_second_factor());
+        assert_eq!(logged, 0);
+    }
+
+    database.drop_now().await
+}
+
+/// Makes the database cancel the next entry of the security log as a deadlock would, once; the counter is one a
+/// rollback doesn't take back.
+async fn cancel_the_log_once(driver: db::Driver) -> laravel::Result<()> {
+    let connection = db::default_connection()?;
+    let statements: &[&str] = if driver == db::Driver::Postgres {
+        &[
+            "CREATE SEQUENCE cancel_once",
+            "CREATE FUNCTION cancel_once() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+             IF nextval('cancel_once') = 1 THEN RAISE EXCEPTION 'canceled' USING ERRCODE = 'serialization_failure'; \
+             END IF; RETURN NEW; END $$",
+            "CREATE TRIGGER cancel_once BEFORE INSERT ON authentication_events FOR EACH ROW EXECUTE FUNCTION \
+             cancel_once()",
+        ]
+    } else {
+        &[
+            "CREATE TABLE cancel_once (n INT NOT NULL) ENGINE = MyISAM",
+            "INSERT INTO cancel_once VALUES (0)",
+            "CREATE TRIGGER cancel_once BEFORE INSERT ON authentication_events FOR EACH ROW BEGIN \
+             UPDATE cancel_once SET n = n + 1; IF (SELECT n FROM cancel_once) = 1 THEN \
+             SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'canceled'; END IF; END",
+        ]
+    };
+    for statement in statements {
+        connection.query(*statement).unprepared().await?;
+    }
+
+    Ok(())
+}

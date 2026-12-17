@@ -11,6 +11,7 @@ use laravel::container::{Inject, Registrar};
 use laravel::db::{self, col};
 
 use crate::account::said;
+use crate::account_lock;
 use crate::events::{Sessions, SessionsEnded};
 use crate::first_password::{self, CONSOLE_LINK_MINUTES, Made};
 use crate::security_log::{self, Kind, Origin};
@@ -71,10 +72,10 @@ pub(crate) fn register<U: AuthenticationUser>(app: &mut Registrar) {
 }
 
 /// Ends every session of `user` and every browser of it that stays signed in, logged and announced, in one
-/// transaction: a listener that fails leaves them.
+/// transaction that holds the account, as every change to it does: a listener that fails leaves them.
 async fn end_sessions_of<U: AuthenticationUser>(user: U) -> laravel::Result<Ended> {
     let user_id = user.auth_id();
-    db::transaction(async |_| {
+    account_lock::holding_the_account(user_id, async |_| {
         let ended = crate::revoke::end_sessions(user_id).await?;
         crate::remember::forget_all(user_id).await?;
         security_log::record(user_id, Kind::SessionsEnded, &Origin::default()).await?;
@@ -178,9 +179,17 @@ pub async fn end_sessions(
         console.error(not_an_address());
         return Ok(1);
     };
-    let Some(Ended(ended)) = work.run(email.clone()).await? else {
-        console.error(no_account(&email));
-        return Ok(1);
+    let ended = match work.run(email.clone()).await {
+        Ok(Some(Ended(ended))) => ended,
+        Ok(None) => {
+            console.error(no_account(&email));
+            return Ok(1);
+        }
+        Err(error) if account_lock::kept_busy(&error) => {
+            console.error(busy(&email));
+            return Ok(1);
+        }
+        Err(error) => return Err(error),
     };
     console.success(said(
         format!("Beendete Sitzungen von {email}: {ended}."),
@@ -204,7 +213,14 @@ pub async fn reset_two_factor(
         return Ok(1);
     };
 
-    match reset.run(email.clone()).await? {
+    let reset = match reset.run(email.clone()).await {
+        Err(error) if account_lock::kept_busy(&error) => {
+            console.error(busy(&email));
+            return Ok(1);
+        }
+        done => done?,
+    };
+    match reset {
         Some(reset::Console::Reset) => {
             console.success(said(
                 format!("Der zweite Faktor von {email} ist aus; nach der Anmeldung richtet die Person ihn neu ein."),
@@ -267,6 +283,19 @@ pub async fn first_password_link(
             Ok(1)
         }
     }
+}
+
+fn busy(email: &EmailAddress) -> String {
+    said(
+        format!(
+            "{email} wurde dreimal hintereinander im selben Moment anders geändert; es ist nichts geschehen. Bitte \
+             gleich noch einmal versuchen."
+        ),
+        format!(
+            "{email} was changed otherwise at the same moment three times running; nothing was done. Please try again \
+             in a moment."
+        ),
+    )
 }
 
 fn not_an_address() -> String {

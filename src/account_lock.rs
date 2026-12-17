@@ -1,5 +1,7 @@
-//! Changes to an account's second factors that hold the account until they end, so two requests at the same moment
-//! take turns.
+//! Changes to an account that hold it until they end, so two of them at the same moment take turns.
+//!
+//! They are the changes to its second factors, devices and remembered browsers, its sessions ended at the console, and
+//! the sign-in settings an administrator saves.
 
 use laravel::db::{self, DatabaseError, ErrorKind, Transaction, col};
 use laravel::prelude::*;
@@ -14,7 +16,9 @@ pub const BUSY: &str = "This account was changed by another request at the same 
 /// Postgres and MySQL hold the account with row locks, so the later request waits; SQLite has none, and cancels the
 /// later of two writers at once instead, so the pause gives the other time to finish. `change` may only write to the
 /// database: the framework holds back events until the commit (only a listener registered with `at_dispatch` runs on
-/// every attempt), but anything else would happen once for every attempt.
+/// every attempt), but anything else would happen once for every attempt. Nor may it decide by anything the request
+/// remembers once read, such as the feature store's values, the session or the cache: what an attempt wrote there stays
+/// after its rollback, and the next attempt would find it.
 pub(crate) async fn holding_the_account<T, F>(user_id: i64, change: F) -> laravel::Result<T>
 where
     F: AsyncFnOnce(&mut Transaction<'_>) -> laravel::Result<T> + Clone,
@@ -42,6 +46,12 @@ where
     })
 }
 
+/// Whether `error` is the answer of [`holding_the_account`] that the account stayed busy, for the console to say so in
+/// its own words.
+pub(crate) fn kept_busy(error: &laravel::Error) -> bool {
+    error.status() == StatusCode::CONFLICT
+}
+
 /// Holds the account's row in `users`, by its primary key, until the transaction ends.
 ///
 /// It comes before anything else the transaction reads or writes, in every change of the package that holds the
@@ -49,8 +59,10 @@ where
 /// waits for. An ordinary read after it sees what the last change of the account committed, also on MySQL and MariaDB,
 /// whose snapshot starts with the first ordinary read; one before it could read an older state. The other writers keep
 /// the same order without it: signing in writes each row in a statement of its own, setting a password writes the
-/// account's row first, and deleting the account deletes that row first and the package's rows with it.
-async fn hold(user_id: i64) -> laravel::Result<()> {
+/// account's row first, and deleting the account deletes that row first and the package's rows with it. Ending every
+/// account's sessions at the console holds no account and writes none of their rows: it deletes sessions before
+/// remembered browsers, as the changes here do.
+pub(crate) async fn hold(user_id: i64) -> laravel::Result<()> {
     db::table("users")
         .filter(col("id").eq(user_id))
         .select(["id"])
