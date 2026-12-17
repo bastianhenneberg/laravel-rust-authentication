@@ -1,0 +1,145 @@
+//! Which second factors an account has, the authenticator app or passkeys, and whether it has to have one.
+
+use std::collections::HashMap;
+
+use laravel::db::{self, col};
+#[cfg(feature = "passkeys")]
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+
+use super::TABLE;
+#[cfg(not(feature = "passkeys"))]
+use super::is_on;
+#[cfg(feature = "passkeys")]
+use crate::passkeys;
+use crate::{AuthenticationUser, Methods, TwoFactor};
+
+/// Whether the account has a second factor: its authenticator app, or a passkey. Signing in asks for one, and an
+/// account that has to have one has it.
+///
+/// # Errors
+///
+/// Fails when the account's second factor can't be read.
+pub async fn has_second_factor(user_id: i64) -> laravel::Result<bool> {
+    second_factors(&[user_id]).exists().await
+}
+
+/// The second factors of an account: whether its authenticator app is on, and how many passkeys it has.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Factors {
+    pub(crate) app: bool,
+    pub(crate) passkeys: u64,
+}
+
+impl Factors {
+    /// Whether the account has a second factor at all.
+    pub(crate) const fn any(self) -> bool {
+        self.app || self.passkeys > 0
+    }
+}
+
+/// The account's second factors in one query, read once for a request: the middleware that asks for one and the
+/// confirmation on its page share it. A change to them is seen from the next request on, so whatever changes them reads
+/// [`has_second_factor`] instead.
+#[cfg(feature = "passkeys")]
+#[laravel::once]
+pub(crate) async fn factors(user_id: i64) -> laravel::Result<Factors> {
+    let row = db::query!(
+        "SELECT
+            (SELECT count(*) FROM authentication_two_factor WHERE user_id = {user_id} AND confirmed_at IS NOT NULL) AS app,
+            (SELECT count(*) FROM authentication_passkeys WHERE user_id = {user_id}) AS passkeys"
+    )
+    .select_one()
+    .await?
+    .or_abort(500)?;
+    let app: i64 = row.try_get("app")?;
+    let passkeys: i64 = row.try_get("passkeys")?;
+
+    Ok(Factors {
+        app: app > 0,
+        passkeys: u64::try_from(passkeys).unwrap_or_default(),
+    })
+}
+
+/// The account's second factors, read once for a request: whether its authenticator app is on, and no passkeys, as
+/// the package has none.
+#[cfg(not(feature = "passkeys"))]
+#[laravel::once]
+pub(crate) async fn factors(user_id: i64) -> laravel::Result<Factors> {
+    Ok(Factors {
+        app: is_on(user_id).await?,
+        passkeys: 0,
+    })
+}
+
+/// When each of the accounts `user_ids` got its first second factor, the authenticator app or a passkey, for those
+/// that have one.
+///
+/// For a list of accounts: one query for all of them.
+///
+/// # Errors
+///
+/// Fails when the tables can't be read.
+pub async fn second_factor_since(user_ids: &[i64]) -> laravel::Result<HashMap<i64, Timestamp>> {
+    if user_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut since = HashMap::new();
+    for (user_id, added) in second_factors(user_ids).get::<(i64, Timestamp)>().await? {
+        since
+            .entry(user_id)
+            .and_modify(|earliest: &mut Timestamp| *earliest = (*earliest).min(added))
+            .or_insert(added);
+    }
+
+    Ok(since)
+}
+
+/// The confirmed authenticator apps and the passkeys of the accounts `user_ids`, as `(user_id, since)`, in one query.
+/// Without the `passkeys` feature, passkeys left from a build with it count for nothing: none could sign in.
+fn second_factors(user_ids: &[i64]) -> db::Builder {
+    let apps = db::table(TABLE)
+        .filter(col("user_id").is_in(user_ids.to_vec()))
+        .filter(col("confirmed_at").is_not_null())
+        .select(["user_id", "confirmed_at"]);
+    #[cfg(feature = "passkeys")]
+    let apps = db::union_all([apps, passkeys::added(user_ids)]);
+
+    apps
+}
+
+/// When each of the accounts `user_ids` switched its second factor on, for those that did.
+///
+/// For a list of accounts: one query for all of them.
+///
+/// # Errors
+///
+/// Fails when the table can't be read.
+pub async fn enabled_since(user_ids: &[i64]) -> laravel::Result<HashMap<i64, Timestamp>> {
+    if user_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = db::table(TABLE)
+        .filter(col("user_id").is_in(user_ids.to_vec()))
+        .filter(col("confirmed_at").is_not_null())
+        .select(["user_id", "confirmed_at"])
+        .get::<(i64, Timestamp)>()
+        .await?;
+
+    Ok(rows.into_iter().collect())
+}
+
+/// Whether the account has to have a second factor: everyone has while the settings require it, and whoever manages
+/// accounts while the managers' rule is on.
+///
+/// # Errors
+///
+/// Fails when the settings or the account's permissions can't be read.
+pub async fn required_for<U: AuthenticationUser>(user: &U) -> laravel::Result<bool> {
+    let methods = Methods::current().await?;
+    if methods.two_factor() == TwoFactor::Required {
+        return Ok(true);
+    }
+
+    Ok(methods.managers_need_second_factor() && user.manages_accounts().await?)
+}
