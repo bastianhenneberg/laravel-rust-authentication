@@ -12,11 +12,14 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 
 [Deutsch](README.de.md)
 
+![An account's security page: a second factor, passkeys and the browsers it is signed in on](https://raw.githubusercontent.com/bastianhenneberg/laravel-rust-authentication/main/docs/images/security-page.png)
+
 - **Login, registration, password reset and email verification**, in the spirit of Laravel Fortify. Registration
   confirms the address before an account exists.
 - **A second factor**: an authenticator app with recovery codes, or passkeys (WebAuthn), which also sign in alone.
 - **Sign-in links and codes by mail**, for accounts the installation allows.
-- **Sudo**: the password asked again before a change to what protects the account.
+- **Sudo**: the sign-in asked again, the password and, where there is one, a code, before a change to what protects
+  the account.
 - **Remembered browsers**, one cookie per browser; a copied cookie signs the account out everywhere.
 - **Limits a guesser can't turn against the owner**, and passwords checked against common ones and data breaches.
 - **A security log** for each account and for administrators, and sign-in settings a super admin changes in the
@@ -27,10 +30,12 @@ Tested on PostgreSQL, MySQL, MariaDB and SQLite.
 
 ## Quick start
 
-Laravel for Rust 0.4 · Rust 1.99. You need a database driver and the framework's `features` table
+Laravel for Rust 0.4 · Rust 1.99. You need a database driver, the framework's `features` table
 (`laravel::feature::table!()`), which a new application doesn't have, a URL starting with `mariadb://` for MariaDB, and
-a user model with an `i64` id (a new application's is `u64`); for the pages (`ui`), Inertia with React,
-`laravel-rust-wayfinder` 0.4 with its provider, and the shadcn/ui components `laravel authentication:ui` names.
+a user model with an `i64` id (a new application's is `u64`) that implements `AuthenticationUser`, which tells the
+package how to find an account and who may manage others. For the pages (`ui`) you need Inertia with React,
+`laravel-rust-wayfinder` 0.4 with its provider, the shadcn/ui components `laravel authentication:ui` names, and a
+`DataTable` component of your own, handed to the pages with `<AuthenticationUi DataTable={…}>`.
 
 ```toml
 [dependencies]
@@ -54,23 +59,23 @@ Application::configure()
 ```
 
 ```sh
-laravel authentication:ui   # writes the pages into resources/js
+laravel authentication:ui    # writes the pages into resources/js
+laravel wayfinder:generate   # writes the pages' prop types
 laravel migrate
 ```
 
-`User` is your user model. It implements `AuthenticationUser`, which tells the package how to find an account and
-who may manage others. The [guide on docs.rs](https://docs.rs/laravel-rust-authentication) sets everything up step by
-step: the user, the account and admin routes, translations, the pages, and what only your application can answer.
+The [guide on docs.rs](https://docs.rs/laravel-rust-authentication) sets everything up step by step: the user, the
+account and admin routes, translations, the pages, and what only your application can answer.
 
 ## Why this and not the framework's own sign-in
 
 Laravel for Rust 0.4 signs users in, throttles, remembers them and resets passwords. It has no second factor,
-passkeys, sudo or security log yet, and this package adds them. It builds on the framework's session guard, password
+passkeys, sudo or security log, and this package adds them. It builds on the framework's session guard, password
 reset and hashing, but replaces two parts on purpose:
 
 - **Remembered browsers.** The framework keeps one remember token per account for all of its browsers, for 400 days by
-  default. The package keeps one per browser, for 30 days, and renews it on every use: a copied cookie is noticed,
-  and a single browser can be signed out from the list of devices.
+  default. The package keeps one per browser, for 30 days from signing in, with a new secret on every use: a copied
+  cookie is noticed, and a single browser can be signed out from the list of devices.
 - **Limits on guessing.** The framework's `throttle` counts per address and IP. The package also counts per IP across
   addresses and per address across IPs, and gives a browser that signed in before budgets of its own, so a stranger
   who guesses at an address can't lock its owner out.

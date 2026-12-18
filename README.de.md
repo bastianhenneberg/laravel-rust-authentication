@@ -3,7 +3,7 @@
 Anmeldung für Anwendungen mit [Laravel for Rust](https://github.com/laravel/rust-framework): Passwörter, ein zweiter
 Faktor, Passkeys und Links per Mail, mit Seiten oder als JSON.
 
-Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und empfiehlt es nicht.
+Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und befürwortet es nicht.
 
 [![crates.io](https://img.shields.io/crates/v/laravel-rust-authentication.svg)](https://crates.io/crates/laravel-rust-authentication)
 [![docs.rs](https://img.shields.io/docsrs/laravel-rust-authentication)](https://docs.rs/laravel-rust-authentication)
@@ -12,26 +12,31 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und em
 
 [English](README.md)
 
+![Die Sicherheitsseite eines Kontos: zweiter Faktor, Passkeys und die Browser, in denen es angemeldet ist](https://raw.githubusercontent.com/bastianhenneberg/laravel-rust-authentication/main/docs/images/security-page.png)
+
 - **Anmelden, Registrieren, Passwort zurücksetzen und E-Mail bestätigen**, nach dem Vorbild von Laravel Fortify. Die
   Registrierung bestätigt die Adresse, bevor ein Konto entsteht.
 - **Ein zweiter Faktor**: eine Authenticator-App mit Ersatzcodes oder Passkeys (WebAuthn), die auch allein anmelden.
 - **Anmelde-Links und Codes per Mail**, für die Konten, die die Installation zulässt.
-- **Sudo**: das Passwort noch einmal, bevor sich ändert, was das Konto schützt.
+- **Sudo**: die Anmeldung noch einmal, das Passwort und, wo es einen gibt, ein Code, bevor sich ändert, was das Konto
+  schützt.
 - **Gemerkte Browser**, ein Cookie je Browser; ein kopiertes Cookie meldet das Konto überall ab.
 - **Grenzen, die ein Rater nicht gegen den Inhaber wenden kann**, und Passwörter, geprüft gegen die häufigsten und
   gegen Datenlecks.
 - **Ein Sicherheitsprotokoll** für jedes Konto und für Verwalter, und Anmelde-Einstellungen, die ein Super-Admin im
   Browser ändert.
-- **Seiten** für Inertia und React mit dem Feature `ui`; ohne antworten dieselben Routen mit JSON.
+- **Seiten** für Inertia und React mit dem Feature `ui`; ohne das Feature antworten dieselben Routen mit JSON.
 
 Getestet auf PostgreSQL, MySQL, MariaDB und SQLite.
 
 ## Schnellstart
 
-Laravel for Rust 0.4 · Rust 1.99. Du brauchst einen Datenbanktreiber und die Tabelle `features` des Frameworks
+Laravel for Rust 0.4 · Rust 1.99. Du brauchst einen Datenbanktreiber, die Tabelle `features` des Frameworks
 (`laravel::feature::table!()`), die eine neue Anwendung nicht hat, für MariaDB eine URL mit `mariadb://` und ein
-User-Model mit einer `i64`-ID (die einer neuen Anwendung ist `u64`); für die Seiten (`ui`) Inertia mit React,
-`laravel-rust-wayfinder` 0.4 mit seinem Provider und die shadcn/ui-Komponenten, die `laravel authentication:ui` nennt.
+User-Model mit einer `i64`-ID (die einer neuen Anwendung ist `u64`), das `AuthenticationUser` implementiert und dem
+Paket damit sagt, wie es ein Konto findet und wer andere verwalten darf. Für die Seiten (`ui`) brauchst du Inertia mit
+React, `laravel-rust-wayfinder` 0.4 mit seinem Provider, die shadcn/ui-Komponenten, die `laravel authentication:ui`
+nennt, und eine eigene `DataTable`-Komponente, die die Seiten über `<AuthenticationUi DataTable={…}>` bekommen.
 
 ```toml
 [dependencies]
@@ -55,24 +60,24 @@ Application::configure()
 ```
 
 ```sh
-laravel authentication:ui   # schreibt die Seiten nach resources/js
+laravel authentication:ui    # schreibt die Seiten nach resources/js
+laravel wayfinder:generate   # schreibt die Prop-Typen der Seiten
 laravel migrate
 ```
 
-`User` ist das Benutzermodell der Anwendung. Es implementiert `AuthenticationUser` und sagt dem Paket, wie es ein
-Konto findet und wer andere verwalten darf. Die [Anleitung auf docs.rs](https://docs.rs/laravel-rust-authentication)
-richtet alles Schritt für Schritt ein (auf Englisch): den Benutzer, die Routen für Konto und Verwaltung, Übersetzungen,
-die Seiten und was nur die Anwendung beantworten kann.
+Die [Anleitung auf docs.rs](https://docs.rs/laravel-rust-authentication) richtet alles Schritt für Schritt ein (auf
+Englisch): den Benutzer, die Routen für Konto und Verwaltung, Übersetzungen, die Seiten und was nur die Anwendung
+beantworten kann.
 
 ## Warum dieses Paket und nicht die Anmeldung des Frameworks
 
 Laravel for Rust 0.4 meldet an, drosselt, merkt sich Benutzer und setzt Passwörter zurück. Einen zweiten Faktor,
-Passkeys, Sudo und ein Sicherheitsprotokoll hat es noch nicht, die bringt dieses Paket. Es baut auf dem Session-Guard,
+Passkeys, Sudo und ein Sicherheitsprotokoll hat es nicht, die bringt dieses Paket. Es baut auf dem Session-Guard,
 dem Passwort-Reset und dem Hashing des Frameworks auf, ersetzt aber zwei Teile mit Absicht:
 
 - **Gemerkte Browser.** Das Framework hält ein Remember-Token je Konto für alle seine Browser, ab Werk 400 Tage lang.
-  Das Paket hält eines je Browser, 30 Tage lang, und erneuert es bei jeder Nutzung: Ein kopiertes Cookie fällt auf, und
-  ein einzelner Browser lässt sich in der Geräteliste abmelden.
+  Das Paket hält eines je Browser, 30 Tage ab der Anmeldung, und tauscht sein Geheimnis bei jeder Nutzung aus: Ein
+  kopiertes Cookie fällt auf, und ein einzelner Browser lässt sich in der Geräteliste abmelden.
 - **Grenzen beim Raten.** `throttle` des Frameworks zählt je Adresse und IP. Das Paket zählt außerdem je IP über alle
   Adressen und je Adresse über alle IPs und gibt einem Browser, der schon angemeldet war, eigene Budgets. So sperrt
   ein Fremder, der bei einer Adresse rät, den Inhaber nicht aus.
