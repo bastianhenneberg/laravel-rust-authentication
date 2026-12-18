@@ -4,6 +4,14 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## 0.17.4 – 2026-12-18
+
+### Security
+
+- Requires `laravel-rust-mcp-access` 0.11.2 or newer, with its fixes that keep secrets out of the MCP log. This
+  package's own lock file doesn't change an application's: an application whose `Cargo.lock` holds an older version runs
+  `cargo update -p laravel-rust-mcp-access`.
+
 ## 0.17.3 – 2026-12-18
 
 ### Upgrading
