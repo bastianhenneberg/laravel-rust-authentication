@@ -2482,9 +2482,11 @@ async fn accounts_change_their_second_factor_at_the_same_moment(_server: Applica
     Ok(())
 }
 
-// The console ends an account's sessions while an old remember cookie of it comes back, which ends them too. Before,
-// the cookie ended the remembered browsers first and the console the sessions first: each waited for the other on
-// every database, and the console stopped with the sessions left. Both hold the account first now and take turns.
+// The console ends an account's sessions, or every account's in every other round, while an old remember cookie of it
+// comes back, which ends them too. Before, the cookie ended the remembered browsers first and the console the sessions
+// first: each waited for the other on every database, and the console stopped with the sessions left. Both hold the
+// account first now and take turns; ending every account's holds none, and deletes sessions before remembered
+// browsers, as the cookie does.
 #[laravel::test(app = own_database::database_server)]
 async fn the_console_and_a_stolen_cookie_end_the_sessions_in_turn(_server: Application) -> laravel::Result<()> {
     let (app, database) = own_database::on_own_database(
@@ -2510,12 +2512,13 @@ async fn the_console_and_a_stolen_cookie_end_the_sessions_in_turn(_server: Appli
         let selector = cookie.split(':').next().unwrap_or_default();
         let old = format!("{selector}:{}", "x".repeat(64));
 
+        let whom = if round % 2 == 0 { email.as_str() } else { "--all" };
         let (ended, came_back) = laravel::task::join!(
-            app.command(&format!("authentication:end-sessions {email}")),
+            app.command(&format!("authentication:end-sessions {whom}")),
             app.get("/home").cookie("authentication_remember", &old),
         );
         if !ended.error_output().contains("ended: ") {
-            failed.push(format!("round {round}, console: {}", ended.error_output()));
+            failed.push(format!("round {round}, console {whom}: {}", ended.error_output()));
         }
         if came_back.status().is_server_error() || came_back.status() == 409 {
             failed.push(format!(
