@@ -253,3 +253,40 @@ async fn a_save_holds_the_account_then_the_settings(app: Application) -> laravel
 
     Ok(())
 }
+
+// Ada's account is deleted while her save waits for it: the save finds nothing left to hold, answers 404 and changes
+// nothing, rather than storing the settings in the name of an account that is gone.
+#[laravel::test(app = own_database::database_server)]
+async fn a_save_by_an_account_deleted_while_it_waits_changes_nothing(_server: Application) -> laravel::Result<()> {
+    if !with_row_locks()? {
+        return Ok(());
+    }
+    let (app, database) = own_database::on_own_database("settings_race_deleted", &[]).await?;
+    let ada = with_sudo(&app, "Ada").await?;
+    let deleting = AtomicU8::new(0);
+    let deleted = app.scope(async || {
+        db::transaction(async |_| {
+            db::table("users").filter(col("name").eq("Ada")).delete().await?;
+            deleting.store(1, Ordering::SeqCst);
+            own_database::wait_for_lock_waits(1, 100).await
+        })
+        .await
+    });
+    let save = async || {
+        while deleting.load(Ordering::SeqCst) == 0 {
+            laravel::task::sleep(5.milliseconds()).await;
+        }
+        app.put("/super-admin/authentication")
+            .with_cookies_from(&ada)
+            .json(form(false, "optional"))
+            .await
+    };
+
+    let (deleted, saved) = laravel::task::join!(deleted, save());
+    deleted?;
+
+    saved.assert_not_found();
+    assert!(app.scope(Methods::current).await?.password_reset());
+
+    database.drop_now().await
+}

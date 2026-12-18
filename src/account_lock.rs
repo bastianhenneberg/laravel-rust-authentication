@@ -47,7 +47,7 @@ where
 }
 
 /// Whether `error` is the answer of [`holding_the_account`] that the account stayed busy, for the console to say so in
-/// its own words.
+/// its own words. It tells it by its `409`: the console's changes answer no other.
 pub(crate) fn kept_busy(error: &laravel::Error) -> bool {
     error.status() == StatusCode::CONFLICT
 }
@@ -62,13 +62,18 @@ pub(crate) fn kept_busy(error: &laravel::Error) -> bool {
 /// account's row first, and deleting the account deletes that row first and the package's rows with it. Ending every
 /// account's sessions at the console holds no account and writes none of their rows: it deletes sessions before
 /// remembered browsers, as the changes here do.
+///
+/// Answers `404` when the account is gone, such as deleted while the change waited for it: nothing is left to change.
 pub(crate) async fn hold(user_id: i64) -> laravel::Result<()> {
-    db::table("users")
+    let held = db::table("users")
         .filter(col("id").eq(user_id))
         .select(["id"])
         .lock_for_update()
         .get::<(i64,)>()
         .await?;
+    if held.is_empty() {
+        return Err(laravel::abort(StatusCode::NOT_FOUND));
+    }
 
     Ok(())
 }

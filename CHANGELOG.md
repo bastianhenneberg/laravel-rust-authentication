@@ -28,6 +28,11 @@ are held.
   failed, the code was gone without a replacement, the sign-in that waited for it was forgotten, and every new try
   spent the next code. Now nothing of it stands, and the sign-in still waits.
 
+### Fixed
+
+- A change that holds the account answers `404` when the account was deleted while it waited, and changes nothing.
+  Before, it went on, and saving the sign-in settings stored them in the name of an account that was gone.
+
 ### Known limitations
 
 - A feature store outside the database, such as `memory` (meant for tests), has no row to hold: there two saves of
