@@ -6,6 +6,16 @@ All notable changes to this crate are documented here. The format follows
 
 ## 0.17.4 – 2026-12-18
 
+### Documentation
+
+- The README is short: what the package does, a quick start, why to take it instead of the framework's own sign-in, its
+  status and a screenshot, with a note at the top that this is a community package, not made by Laravel. The reference
+  moved to the guide on docs.rs (`docs/guide.md`, the crate documentation), whose examples compile as doctests; the
+  German messages are listed there.
+- The crate metadata links the documentation and says it is a community package.
+- The quick start first names what the package needs, with Laravel for Rust 0.4 and Rust 1.99, and its steps run in
+  the order shown.
+
 ### Security
 
 - Requires `laravel-rust-mcp-access` 0.11.2 or newer, with its fixes that keep secrets out of the MCP log. This
@@ -538,8 +548,8 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
   laravel-rust-wayfinder 0.3.
 - `unicode-normalization` and `unicode-properties` no longer come with the framework, which brought them through
   sqlx; they are two crates more in your tree.
-- Whom the sign-in limits count, an IPv6 client by its /64, comes from `laravel-rust-support`, which all Laravel for
-  Rust packages share. Its key writes the /64 the shortest way (`2001:db8::/64` instead of `2001:db8:0:0::/64`), so
+- Whom the sign-in limits count, an IPv6 client by its /64, comes from `laravel-rust-support`, which all of this
+  author's packages share. Its key writes the /64 the shortest way (`2001:db8::/64` instead of `2001:db8:0:0::/64`), so
   the limits of an IPv6 client running at the moment of the upgrade start again once.
 - The SHA-256 in hex of a device cookie's password digest, of a registration link and of a passkey's credential ID
   comes from the same crate, with the same result: stored links, devices and passkeys keep working. `sha2` is no
