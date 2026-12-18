@@ -88,6 +88,10 @@ commit.
 - `authentication:end-sessions <address>` holds the account as every other change to it does: with another change of
   the same account at the same moment they take turns, and it starts over after a deadlock. When the account stays
   busy for three tries, `end-sessions` and `reset-two-factor` say so in their own words and change nothing.
+- Saving the sign-in settings holds the saver's account first, as every change to it does: the log entry of an opened
+  setting needs its row.
+- The device key and the password key are compared in constant time, as every other key of the package. Neither was
+  open to guessing byte by byte, but a second way to compare keys is one a later change could copy where it matters.
 
 ## 0.17.1 – 2026-12-17
 
