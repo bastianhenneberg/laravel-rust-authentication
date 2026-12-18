@@ -6,6 +6,7 @@ mod own_database;
 
 use std::io::Write;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use common::{PASSWORD, User};
 use laravel::db::{self, col};
@@ -101,8 +102,8 @@ async fn one_after_the_other(
     Ok((first, second))
 }
 
-/// Whether the database holds rows for a transaction, so that the test can line the saves up: SQLite has no row locks,
-/// and starts each transaction only once the one before has ended. Elsewhere it says so on stderr, past the test
+/// Whether the database holds rows for a transaction: SQLite has no row locks, and starts each transaction only once
+/// the one before has ended. Elsewhere it says so on stderr, past the test
 /// harness's capture, so a run there doesn't pass the test without anyone seeing that it checked nothing.
 fn with_row_locks() -> laravel::Result<bool> {
     if db::default_connection()?.driver() != db::Driver::Sqlite {
@@ -111,7 +112,7 @@ fn with_row_locks() -> laravel::Result<bool> {
     let test = std::thread::current().name().unwrap_or("a test").to_owned();
     writeln!(
         std::io::stderr(),
-        "skipped {test}: SQLite holds no rows, so the saves can't be lined up"
+        "skipped {test}: SQLite holds no rows, it runs transactions one at a time"
     )?;
 
     Ok(false)
@@ -178,10 +179,7 @@ async fn a_save_without_sudo_never_undoes_a_stricter_setting(_server: Applicatio
     refused.assert_forbidden();
     let methods = app.scope(Methods::current).await?;
     assert!(!methods.password_reset(), "resetting stays closed");
-    assert_eq!(
-        methods.two_factor(),
-        laravel_rust_authentication::TwoFactor::Optional
-    );
+    assert_eq!(methods.two_factor(), laravel_rust_authentication::TwoFactor::Optional);
     assert_eq!(opened_by(&app, "Ada").await?, 0);
 
     database.drop_now().await
@@ -211,6 +209,47 @@ async fn a_save_compares_with_the_settings_stored_then_not_those_read_before(app
 
     assert_eq!(refused.map_err(|error| error.status().as_u16()), Err(403));
     assert!(!app.scope(Methods::current).await?.password_reset());
+
+    Ok(())
+}
+
+// The saver's account is held first, as every change of it holds it, then the settings, with nothing read between:
+// on MySQL and MariaDB the read of the settings is then the transaction's first, and sees the last save.
+#[laravel::test(app = common::create)]
+async fn a_save_holds_the_account_then_the_settings(app: Application) -> laravel::Result<()> {
+    if !with_row_locks()? {
+        return Ok(());
+    }
+    let ada = with_sudo(&app, "Ada").await?;
+    app.scope(Methods::current).await?;
+    let statements = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&statements);
+    db::listen(move |query| {
+        recorded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(query.sql.to_lowercase());
+    });
+
+    app.put("/super-admin/authentication")
+        .with_cookies_from(&ada)
+        .json(form(false, "optional"))
+        .await
+        .assert_no_content();
+
+    let statements = statements.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let holds = |sql: &str, table: &str| sql.contains(table) && sql.contains("for update");
+    let account = statements
+        .iter()
+        .position(|sql| holds(sql, "users"))
+        .ok_or_else(|| laravel::abort(500))?;
+    let next = statements[account + 1..]
+        .iter()
+        .find(|sql| !sql.starts_with("savepoint") && !sql.starts_with("release"));
+    assert!(
+        next.is_some_and(|sql| holds(sql, "features")),
+        "after the account: {next:?}"
+    );
 
     Ok(())
 }
