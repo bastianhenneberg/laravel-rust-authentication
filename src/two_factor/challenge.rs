@@ -275,19 +275,17 @@ pub async fn store<U: AuthenticationUser>(
     };
     let origin = Origin::of(request);
 
-    let factor = match super::check(&user, &input.code, request).await? {
-        Checked::App => Factor::AuthenticatorApp,
-        Checked::Recovery => Factor::RecoveryCode,
+    let (factor, shown) = match super::check(&user, &input.code, request).await? {
+        Checked::App => (
+            Factor::AuthenticatorApp,
+            super::missing_codes(&user, &origin).await?.map(ShowOnce::FirstSet),
+        ),
+        Checked::Recovery { replacement } => (Factor::RecoveryCode, Some(ShowOnce::Replacement(replacement))),
         Checked::Wrong => invalid!(code => WRONG_CODE),
         Checked::Throttled(throttled) => return throttle::refuse(request, "code", throttled, TooMany::SignIns),
     };
     give_up(&session);
 
-    let shown = if factor == Factor::RecoveryCode {
-        Some(ShowOnce::Replacement(replace_recovery_code(&user, &origin).await?))
-    } else {
-        super::missing_codes(&user, &origin).await?.map(ShowOnce::FirstSet)
-    };
     let device = device::known(request, Some(&user)).await?;
     let verified = Verified::new(user, vec![first, factor], device, origin).stay_signed_in(stay);
 
@@ -328,26 +326,42 @@ pub(crate) async fn waiting<U: AuthenticationUser>(session: &Session) -> laravel
     }))
 }
 
-/// Gives the account a new recovery code for the one it used, logs it and tells the owner, without the code.
-pub(crate) async fn replace_recovery_code<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<String> {
+/// Spends the account's recovery code in row `spent` and gives it a new one in its place, logged and dispatched, all in
+/// one transaction that holds the account: when anything of it fails, the code stays unspent. Tells the owner
+/// afterwards, without the code. `None` when another request spent the code first.
+pub(crate) async fn replace_recovery_code<U: AuthenticationUser>(
+    user: &U,
+    spent: i64,
+    origin: &Origin,
+) -> laravel::Result<Option<String>> {
     let user_id = user.auth_id();
-    let code = loop {
-        let new_code = codes::NewCode::hashed().await?;
-        let stored = crate::account_lock::holding_the_account(user_id, async |_| {
-            let Some(code) = new_code.store(user_id).await? else {
-                return Ok(None);
-            };
-            security_log::record(user_id, Kind::RecoveryCodeUsed, origin).await?;
-            RecoveryCodeUsed { user_id }.dispatch().await?;
-
-            Ok(Some(code))
-        })
-        .await?;
-        if let Some(code) = stored {
-            break code;
+    let new_code = codes::NewCode::hashed().await?;
+    let replaced = crate::account_lock::holding_the_account(user_id, async |_| {
+        if !codes::use_up(user_id, spent).await? {
+            return Ok(None);
         }
-    };
-    notify(user, TwoFactorNews::RecoveryCodeUsed).await?;
+        let code = match new_code.store(user_id).await? {
+            Some(code) => code,
+            None => another_code(user_id).await?,
+        };
+        security_log::record(user_id, Kind::RecoveryCodeUsed, origin).await?;
+        RecoveryCodeUsed { user_id }.dispatch().await?;
 
-    Ok(code)
+        Ok(Some(code))
+    })
+    .await?;
+    if replaced.is_some() {
+        notify(user, TwoFactorNews::RecoveryCodeUsed).await?;
+    }
+
+    Ok(replaced)
+}
+
+/// Stores a new recovery code for the account in place of one whose selector another of its codes has.
+async fn another_code(user_id: i64) -> laravel::Result<String> {
+    loop {
+        if let Some(code) = codes::NewCode::hashed().await?.store(user_id).await? {
+            return Ok(code);
+        }
+    }
 }

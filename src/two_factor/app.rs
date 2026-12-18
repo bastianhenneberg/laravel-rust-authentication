@@ -11,13 +11,13 @@ use crate::device;
 use crate::security_log::Origin;
 use crate::throttle::{Attempt, Throttled};
 
-/// What a code proved, if anything.
-#[derive(Debug, PartialEq, Eq)]
+/// What a code proved, if anything. Without `Debug`, which would show the new recovery code.
+#[derive(PartialEq, Eq)]
 pub(crate) enum Checked {
     /// A code from the app.
     App,
-    /// A recovery code, now used up.
-    Recovery,
+    /// A recovery code, now used up, and the new one given in its place.
+    Recovery { replacement: String },
     /// Nothing.
     Wrong,
     /// Too many wrong codes for now.
@@ -47,13 +47,17 @@ pub(crate) async fn check<U: AuthenticationUser>(user: &U, code: &str, request: 
         failures::Kind::Recovery
     };
     let checked = if device.is_none() && failures::spent(user_id, kind).await? {
-        false
+        Checked::Wrong
     } else if let Some(digits) = &digits {
-        accept_app_code(user, digits).await?
+        if accept_app_code(user, digits).await? {
+            Checked::App
+        } else {
+            Checked::Wrong
+        }
     } else {
-        codes::redeem(user_id, code).await?
+        recovery(user, code, &origin).await?
     };
-    if !checked {
+    if checked == Checked::Wrong {
         failures::failed(user, kind, device.as_ref(), &origin).await?;
         return Ok(Checked::Wrong);
     }
@@ -64,10 +68,21 @@ pub(crate) async fn check<U: AuthenticationUser>(user: &U, code: &str, request: 
         device::succeeded(device).await?;
     }
 
-    Ok(match kind {
-        failures::Kind::App => Checked::App,
-        failures::Kind::Recovery => Checked::Recovery,
-    })
+    Ok(checked)
+}
+
+/// Spends `code` if it is one of the account's recovery codes, and gives it a new one in its place.
+async fn recovery<U: AuthenticationUser>(user: &U, code: &str, origin: &Origin) -> laravel::Result<Checked> {
+    let Some(spent) = codes::matching(user.auth_id(), code).await? else {
+        return Ok(Checked::Wrong);
+    };
+
+    Ok(
+        match super::challenge::replace_recovery_code(user, spent, origin).await? {
+            Some(replacement) => Checked::Recovery { replacement },
+            None => Checked::Wrong,
+        },
+    )
 }
 
 /// The six digits of a code from the app, typed with or without spaces; `None` for anything else.

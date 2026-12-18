@@ -23,6 +23,10 @@ are held.
 - Switching two-factor sign-in off and removing the last passkey decide whether the account has to have a second
   factor by the settings as stored at that moment, also when the change starts over after a deadlock, and adding a
   passkey decides whether it is the account's first factor once the account is held.
+- A recovery code is spent in the transaction that stores the new code in its place, logs it and dispatches
+  `RecoveryCodeUsed`, which holds the account. Before, the code was deleted on its own first: when the log entry
+  failed, the code was gone without a replacement, the sign-in that waited for it was forgotten, and every new try
+  spent the next code. Now nothing of it stands, and the sign-in still waits.
 
 ### Known limitations
 

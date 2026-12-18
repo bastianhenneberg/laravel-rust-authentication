@@ -13,7 +13,6 @@ use laravel::validation::{ValidRequest, invalid};
 use serde::{Deserialize, Serialize};
 
 use crate::passwords::{self, PasswordCheck};
-use crate::security_log::Origin;
 use crate::throttle::TooMany;
 use crate::two_factor::{self, CODE_REQUIRED, Checked, WRONG_CODE};
 use crate::{AuthenticationUser, throttle};
@@ -106,7 +105,6 @@ pub async fn store<U: AuthenticationUser>(
             );
         }
     }
-    let origin = Origin::of(request);
     let mut new_recovery_code = None;
     if two_factor::has_second_factor(user.auth_id()).await? {
         let Some(code) = confirm.code.as_deref().filter(|code| !code.trim().is_empty()) else {
@@ -114,9 +112,7 @@ pub async fn store<U: AuthenticationUser>(
         };
         match two_factor::check(&*user, code, request).await? {
             Checked::App => {}
-            Checked::Recovery => {
-                new_recovery_code = Some(two_factor::challenge::replace_recovery_code(&*user, &origin).await?);
-            }
+            Checked::Recovery { replacement } => new_recovery_code = Some(replacement),
             Checked::Wrong => invalid!(code => WRONG_CODE),
             Checked::Throttled(throttled) => {
                 return throttle::refuse(request, "code", throttled, TooMany::Confirmations);

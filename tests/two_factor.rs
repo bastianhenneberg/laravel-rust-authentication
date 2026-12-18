@@ -1985,6 +1985,34 @@ async fn new_recovery_codes_change_nothing_when_the_log_fails(app: Application) 
     Ok(())
 }
 
+// The code is spent and its replacement stored, logged and dispatched in one transaction: when the log fails, the code
+// stays, no new one takes its place, and the sign-in still waits for it.
+#[laravel::test(app = common::create)]
+async fn a_recovery_code_stays_unspent_when_the_log_fails(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let ada = User::named("Ada").await?;
+    let enabled = enabled(&app, "ada@example.com").await?;
+    let before = verifiers(&ada).await?;
+    let waiting = password_step(&app, "ada@example.com").await;
+    let mail = mail::fake();
+    let events = event::fake();
+    break_the_security_log().await?;
+
+    challenge(&app, &waiting, &enabled.recovery_codes[0])
+        .await
+        .assert_server_error();
+
+    assert_eq!(verifiers(&ada).await?, before);
+    events.assert_not_dispatched::<RecoveryCodeUsed>();
+    mail.assert_nothing_sent();
+    // Still waiting, with the code still the account's: the same try fails the same way, not as an expired sign-in.
+    challenge(&app, &waiting, &enabled.recovery_codes[0])
+        .await
+        .assert_server_error();
+
+    Ok(())
+}
+
 /// The stored hashes of the account's recovery codes, in a fixed order.
 async fn verifiers(user: &User) -> laravel::Result<Vec<String>> {
     let mut verifiers = db::table("authentication_recovery_codes")

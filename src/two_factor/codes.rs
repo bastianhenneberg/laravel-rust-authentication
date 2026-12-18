@@ -137,12 +137,12 @@ fn readable(code: &str) -> String {
     format!("{}-{}-{}", &code[..6], &code[6..12], &code[12..])
 }
 
-/// Uses up the recovery code `typed`, if it is one of the account's; only one of two requests at the same time does.
-pub(super) async fn redeem(user_id: i64, typed: &str) -> laravel::Result<bool> {
+/// The row of the account's recovery code `typed`, if it is one of them; [`use_up`] then spends it.
+pub(super) async fn matching(user_id: i64, typed: &str) -> laravel::Result<Option<i64>> {
     let Some(code) = normalized(typed) else {
         // Hashed all the same, so a mistyped code takes as long.
         hash::make(STAND_IN).await?;
-        return Ok(false);
+        return Ok(None);
     };
     let (selector, verifier) = code.split_at(SELECTOR);
     let row = db::table(TABLE)
@@ -153,13 +153,22 @@ pub(super) async fn redeem(user_id: i64, typed: &str) -> laravel::Result<bool> {
         .await?;
     let Some((id, stored)) = row else {
         hash::make(STAND_IN).await?;
-        return Ok(false);
+        return Ok(None);
     };
-    if !hash::check(verifier, &stored).await {
-        return Ok(false);
-    }
 
-    Ok(db::table(TABLE).filter(col("id").eq(id)).delete().await? > 0)
+    Ok(hash::check(verifier, &stored).await.then_some(id))
+}
+
+/// Spends the account's recovery code in row `id`; `false` when another request spent it first. Only one of two
+/// requests at the same time does.
+pub(super) async fn use_up(user_id: i64, id: i64) -> laravel::Result<bool> {
+    let deleted = db::table(TABLE)
+        .filter(col("id").eq(id))
+        .filter(col("user_id").eq(user_id))
+        .delete()
+        .await?;
+
+    Ok(deleted > 0)
 }
 
 /// How many recovery codes the account has left.
