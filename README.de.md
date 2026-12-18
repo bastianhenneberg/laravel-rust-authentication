@@ -1,5 +1,7 @@
 # Laravel Rust Authentication
 
+Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und empfiehlt es nicht.
+
 Anmeldung für Anwendungen mit [Laravel for Rust](https://github.com/laravel/rust-framework), wie Laravel Fortify sie für
 Laravel bringt: Anmelden, Registrieren, Passwort zurücksetzen, E-Mail bestätigen und Zwei-Faktor, dazu Anmelden mit
 einem Link per Mail und Passkeys. [English](README.md)
@@ -11,10 +13,36 @@ ist bereits in einer echten Anwendung im Einsatz. Sicherheitslücken bitte vertr
 
 ## Schnellstart
 
-Füg das Crate hinzu, registriere `AuthenticationServiceProvider`, führ `laravel migrate` aus und häng
-`routes::<User>` unter deine Web-Routen, wobei `User` dein Benutzertyp ist, der `AuthenticationUser` umsetzt. Die
-sechs Schritte unten sagen jeden genau, von [1. Installieren](#1-installieren) bis [6. Einschalten](#6-einschalten);
-was das Paket dann tut, steht unter [Was es kann](#was-es-kann).
+```toml
+[dependencies]
+laravel-rust-authentication = { version = "0.17", features = ["ui"] }
+```
+
+```rust
+use laravel_rust_authentication::AuthenticationServiceProvider;
+
+Application::configure()
+    .with_providers(|providers| {
+        // Wohin ein Browser nach dem Anmelden geht.
+        providers.add(AuthenticationServiceProvider::<User>::new().home(dashboard::show));
+    })
+    .with_routing(|routing, _| {
+        routing.web(|route| {
+            // /login, /register, /forgot-password, /two-factor-challenge, /logout und der Rest.
+            laravel_rust_authentication::routes::<User>(route);
+        });
+    })
+```
+
+```sh
+laravel authentication:ui   # schreibt die Seiten nach resources/js
+laravel migrate
+```
+
+`User` ist dein Benutzertyp, der `AuthenticationUser` umsetzt ([4. Benutzer anbinden](#4-benutzer-anbinden)). Die sechs
+Schritte unten sagen jeden genau, von [1. Installieren](#1-installieren) bis [6. Einschalten](#6-einschalten), mit der
+Tabelle `features`, die die Migration braucht, und den Routen von Profil, Administration und Einstellungen; was das
+Paket dann tut, steht unter [Was es kann](#was-es-kann).
 
 ## Voraussetzungen
 

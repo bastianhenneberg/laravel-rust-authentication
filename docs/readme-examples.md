@@ -5,6 +5,34 @@ what it needs around it to compile, in lines starting with `#` that rustdoc hide
 compiles them, and `tests/readme.rs` checks that both READMEs show the same code as these, the German one with its
 comments translated.
 
+## Example 0 – Quick start
+
+```rust,no_run
+# include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/account.rs"));
+# use laravel::Application;
+# mod dashboard {
+#     pub async fn show() -> &'static str {
+#         ""
+#     }
+# }
+# fn main() {
+use laravel_rust_authentication::AuthenticationServiceProvider;
+
+Application::configure()
+    .with_providers(|providers| {
+        // Where a browser goes once signed in.
+        providers.add(AuthenticationServiceProvider::<User>::new().home(dashboard::show));
+    })
+    .with_routing(|routing, _| {
+        routing.web(|route| {
+            // /login, /register, /forgot-password, /two-factor-challenge, /logout and the rest.
+            laravel_rust_authentication::routes::<User>(route);
+        });
+    })
+# ;
+# }
+```
+
 ## Example 1 – Register the provider: the provider and the routes
 
 ```rust,no_run

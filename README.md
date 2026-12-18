@@ -1,5 +1,7 @@
 # Laravel Rust Authentication
 
+This is a community package. It is not made, maintained or endorsed by Laravel.
+
 Sign-in for [Laravel for Rust](https://github.com/laravel/rust-framework) applications, as Laravel Fortify brings it to
 Laravel: login, registration, password reset, email verification and two-factor authentication, and signing in with
 a link by mail besides, and passkeys. [Deutsch](README.de.md)
@@ -11,10 +13,36 @@ application. Report vulnerabilities privately as described in
 
 ## Quick start
 
-Add the crate, register `AuthenticationServiceProvider`, run `laravel migrate` and mount `routes::<User>` among your
-web routes, with `User` your user type implementing `AuthenticationUser`. The six steps below say each in full, from
-[1. Install](#1-install) to [6. Switch it on](#6-switch-it-on); what the package then does is in
-[What it does](#what-it-does).
+```toml
+[dependencies]
+laravel-rust-authentication = { version = "0.17", features = ["ui"] }
+```
+
+```rust
+use laravel_rust_authentication::AuthenticationServiceProvider;
+
+Application::configure()
+    .with_providers(|providers| {
+        // Where a browser goes once signed in.
+        providers.add(AuthenticationServiceProvider::<User>::new().home(dashboard::show));
+    })
+    .with_routing(|routing, _| {
+        routing.web(|route| {
+            // /login, /register, /forgot-password, /two-factor-challenge, /logout and the rest.
+            laravel_rust_authentication::routes::<User>(route);
+        });
+    })
+```
+
+```sh
+laravel authentication:ui   # writes the pages into resources/js
+laravel migrate
+```
+
+`User` is your user type, which implements `AuthenticationUser` ([4. Connect users](#4-connect-users)). The six steps
+below say each in full, from [1. Install](#1-install) to [6. Switch it on](#6-switch-it-on), with the `features` table
+the migration needs and the routes of the profile, the administrators and the settings; what the package then does is
+in [What it does](#what-it-does).
 
 ## Requirements
 
