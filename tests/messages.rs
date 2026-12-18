@@ -1,4 +1,4 @@
-//! Every message the package reports as text has a name to translate it under, and the README has it in German.
+//! Every message the package reports as text has a name to translate it under, and the guide has it in German.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -68,10 +68,10 @@ fn names_are_unique_and_prefixed() {
     assert_eq!(names.len(), MESSAGES.len());
 }
 
-/// The German list in the README, after its marker, if it is there and JSON.
+/// The German list in the guide, after its marker, if it is there and JSON.
 fn german() -> Option<BTreeMap<String, String>> {
-    let readme = include_str!("../README.md");
-    let list = readme
+    let guide = include_str!("../docs/guide.md");
+    let list = guide
         .split_once("<!-- messages:de -->\n```json\n")
         .and_then(|(_, rest)| rest.split_once("\n```"))
         .map(|(json, _)| json)?;
@@ -80,11 +80,11 @@ fn german() -> Option<BTreeMap<String, String>> {
 }
 
 #[test]
-fn the_readme_has_every_message_in_german() {
-    let german = german().expect("the README has the German list as JSON after its marker");
+fn the_guide_has_every_message_in_german() {
+    let german = german().expect("the guide has the German list as JSON after its marker");
 
     let names: Vec<&str> = MESSAGES.iter().map(|(name, _)| *name).collect();
-    // The README lists every message there is; without the feature, the passkeys' aren't the package's.
+    // The guide lists every message there is; without the feature, the passkeys' aren't the package's.
     let listed: Vec<&str> = german
         .keys()
         .map(String::as_str)

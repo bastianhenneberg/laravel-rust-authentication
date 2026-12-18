@@ -1,15 +1,22 @@
 //! Sign-in for Laravel for Rust applications, as Laravel Fortify brings it to Laravel: login, registration, password
 //! reset, email verification and two-factor authentication, and signing in with a link by mail besides.
 //!
-//! Early release: the API may still change before 1.0. Versions follow semver, so a change that breaks your code
-//! comes with a new minor version (0.x) and a note in CHANGELOG.md. It is already in use in a real application.
-//! Report vulnerabilities privately as described in [SECURITY.md].
+//! This is a community package. It is not made, maintained or endorsed by Laravel.
 //!
+//! Early and moving with Laravel for Rust (0.x). A minor version can break your code; every break is listed in the
+//! [CHANGELOG] with the steps to upgrade. Security fixes go to the latest minor version: report a vulnerability
+//! privately as described in [SECURITY.md].
+//!
+//! [CHANGELOG]: https://github.com/bastianhenneberg/laravel-rust-authentication/blob/main/CHANGELOG.md
 //! [SECURITY.md]: https://github.com/bastianhenneberg/laravel-rust-authentication/blob/main/SECURITY.md
 //!
 //! The package signs users in only after every factor their account has: its types leave no way into a session
 //! that skips one. What signs someone in around it, such as `Auth::login` in application code, ends at the next
 //! request. Which methods an installation offers, its super admin switches in [`Methods`].
+//!
+//! The sections below set the package up step by step and then say what it does, in detail.
+//!
+#![doc = include_str!("../docs/guide.md")]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(
     missing_docs,

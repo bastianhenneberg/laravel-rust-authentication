@@ -474,7 +474,7 @@ signing in.
 2. Run `laravel authentication:ui` for the pages: the magic link page takes the code once the browser asked for a
    link, and the security log names the three new entries.
 3. Translate the two new messages, `authentication_invalid_magic_code` and `authentication_magic_code_other_browser`
-   (the README has them in German).
+   (the guide on docs.rs has them in German).
 
 ### Added
 
@@ -578,7 +578,7 @@ function of the package and its signature stay.
   a control character, such as a NUL, or a format character, such as a right-to-left override; the zero width joiner
   and non-joiner stay, as emoji and some scripts need them. Before, a NUL reached the database, which refuses it, and
   a guest's sign-up ended in an internal error, and other such characters became part of the account's name. Add the
-  message to your `lang/*/validation.json`; the README has it in German.
+  message to your `lang/*/validation.json`; the guide on docs.rs has it in German.
 
 ## 0.6.2 – 2026-12-09
 

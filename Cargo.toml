@@ -3,9 +3,10 @@ name = "laravel-rust-authentication"
 version = "0.17.3"
 edition = "2024"
 rust-version = "1.99"
-description = "Sign-in for Laravel for Rust applications: login, registration, password reset, email verification, two-factor, magic links and mailed codes."
+description = "Sign-in for Laravel for Rust applications: login, registration, password reset, two-factor, passkeys and magic links. Community package, not by Laravel."
 license = "MIT"
 repository = "https://github.com/bastianhenneberg/laravel-rust-authentication"
+documentation = "https://docs.rs/laravel-rust-authentication"
 readme = "README.md"
 keywords = ["laravel", "authentication", "two-factor", "login", "magic-link"]
 categories = ["web-programming", "authentication"]
@@ -17,7 +18,9 @@ include = [
     "/build.rs",
     "/Cargo.toml",
     "/README.md",
-    "/docs/**",
+    "/docs/doctests/**",
+    "/docs/guide.md",
+    "/docs/readme-examples.md",
     "/LICENSE",
     "/CHANGELOG.md",
 ]
