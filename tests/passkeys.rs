@@ -1682,7 +1682,7 @@ async fn the_last_two_passkeys_never_both_go_at_once(_server: Application) -> la
 async fn a_change_that_keeps_meeting_another_answers_that_the_account_is_busy(
     _server: Application,
 ) -> laravel::Result<()> {
-    if db::default_connection()?.driver() != db::Driver::Sqlite {
+    if !on_sqlite()? {
         return Ok(());
     }
     let (app, database) = own_database::on_own_database("passkey_busy", &[]).await?;
@@ -2185,17 +2185,36 @@ async fn switching_off_again_after_a_deadlock_spends_one_set_of_a_memory_cache(
     switching_off_after_a_deadlock("passkey_deadlock_budget_memory", "memory").await
 }
 
+/// Whether the tests run on SQLite, the one database that cancels the later of two writers at once, which a test of
+/// a busy account needs. Elsewhere it says so on stderr, as [`on_postgres`] does.
+fn on_sqlite() -> laravel::Result<bool> {
+    skipped_unless(db::default_connection()?.driver() == db::Driver::Sqlite, "SQLite")
+}
+
+/// Whether the database holds rows for a transaction, which a test of two changes taking turns needs: SQLite has no
+/// row locks. Elsewhere it says so on stderr, as [`on_postgres`] does.
+fn with_row_locks() -> laravel::Result<bool> {
+    skipped_unless(
+        db::default_connection()?.driver() != db::Driver::Sqlite,
+        "databases with row locks",
+    )
+}
+
+/// `runs`, saying on stderr, past the test harness's capture, that the test was skipped when it doesn't.
+fn skipped_unless(runs: bool, needs: &str) -> laravel::Result<bool> {
+    if !runs {
+        let test = std::thread::current().name().unwrap_or("a test").to_owned();
+        writeln!(std::io::stderr(), "skipped {test}: it runs on {needs} only")?;
+    }
+
+    Ok(runs)
+}
+
 /// Whether the tests run on Postgres, the one database that cancels the transaction that waited first, which a test of
 /// a deadlock needs to know. Elsewhere it says so on stderr, past the test harness's capture, so a run there doesn't
 /// pass the test without anyone seeing that it checked nothing.
 fn on_postgres() -> laravel::Result<bool> {
-    if db::default_connection()?.driver() == db::Driver::Postgres {
-        return Ok(true);
-    }
-    let test = std::thread::current().name().unwrap_or("a test").to_owned();
-    writeln!(std::io::stderr(), "skipped {test}: it runs on Postgres only")?;
-
-    Ok(false)
+    skipped_unless(db::default_connection()?.driver() == db::Driver::Postgres, "Postgres")
 }
 
 async fn switching_off_after_a_deadlock(database: &str, cache: &str) -> laravel::Result<()> {
@@ -2539,7 +2558,7 @@ async fn the_console_and_a_stolen_cookie_end_the_sessions_in_turn(_server: Appli
 // stayed busy and that nothing was done, in its own words.
 #[laravel::test(app = own_database::database_server)]
 async fn the_console_says_so_when_the_account_stays_busy(_server: Application) -> laravel::Result<()> {
-    if db::default_connection()?.driver() != db::Driver::Sqlite {
+    if !on_sqlite()? {
         return Ok(());
     }
     let (app, database) = own_database::on_own_database("console_busy", &[("SESSION_DRIVER", "database")]).await?;
@@ -2600,7 +2619,7 @@ async fn the_console_says_so_when_the_account_stays_busy(_server: Application) -
 // holds the account first as well, and waits its turn.
 #[laravel::test(app = own_database::database_server)]
 async fn the_console_waits_its_turn_behind_a_change_of_the_owner(_server: Application) -> laravel::Result<()> {
-    if db::default_connection()?.driver() == db::Driver::Sqlite {
+    if !with_row_locks()? {
         return Ok(());
     }
     let (app, database) = own_database::on_own_database(
@@ -2699,10 +2718,10 @@ async fn statements_waiting(count: i64) -> laravel::Result<()> {
 // the setting with its entry, or nothing.
 #[laravel::test(app = own_database::database_server)]
 async fn a_loosened_setting_stands_with_its_log_entry_or_not_at_all(_server: Application) -> laravel::Result<()> {
-    let driver = db::default_connection()?.driver();
-    if driver == db::Driver::Sqlite {
+    if !with_row_locks()? {
         return Ok(());
     }
+    let driver = db::default_connection()?.driver();
     let (app, database) = own_database::on_own_database("settings_canceled_once", &[]).await?;
     let ada = app.scope(async || User::named("Ada").await).await?;
     let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
