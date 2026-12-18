@@ -1,0 +1,216 @@
+//! Two saves of the sign-in settings at the same moment: the later compares with what the earlier stored, so it never
+//! undoes a stricter setting without it being refused or logged.
+
+mod common;
+mod own_database;
+
+use std::io::Write;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use common::{PASSWORD, User};
+use laravel::db::{self, col};
+use laravel::testing::prelude::*;
+use laravel::testing::{TestRequest, TestResponse};
+use laravel_rust_authentication::Methods;
+use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use serde_json::{Value, json};
+
+/// Every setting as the form sends them, with resetting by mail and the second factor as given.
+fn form(password_reset: bool, two_factor: &str) -> Value {
+    json!({
+        "registration": false,
+        "email_verification": true,
+        "password_reset": password_reset,
+        "two_factor": two_factor,
+        "managers_need_second_factor": true,
+        "magic_link": "off",
+        "magic_link_minutes": 10,
+        "new_device_mail": true,
+    })
+}
+
+/// The session of `name`, signed in and with sudo.
+async fn with_sudo(app: &Application, name: &str) -> laravel::Result<TestResponse> {
+    let email = format!("{}@example.com", name.to_lowercase());
+    app.scope(async || User::named(name).await).await?;
+    let signed_in = app
+        .post("/login")
+        .json(json!({ "email": email, "password": PASSWORD }))
+        .await;
+    let confirmed = app
+        .post("/profile/confirm-password")
+        .with_cookies_from(&signed_in)
+        .json(json!({ "password": PASSWORD }))
+        .await;
+    confirmed.assert_no_content();
+
+    Ok(confirmed)
+}
+
+/// How many entries of opened settings `name`'s security log holds.
+async fn opened_by(app: &Application, name: &str) -> laravel::Result<u64> {
+    app.scope(async || {
+        let Some(user) = User::query().filter(User::name.eq(name)).first().await? else {
+            return Ok(0);
+        };
+        SecurityEvent::query()
+            .filter(SecurityEvent::kind.eq(Kind::SettingLoosened))
+            .filter(SecurityEvent::user_id.eq(user.id))
+            .count()
+            .await
+    })
+    .await
+}
+
+/// Sends `first`, and `second` once `first` waits for the settings, while a transaction of the test holds them; then
+/// lets them go, so that `first` saves before `second`. Whatever either read before it waited is then older than what
+/// `first` stored.
+async fn one_after_the_other(
+    app: &Application,
+    first: TestRequest,
+    second: TestRequest,
+) -> laravel::Result<(TestResponse, TestResponse)> {
+    // Stored, so that there is a row to hold.
+    app.scope(Methods::current).await?;
+    let step = AtomicU8::new(0);
+    let held = app.scope(async || {
+        db::transaction(async |_| {
+            db::table("features")
+                .filter(col("name").eq("authentication_methods"))
+                .select(["name"])
+                .lock_for_update()
+                .get::<(String,)>()
+                .await?;
+            step.store(1, Ordering::SeqCst);
+            own_database::wait_for_lock_waits(1, 100).await?;
+            step.store(2, Ordering::SeqCst);
+            own_database::wait_for_lock_waits(2, 100).await?;
+            Ok(())
+        })
+        .await
+    });
+    let at_step = async |at: u8, request: TestRequest| {
+        while step.load(Ordering::SeqCst) < at {
+            laravel::task::sleep(5.milliseconds()).await;
+        }
+        request.await
+    };
+    let (held, first, second) = laravel::task::join!(held, at_step(1, first), at_step(2, second));
+    held?;
+
+    Ok((first, second))
+}
+
+/// Whether the database holds rows for a transaction, so that the test can line the saves up: SQLite has no row locks,
+/// and starts each transaction only once the one before has ended. Elsewhere it says so on stderr, past the test
+/// harness's capture, so a run there doesn't pass the test without anyone seeing that it checked nothing.
+fn with_row_locks() -> laravel::Result<bool> {
+    if db::default_connection()?.driver() != db::Driver::Sqlite {
+        return Ok(true);
+    }
+    let test = std::thread::current().name().unwrap_or("a test").to_owned();
+    writeln!(
+        std::io::stderr(),
+        "skipped {test}: SQLite holds no rows, so the saves can't be lined up"
+    )?;
+
+    Ok(false)
+}
+
+// Ada closes resetting by mail; Bob, who read the settings before, saves them with resetting on. His save opens it
+// again, so it is logged as his.
+#[laravel::test(app = own_database::database_server)]
+async fn a_save_that_undoes_a_stricter_setting_is_logged_as_opening_it(_server: Application) -> laravel::Result<()> {
+    if !with_row_locks()? {
+        return Ok(());
+    }
+    let (app, database) = own_database::on_own_database("settings_race_admins", &[]).await?;
+    let ada = with_sudo(&app, "Ada").await?;
+    let bob = with_sudo(&app, "Bob").await?;
+
+    let (closed, reopened) = one_after_the_other(
+        &app,
+        app.put("/super-admin/authentication")
+            .with_cookies_from(&ada)
+            .json(form(false, "optional")),
+        app.put("/super-admin/authentication")
+            .with_cookies_from(&bob)
+            .json(form(true, "required")),
+    )
+    .await?;
+
+    closed.assert_no_content();
+    reopened.assert_no_content();
+    let methods = app.scope(Methods::current).await?;
+    assert!(methods.password_reset());
+    assert_eq!(opened_by(&app, "Ada").await?, 0);
+    assert_eq!(opened_by(&app, "Bob").await?, 1, "the reopening is in Bob's log");
+
+    database.drop_now().await
+}
+
+// Ada closes resetting by mail; a request without sudo, which read the settings before, saves them with only the
+// second factor required. That would open resetting again, so it is refused, and resetting stays closed.
+#[laravel::test(app = own_database::database_server)]
+async fn a_save_without_sudo_never_undoes_a_stricter_setting(_server: Application) -> laravel::Result<()> {
+    if !with_row_locks()? {
+        return Ok(());
+    }
+    let (app, database) = own_database::on_own_database("settings_race_token", &[]).await?;
+    let ada = with_sudo(&app, "Ada").await?;
+    let token = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await;
+
+    let (closed, refused) = one_after_the_other(
+        &app,
+        app.put("/super-admin/authentication")
+            .with_cookies_from(&ada)
+            .json(form(false, "optional")),
+        app.post("/api-tool/settings/two-factor-required")
+            .with_cookies_from(&token)
+            .json(json!({})),
+    )
+    .await?;
+
+    closed.assert_no_content();
+    refused.assert_forbidden();
+    let methods = app.scope(Methods::current).await?;
+    assert!(!methods.password_reset(), "resetting stays closed");
+    assert_eq!(
+        methods.two_factor(),
+        laravel_rust_authentication::TwoFactor::Optional
+    );
+    assert_eq!(opened_by(&app, "Ada").await?, 0);
+
+    database.drop_now().await
+}
+
+// One request reads the settings, another closes resetting by mail, and then the first saves what it read with only
+// the second factor required: compared with what is stored then, not with what it read, that is refused.
+#[laravel::test(app = common::create)]
+async fn a_save_compares_with_the_settings_stored_then_not_those_read_before(app: Application) -> laravel::Result<()> {
+    let ada = with_sudo(&app, "Ada").await?;
+
+    let refused = app
+        .scope(async || {
+            let read_before = Methods::current().await?;
+            app.put("/super-admin/authentication")
+                .with_cookies_from(&ada)
+                .json(form(false, "optional"))
+                .await
+                .assert_no_content();
+
+            read_before
+                .with_two_factor(laravel_rust_authentication::TwoFactor::Required)
+                .save_without_sudo()
+                .await
+        })
+        .await;
+
+    assert_eq!(refused.map_err(|error| error.status().as_u16()), Err(403));
+    assert!(!app.scope(Methods::current).await?.password_reset());
+
+    Ok(())
+}

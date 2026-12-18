@@ -151,7 +151,7 @@ async fn remove<U: AuthenticationUser>(
                 return Err(laravel::abort(StatusCode::NOT_FOUND));
             }
             let last_factor = !two_factor::is_on(user_id).await? && held.len() <= 1;
-            if last_factor && two_factor::required_for(user).await? {
+            if last_factor && two_factor::required_now(user).await? {
                 invalid!(passkey => LAST_ONE);
             }
             // Without a second factor its recovery codes stand for nothing, and the next passkey brings a new set:
@@ -365,7 +365,6 @@ pub async fn store<U: AuthenticationUser>(
         invalid!(passkey => FAILED);
     }
 
-    let first_factor = !two_factor::has_second_factor(user_id).await?;
     let codes = two_factor::CodesForPasskey::made_for(user_id).await?;
     let (id, recovery_codes) = account_lock::holding_the_account(user_id, async |_| {
         // The options made the handle this passkey was made for; a reset since took it along with every passkey, and
@@ -373,6 +372,7 @@ pub async fn store<U: AuthenticationUser>(
         if !records::hold_handle(user_id).await? {
             invalid!(passkey => EXPIRED);
         }
+        let first_factor = !two_factor::has_second_factor(user_id).await?;
         if records::count(user_id).await? >= MOST as u64 {
             invalid!(name => TOO_MANY);
         }

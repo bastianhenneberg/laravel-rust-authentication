@@ -4,6 +4,31 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## Unreleased
+
+### Upgrading
+
+Nothing to change. `Methods::save` and `Methods::save_without_sudo` now hold the stored settings until their
+transaction ends; a listener of `SettingsChanged` or `SettingLoosened` with `#[listener(at_dispatch)]` runs while they
+are held.
+
+### Security
+
+- Saving the sign-in settings holds them, as stored by the `database` feature store, and compares with them as they
+  are stored then, not as the request read them before. Two saves at the same moment, by two administrators or with an
+  API token, take turns. Before, a save that read the settings before another made them stricter could undo that
+  change without a log entry, and with `save_without_sudo` without sudo (OWASP ASVS 6.1.3). `PUT /authentication`
+  decides whether a change needs sudo only once the settings are held, and lays the form onto them as stored then: a
+  setting the form leaves out stays as the other save stored it.
+- Switching two-factor sign-in off and removing the last passkey decide whether the account has to have a second
+  factor by the settings as stored at that moment, also when the change starts over after a deadlock, and adding a
+  passkey decides whether it is the account's first factor once the account is held.
+
+### Known limitations
+
+- A feature store outside the database, such as `memory` (meant for tests), has no row to hold: there two saves of
+  the settings at the same moment aren't held apart, as before.
+
 ## 0.17.2 – 2026-12-17
 
 ### Upgrading

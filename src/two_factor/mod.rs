@@ -29,6 +29,7 @@ pub(crate) use app::{Checked, check};
 use app::{app_code, new_secret, step_of, totp};
 pub use codes::RecoveryCodes;
 pub(crate) use factors::factors;
+pub(crate) use factors::required_now;
 pub use factors::{enabled_since, has_second_factor, required_for, second_factor_since};
 #[cfg(feature = "passkeys")]
 pub(crate) use recovery_sets::CodesForPasskey;
@@ -403,7 +404,7 @@ pub async fn destroy<U: AuthenticationUser>(
             if !is_on(user_id).await? {
                 invalid!(code => NOT_ON);
             }
-            if !passkeys && required_for(&*user).await? {
+            if !passkeys && required_now(&*user).await? {
                 invalid!(code => REQUIRED_HERE);
             }
             if passkeys {

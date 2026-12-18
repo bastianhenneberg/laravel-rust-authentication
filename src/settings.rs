@@ -4,6 +4,8 @@
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 
+use crate::methods::{Saved, Saver};
+use crate::security_log::Origin;
 use crate::sudo::{self, Sudo};
 use crate::{AuthenticationUser, LinkLifetime, MagicLink, Methods, TwoFactor, toast};
 
@@ -32,20 +34,20 @@ pub struct Settings {
 }
 
 impl Settings {
-    fn methods(&self, current: Methods) -> Methods {
+    fn methods(&self, stored: Methods) -> Methods {
         Methods::default()
             .with_email_verification(self.email_verification)
             .with_registration(self.registration)
             .with_password_reset(self.password_reset)
             .with_two_factor(self.two_factor)
             .with_managers_need_second_factor(self.managers_need_second_factor)
-            .with_magic_link(self.magic_link.unwrap_or(current.magic_link()))
+            .with_magic_link(self.magic_link.unwrap_or(stored.magic_link()))
             // `between(5, 15)` lets only a lifetime through, so the fallback is never taken.
-            .with_magic_link_minutes(self.magic_link_minutes.map_or(current.magic_link_minutes(), |minutes| {
+            .with_magic_link_minutes(self.magic_link_minutes.map_or(stored.magic_link_minutes(), |minutes| {
                 LinkLifetime::minutes(minutes).unwrap_or(LinkLifetime::RECOMMENDED)
             }))
             .with_new_device_mail(self.new_device_mail)
-            .with_passkeys(self.passkeys.unwrap_or(current.passkeys()))
+            .with_passkeys(self.passkeys.unwrap_or(stored.passkeys()))
     }
 }
 
@@ -102,12 +104,16 @@ pub async fn update<U: AuthenticationUser>(
     settings: ValidRequest<Settings>,
 ) -> laravel::Result<Response> {
     let request = settings.request();
-    let current = Methods::current().await?;
-    let methods = settings.methods(current);
-    match Sudo::current(&session, &*user) {
-        Some(sudo) => methods.save(&sudo, request).await?,
-        None if methods.loosens(&current).is_empty() => methods.save_without_sudo().await?,
-        None => return sudo::required(request),
+    let saver = match Sudo::current(&session, &*user) {
+        Some(sudo) => Saver::Confirmed {
+            by: sudo.user().auth_id(),
+            origin: Origin::of(request),
+        },
+        None => Saver::Unconfirmed,
+    };
+    // Laid onto the settings as stored once held, so that what the form leaves out stays as another saved it.
+    if Methods::save_onto(|stored| settings.methods(stored), saver).await? == Saved::OpensWithoutSudo {
+        return sudo::required(request);
     }
 
     if request.wants_json() {

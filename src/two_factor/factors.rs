@@ -136,7 +136,16 @@ pub async fn enabled_since(user_ids: &[i64]) -> laravel::Result<HashMap<i64, Tim
 ///
 /// Fails when the settings or the account's permissions can't be read.
 pub async fn required_for<U: AuthenticationUser>(user: &U) -> laravel::Result<bool> {
-    let methods = Methods::current().await?;
+    required_by(Methods::current().await?, user).await
+}
+
+/// As [`required_for`], by the settings as stored at this moment: for a transaction that may be started over, which
+/// mustn't decide by what an earlier attempt remembered.
+pub(crate) async fn required_now<U: AuthenticationUser>(user: &U) -> laravel::Result<bool> {
+    required_by(Methods::stored_now().await?, user).await
+}
+
+async fn required_by<U: AuthenticationUser>(methods: Methods, user: &U) -> laravel::Result<bool> {
     if methods.two_factor() == TwoFactor::Required {
         return Ok(true);
     }

@@ -1,5 +1,6 @@
-use laravel::db;
-use laravel::feature::{self, flag};
+use laravel::config::features::Store as StoreKind;
+use laravel::db::{self, col};
+use laravel::feature::{self, Global, flag};
 use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde::de::DeserializeOwned;
@@ -385,58 +386,146 @@ impl Methods {
     /// Stores these settings, saved by the person who confirmed who they are with `sudo`, in one transaction with what
     /// it dispatches: [`SettingsChanged`] when they differ, and for each change that opens something an entry in their
     /// security log and [`SettingLoosened`]. The transaction holds their account first, as every change to it does: the
-    /// entry needs its row, and a change of theirs at the same moment can store the settings' first read.
+    /// entry needs its row. Then it holds the stored settings, as every save does, and compares with them as they are
+    /// stored then, not as the request read them before: a save at the same moment waits, and a change that opens what
+    /// the other just closed is logged as such. A feature store outside the database, such as `memory`, has nothing to
+    /// hold: there two saves at the same moment aren't held apart.
     ///
     /// # Errors
     ///
     /// [`PASSKEYS_UNAVAILABLE`] on `passkeys` for switching passkeys on while `APP_URL` can't
     /// have them, and `passkeys::NEED_SERVER_SESSIONS` while sessions are kept in their cookie; when the feature store
-    /// can't be read or written.
+    /// can't be read or written, or when the database can't hold the account or the settings, such as for a deadlock
+    /// or a lock it waited too long for.
     pub async fn save<U: AuthenticationUser>(self, sudo: &Sudo<'_, U>, request: &Request) -> laravel::Result<()> {
-        let by = sudo.user().auth_id();
-        let origin = Origin::of(request);
-        // Not started over after a deadlock: the request remembers the settings it read and wrote, so a second try would
-        // find them stored already and save them without the log entry and the events.
-        db::transaction(async |_| {
-            crate::account_lock::hold(by).await?;
-            let before = Self::current().await?;
-            let opened = self.loosens(&before);
-            self.store(&before).await?;
+        let saver = Saver::Confirmed {
+            by: sudo.user().auth_id(),
+            origin: Origin::of(request),
+        };
+        Self::save_onto(|_| self, saver).await?;
 
-            for what in opened {
-                tracing::warn!(by, ?what, "A sign-in setting was opened.");
-                security_log::record(by, Kind::SettingLoosened, &origin).await?;
-                SettingLoosened { what, by }.dispatch().await?;
-            }
-
-            Ok(())
-        })
-        .await
+        Ok(())
     }
 
     /// Stores these settings when nobody confirmed who they are, such as for a request with an API token: only when
-    /// they open nothing (OWASP ASVS 6.1.3). A stolen token can make sign-in stricter, never weaker. When they differ,
-    /// [`SettingsChanged`] is dispatched in the same transaction.
+    /// they open nothing (OWASP ASVS 6.1.3), compared with the settings as they are stored once held, as
+    /// [`save`](Self::save) holds them. A stolen token can make sign-in stricter, never weaker, not even by saving
+    /// settings it read before another saved stricter ones. When they differ, [`SettingsChanged`] is dispatched in the
+    /// same transaction.
     ///
     /// # Errors
     ///
     /// `403` with [`LOOSENING_NEEDS_SUDO`] for a change that opens something, and nothing is stored;
     /// [`PASSKEYS_UNAVAILABLE`] on `passkeys` for switching passkeys on while `APP_URL` can't have
-    /// them, and `passkeys::NEED_SERVER_SESSIONS` while sessions are kept in their cookie; or when the feature store
-    /// can't be read or written.
+    /// them, and `passkeys::NEED_SERVER_SESSIONS` while sessions are kept in their cookie; when the feature store
+    /// can't be read or written, or the database can't hold the settings.
     pub async fn save_without_sudo(self) -> laravel::Result<()> {
+        match Self::save_onto(|_| self, Saver::Unconfirmed).await? {
+            Saved::Stored => Ok(()),
+            Saved::OpensWithoutSudo => Err(laravel::abort_with(
+                403,
+                crate::translated("authentication_loosening_needs_sudo", LOOSENING_NEEDS_SUDO),
+            )),
+        }
+    }
+
+    /// Stores what `change` makes of the settings as they are stored, once held; refused when it opens something and
+    /// nobody confirmed who they are.
+    ///
+    /// The settings are stored before the transaction, so that there is a row to hold: then two saves take turns, also
+    /// when none was ever stored. On MySQL and MariaDB nothing is read in the transaction before the settings are
+    /// held, so the read of them is its first and sees what the last save committed.
+    ///
+    /// Not started over after a deadlock: the request remembers the settings it wrote, and what dispatches its events
+    /// can't be told apart from a second try.
+    pub(crate) async fn save_onto(change: impl FnOnce(Self) -> Self, saver: Saver) -> laravel::Result<Saved> {
+        Self::current().await?;
         db::transaction(async |_| {
-            let before = Self::current().await?;
-            if !self.loosens(&before).is_empty() {
-                return Err(laravel::abort_with(
-                    403,
-                    crate::translated("authentication_loosening_needs_sudo", LOOSENING_NEEDS_SUDO),
-                ));
+            if let Saver::Confirmed { by, .. } = &saver {
+                crate::account_lock::hold(*by).await?;
+            }
+            let before = Self::held().await?;
+            let after = change(before);
+            let opened = after.loosens(&before);
+            let (by, origin) = match &saver {
+                Saver::Confirmed { by, origin } => (*by, origin),
+                Saver::Unconfirmed if opened.is_empty() => {
+                    after.store(&before).await?;
+                    return Ok(Saved::Stored);
+                }
+                Saver::Unconfirmed => return Ok(Saved::OpensWithoutSudo),
+            };
+            after.store(&before).await?;
+
+            for what in opened {
+                tracing::warn!(by, ?what, "A sign-in setting was opened.");
+                security_log::record(by, Kind::SettingLoosened, origin).await?;
+                SettingLoosened { what, by }.dispatch().await?;
             }
 
-            self.store(&before).await
+            Ok(Saved::Stored)
         })
         .await
+    }
+
+    /// The settings as stored, held until the transaction ends, so that every save after waits for it.
+    ///
+    /// The `database` feature store keeps them in a row of its table, which this holds. Another store, such as the
+    /// `memory` one for tests, has no row to hold: there two saves at the same moment aren't held apart, and the
+    /// settings are those the request read.
+    async fn held() -> laravel::Result<Self> {
+        let Some(rows) = feature_rows() else {
+            return Self::current().await;
+        };
+        let stored: Option<String> = rows
+            .filter(col("name").eq(METHODS) & col("scope").eq(Global.feature_key().as_str()))
+            .lock_for_update()
+            .value("value")
+            .await?;
+
+        // Stored before the transaction began: gone since, they were stored once.
+        Ok(Self::from_store(stored.as_deref(), true))
+    }
+
+    /// The settings as the `database` feature store has them at this moment, not as the request read them before;
+    /// with another store those the request read.
+    ///
+    /// For a decision in a transaction that may be started over: what an attempt read through
+    /// [`current`](Self::current) stays remembered after its rollback. It writes nothing, also where nothing is stored.
+    ///
+    /// # Errors
+    ///
+    /// When the feature store can't be read.
+    pub(crate) async fn stored_now() -> laravel::Result<Self> {
+        let Some(rows) = feature_rows() else {
+            return Self::current().await;
+        };
+        let stored: Vec<(String, String)> = rows
+            .filter(col("name").is_in([METHODS, METHODS_STORED]) & col("scope").eq(Global.feature_key().as_str()))
+            .select(["name", "value"])
+            .get()
+            .await?;
+        let value_of = |name: &str| {
+            stored
+                .iter()
+                .find(|(stored_name, _)| stored_name == name)
+                .map(|(_, value)| value.as_str())
+        };
+
+        Ok(Self::from_store(
+            value_of(METHODS),
+            value_of(METHODS_STORED) == Some("true"),
+        ))
+    }
+
+    /// The settings from the text the feature store keeps, as [`current`](Self::current) reads them: none stored are
+    /// the defaults, unless they were `stored_once`, and anything that isn't JSON closes everything.
+    fn from_store(stored: Option<&str>, stored_once: bool) -> Self {
+        match stored {
+            Some(text) => Self::read(serde_json::from_str(text).ok()),
+            None if stored_once => Self::read(Some(Value::from(UNREADABLE))),
+            None => Self::read(Some(Value::Object(Map::new()))),
+        }
     }
 
     /// Stores these settings in place of `before` and dispatches [`SettingsChanged`] if they differ; inside the
@@ -616,6 +705,37 @@ impl Entries<'_> {
             unreadable
         })
     }
+}
+
+/// The name the feature store keeps the settings under.
+const METHODS: &str = "authentication_methods";
+
+/// The name the feature store keeps [`methods_stored`] under.
+const METHODS_STORED: &str = "authentication_methods_stored";
+
+/// The rows of the `database` feature store, on its connection; `None` for another store.
+fn feature_rows() -> Option<db::Builder> {
+    let config = &laravel::config().features;
+
+    (config.store == StoreKind::Database)
+        .then(|| db::table(config.table.as_str()).when_some(config.connection.clone(), db::Builder::connection))
+}
+
+/// Who saves the settings.
+pub(crate) enum Saver {
+    /// The person who confirmed who they are, from where their request came.
+    Confirmed { by: i64, origin: Origin },
+    /// Nobody confirmed who they are, such as for a request with an API token.
+    Unconfirmed,
+}
+
+/// What became of a save.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Saved {
+    /// The settings are stored.
+    Stored,
+    /// Nothing is stored: the change opens something, and nobody confirmed who they are.
+    OpensWithoutSudo,
 }
 
 /// What takes the place of settings that were stored once but can't be read now, closing them until they are saved.
