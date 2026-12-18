@@ -46,7 +46,8 @@ impl Factors {
 pub(crate) async fn factors(user_id: i64) -> laravel::Result<Factors> {
     let row = db::query!(
         "SELECT
-            (SELECT count(*) FROM authentication_two_factor WHERE user_id = {user_id} AND confirmed_at IS NOT NULL) AS app,
+            (SELECT count(*) FROM authentication_two_factor
+                WHERE user_id = {user_id} AND confirmed_at IS NOT NULL) AS app,
             (SELECT count(*) FROM authentication_passkeys WHERE user_id = {user_id}) AS passkeys"
     )
     .select_one()
