@@ -4,6 +4,26 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## Unreleased
+
+### Added
+
+- `Methods::update` and `Methods::update_without_sudo` store what a closure makes of the sign-in settings as they are
+  stored once held, and return what they stored. Two changes of different settings at the same moment, such as two MCP
+  tools that each set one, both stay. With `save` and `save_without_sudo`, which store the settings as the request
+  read them, the later of the two put back what the earlier changed: logged as opening it after sudo, refused with
+  `403` without.
+
+### Upgrading
+
+Nothing to change. Code that reads `Methods::current`, changes some settings and saves them can move to
+`Methods::update_without_sudo(|held| …)`, or `Methods::update(|held| …, &sudo, &request)`, so that it keeps what
+another save changed meanwhile.
+
+### Documentation
+
+- The guide's link to the licenses of the dependencies leads to its section again.
+
 ## 0.17.4 – 2026-12-18
 
 ### Documentation

@@ -402,7 +402,7 @@ impl Methods {
             by: sudo.user().auth_id(),
             origin: Origin::of(request),
         };
-        Self::save_onto(|_| self, saver).await?;
+        Self::save_onto(|_| self, saver).await?.or_needs_sudo()?;
 
         Ok(())
     }
@@ -420,13 +420,44 @@ impl Methods {
     /// them, and `passkeys::NEED_SERVER_SESSIONS` while sessions are kept in their cookie; when the feature store
     /// can't be read or written, or the database can't hold the settings.
     pub async fn save_without_sudo(self) -> laravel::Result<()> {
-        match Self::save_onto(|_| self, Saver::Unconfirmed).await? {
-            Saved::Stored => Ok(()),
-            Saved::OpensWithoutSudo => Err(laravel::abort_with(
-                403,
-                crate::translated("authentication_loosening_needs_sudo", LOOSENING_NEEDS_SUDO),
-            )),
-        }
+        Self::save_onto(|_| self, Saver::Unconfirmed).await?.or_needs_sudo()?;
+
+        Ok(())
+    }
+
+    /// Stores what `change` makes of the settings as they are stored, once held, saved by the person who confirmed who
+    /// they are with `sudo`; returns what it stored. As [`save`](Self::save), with one difference: `change` sees the
+    /// settings another save stored while this one waited, so that a change of one setting keeps what that save did
+    /// to the others. Two saves at the same moment that change different settings both stay.
+    ///
+    /// # Errors
+    ///
+    /// As [`save`](Self::save).
+    pub async fn update<U: AuthenticationUser>(
+        change: impl FnOnce(Self) -> Self,
+        sudo: &Sudo<'_, U>,
+        request: &Request,
+    ) -> laravel::Result<Self> {
+        let saver = Saver::Confirmed {
+            by: sudo.user().auth_id(),
+            origin: Origin::of(request),
+        };
+
+        Self::save_onto(change, saver).await?.or_needs_sudo()
+    }
+
+    /// Stores what `change` makes of the settings as they are stored, once held, when nobody confirmed who they are,
+    /// such as for a request with an API token; returns what it stored. As
+    /// [`save_without_sudo`](Self::save_without_sudo), with one difference: `change` sees the settings another save
+    /// stored while this one waited. Two tokens that make different settings stricter at the same moment both stay,
+    /// where with `save_without_sudo` the later would put back what it read before and be refused.
+    ///
+    /// # Errors
+    ///
+    /// As [`save_without_sudo`](Self::save_without_sudo): `403` with [`LOOSENING_NEEDS_SUDO`] when what `change` makes
+    /// opens something, and nothing is stored.
+    pub async fn update_without_sudo(change: impl FnOnce(Self) -> Self) -> laravel::Result<Self> {
+        Self::save_onto(change, Saver::Unconfirmed).await?.or_needs_sudo()
     }
 
     /// Stores what `change` makes of the settings as they are stored, once held; refused when it opens something and
@@ -451,7 +482,7 @@ impl Methods {
                 Saver::Confirmed { by, origin } => (*by, origin),
                 Saver::Unconfirmed if opened.is_empty() => {
                     after.store(&before).await?;
-                    return Ok(Saved::Stored);
+                    return Ok(Saved::Stored(after));
                 }
                 Saver::Unconfirmed => return Ok(Saved::OpensWithoutSudo),
             };
@@ -463,7 +494,7 @@ impl Methods {
                 SettingLoosened { what, by }.dispatch().await?;
             }
 
-            Ok(Saved::Stored)
+            Ok(Saved::Stored(after))
         })
         .await
     }
@@ -732,10 +763,23 @@ pub(crate) enum Saver {
 /// What became of a save.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Saved {
-    /// The settings are stored.
-    Stored,
+    /// These settings are stored.
+    Stored(Methods),
     /// Nothing is stored: the change opens something, and nobody confirmed who they are.
     OpensWithoutSudo,
+}
+
+impl Saved {
+    /// The stored settings, or `403` with [`LOOSENING_NEEDS_SUDO`] when nothing is stored.
+    fn or_needs_sudo(self) -> laravel::Result<Methods> {
+        match self {
+            Self::Stored(stored) => Ok(stored),
+            Self::OpensWithoutSudo => Err(laravel::abort_with(
+                403,
+                crate::translated("authentication_loosening_needs_sudo", LOOSENING_NEEDS_SUDO),
+            )),
+        }
+    }
 }
 
 /// What takes the place of settings that were stored once but can't be read now, closing them until they are saved.

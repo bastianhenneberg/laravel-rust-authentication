@@ -13,7 +13,7 @@
 
 | Feature | Default | What it does |
 | --- | --- | --- |
-| `passkeys` | yes | Passkeys, through `webauthn-rs`, which brings five crates under MPL-2.0 (see [License](#license)). Without it the package has no passkey routes, the pages show none, the settings can't switch them on, and a passkey left from a build with them counts for nothing. Its tables stay, so switching the feature off or on needs no migration and loses nothing. |
+| `passkeys` | yes | Passkeys, through `webauthn-rs`, which brings five crates under MPL-2.0 (see [Licenses of dependencies](#licenses-of-dependencies)). Without it the package has no passkey routes, the pages show none, the settings can't switch them on, and a passkey left from a build with them counts for nothing. Its tables stay, so switching the feature off or on needs no migration and loses nothing. |
 | `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
 | `typescript` | no | `ts_rs::TS` for the types the routes answer with, prefixed `Authentication`, for an application that writes its own pages against the JSON. `ui` brings it along. |
 | `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.11: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
@@ -297,6 +297,21 @@ The package relies on your application for these:
 - A list of accounts reads who has a second factor with `two_factor::enabled_since`, in one query. A tool no browser
   uses, such as one for MCP, reads `two_factor::status_of` and `devices::list`: the status without the secret of a
   waiting setup, the devices without one of them being this browser. Changing them stays in the browser, after sudo.
+- Change some of the sign-in settings, such as those a tool for MCP was given, with
+  `Methods::update_without_sudo`, or with `Methods::update` after sudo. Its closure gets the settings as they are
+  stored once held, so that two changes of different settings at the same moment both stay. `save` and
+  `save_without_sudo` store every setting as the request read it, and so put back what another saved since:
+
+  ```rust,no_run
+  # async fn example() -> laravel::Result<()> {
+  use laravel_rust_authentication::{Methods, TwoFactor};
+
+  let stored = Methods::update_without_sudo(|held| held.with_two_factor(TwoFactor::Required)).await?;
+  # let _ = stored;
+  # Ok(())
+  # }
+  # fn main() {}
+  ```
 
 # 6. Switch it on
 
@@ -424,7 +439,8 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   resetting by mail switched back on, and the mail on a new device switched off, the owner's warning before an attack.
   `Methods::save` stores them after the saver's sudo and logs each change that opens something (`SettingLoosened`);
   `Methods::save_without_sudo`, for an API token, stores only what opens nothing and refuses the rest with `403` (OWASP
-  ASVS 6.1.3). The second factor can't be off while the managers need one: that would leave them nowhere to set it up,
+  ASVS 6.1.3). `Methods::update` and `Methods::update_without_sudo` do the same with a change of the settings as they
+  are stored once held, so that a change of one setting keeps what another saved meanwhile. The second factor can't be off while the managers need one: that would leave them nowhere to set it up,
   so `store` refuses it with `422`, and a stored setting like that is taken as optional.
 - **A forgotten password.** `POST /forgot-password` mails a link, the same answer for every address and as fast: the
   account is looked up and the mail queued after the answer went out; `PUT /reset-password` sets the new password with

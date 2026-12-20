@@ -356,6 +356,36 @@ async fn two_factor_required_by_token() -> laravel::Result<StatusCode> {
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A settings page of the application that changes one setting after sudo: it closes resetting by mail, keeping what
+/// another save stored while it waited.
+async fn password_reset_off_onto_held(
+    user: Authenticated<User>,
+    session: Session,
+    request: Request,
+) -> laravel::Result<StatusCode> {
+    let Some(sudo) = Sudo::current(&session, &*user) else {
+        return Ok(StatusCode::LOCKED);
+    };
+    Methods::update(|held| held.with_password_reset(false), &sudo, &request).await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// An API tool of the application that changes one setting: it requires a second factor of everyone, keeping what
+/// another save stored while it waited.
+async fn two_factor_required_onto_held() -> laravel::Result<StatusCode> {
+    Methods::update_without_sudo(|held| held.with_two_factor(TwoFactor::Required)).await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// An API tool of the application that changes one setting: it closes resetting by mail.
+async fn password_reset_off_onto_held_by_token() -> laravel::Result<StatusCode> {
+    Methods::update_without_sudo(|held| held.with_password_reset(false)).await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// The provider of the test application; it asks no breach service, so no test goes onto the network unfaked.
 pub fn provider() -> AuthenticationServiceProvider<User> {
     AuthenticationServiceProvider::<User>::new()
@@ -431,6 +461,18 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
                     .middleware(Authenticate);
                 route
                     .post("/api-tool/settings/two-factor-required", two_factor_required_by_token)
+                    .middleware(Authenticate);
+                route
+                    .post("/settings/held/password-reset-off", password_reset_off_onto_held)
+                    .middleware(Authenticate);
+                route
+                    .post("/api-tool/held/two-factor-required", two_factor_required_onto_held)
+                    .middleware(Authenticate);
+                route
+                    .post(
+                        "/api-tool/held/password-reset-off",
+                        password_reset_off_onto_held_by_token,
+                    )
                     .middleware(Authenticate);
                 route.get("/reports", reports).middleware(Authenticate);
                 route

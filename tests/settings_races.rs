@@ -12,8 +12,8 @@ use common::{PASSWORD, User};
 use laravel::db::{self, col};
 use laravel::testing::prelude::*;
 use laravel::testing::{TestRequest, TestResponse};
-use laravel_rust_authentication::Methods;
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::{Methods, TwoFactor};
 use serde_json::{Value, json};
 
 /// Every setting as the form sends them, with resetting by mail and the second factor as given.
@@ -179,10 +179,130 @@ async fn a_save_without_sudo_never_undoes_a_stricter_setting(_server: Applicatio
     refused.assert_forbidden();
     let methods = app.scope(Methods::current).await?;
     assert!(!methods.password_reset(), "resetting stays closed");
-    assert_eq!(methods.two_factor(), laravel_rust_authentication::TwoFactor::Optional);
+    assert_eq!(methods.two_factor(), TwoFactor::Optional);
     assert_eq!(opened_by(&app, "Ada").await?, 0);
 
     database.drop_now().await
+}
+
+// Two API tools change one setting each at the same moment, one waiting while the other saves: both changes stay,
+// as each lays its change onto the settings stored once held.
+#[laravel::test(app = own_database::database_server)]
+async fn two_updates_without_sudo_of_different_settings_both_stay(_server: Application) -> laravel::Result<()> {
+    if !with_row_locks()? {
+        return Ok(());
+    }
+    let (app, database) = own_database::on_own_database("settings_race_updates", &[]).await?;
+    let ada = app.scope(async || User::named("Ada").await).await?;
+    let signed_in = app
+        .post("/login")
+        .json(json!({ "email": ada.email, "password": PASSWORD }))
+        .await;
+
+    let (closed, required) = one_after_the_other(
+        &app,
+        app.post("/api-tool/held/password-reset-off")
+            .with_cookies_from(&signed_in)
+            .json(json!({})),
+        app.post("/api-tool/held/two-factor-required")
+            .with_cookies_from(&signed_in)
+            .json(json!({})),
+    )
+    .await?;
+
+    closed.assert_no_content();
+    required.assert_no_content();
+    let methods = app.scope(Methods::current).await?;
+    assert!(!methods.password_reset(), "resetting stays closed");
+    assert_eq!(methods.two_factor(), TwoFactor::Required);
+
+    database.drop_now().await
+}
+
+// Ada closes resetting by mail after sudo while an API tool requires a second factor: both changes stay, and as
+// neither opens anything, nothing is logged as opened.
+#[laravel::test(app = own_database::database_server)]
+async fn an_update_after_sudo_keeps_what_another_saved_while_it_waited(_server: Application) -> laravel::Result<()> {
+    if !with_row_locks()? {
+        return Ok(());
+    }
+    let (app, database) = own_database::on_own_database("settings_race_update_sudo", &[]).await?;
+    let ada = with_sudo(&app, "Ada").await?;
+
+    let (required, closed) = one_after_the_other(
+        &app,
+        app.post("/api-tool/held/two-factor-required")
+            .with_cookies_from(&ada)
+            .json(json!({})),
+        app.post("/settings/held/password-reset-off")
+            .with_cookies_from(&ada)
+            .json(json!({})),
+    )
+    .await?;
+
+    required.assert_no_content();
+    closed.assert_no_content();
+    let methods = app.scope(Methods::current).await?;
+    assert!(!methods.password_reset(), "resetting is closed");
+    assert_eq!(
+        methods.two_factor(),
+        TwoFactor::Required,
+        "the second factor stays required"
+    );
+    assert_eq!(opened_by(&app, "Ada").await?, 0);
+
+    database.drop_now().await
+}
+
+// One request reads the settings, another requires a second factor, and then the first closes resetting by mail with
+// `update_without_sudo`: its change is laid onto what is stored then, so the second factor stays required. On every
+// database, SQLite too.
+#[laravel::test(app = common::create)]
+async fn an_update_changes_the_settings_stored_then_not_those_read_before(app: Application) -> laravel::Result<()> {
+    let ada = with_sudo(&app, "Ada").await?;
+
+    let stored = app
+        .scope(async || {
+            Methods::current().await?;
+            app.post("/api-tool/held/two-factor-required")
+                .with_cookies_from(&ada)
+                .json(json!({}))
+                .await
+                .assert_no_content();
+
+            Methods::update_without_sudo(|held| held.with_password_reset(false)).await
+        })
+        .await?;
+
+    assert!(!stored.password_reset());
+    assert_eq!(
+        stored.two_factor(),
+        TwoFactor::Required,
+        "what it returns is what it stored"
+    );
+    assert_eq!(app.scope(Methods::current).await?, stored);
+
+    Ok(())
+}
+
+// An update without sudo that opens something is refused, and stores nothing.
+#[laravel::test(app = common::create)]
+async fn an_update_without_sudo_that_opens_something_is_refused(app: Application) -> laravel::Result<()> {
+    app.scope(async || {
+        Methods::update_without_sudo(|held| held.with_password_reset(false))
+            .await
+            .map(|_| ())
+    })
+    .await?;
+
+    let refused = app
+        .scope(async || Methods::update_without_sudo(|held| held.with_password_reset(true)).await)
+        .await;
+
+    assert_eq!(refused.map_err(|error| error.status().as_u16()), Err(403));
+    assert!(!app.scope(Methods::current).await?.password_reset());
+
+    Ok(())
 }
 
 // One request reads the settings, another closes resetting by mail, and then the first saves what it read with only
@@ -201,7 +321,7 @@ async fn a_save_compares_with_the_settings_stored_then_not_those_read_before(app
                 .assert_no_content();
 
             read_before
-                .with_two_factor(laravel_rust_authentication::TwoFactor::Required)
+                .with_two_factor(TwoFactor::Required)
                 .save_without_sudo()
                 .await
         })
