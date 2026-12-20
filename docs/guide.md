@@ -440,8 +440,9 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   `Methods::save` stores them after the saver's sudo and logs each change that opens something (`SettingLoosened`);
   `Methods::save_without_sudo`, for an API token, stores only what opens nothing and refuses the rest with `403` (OWASP
   ASVS 6.1.3). `Methods::update` and `Methods::update_without_sudo` do the same with a change of the settings as they
-  are stored once held, so that a change of one setting keeps what another saved meanwhile. The second factor can't be off while the managers need one: that would leave them nowhere to set it up,
-  so `store` refuses it with `422`, and a stored setting like that is taken as optional.
+  are stored once held, so that a change of one setting keeps what another saved meanwhile. The second factor can't be
+  off while the managers need one: that would leave them nowhere to set it up, so `store` refuses it with `422`, and a
+  stored setting like that is taken as optional.
 - **A forgotten password.** `POST /forgot-password` mails a link, the same answer for every address and as fast: the
   account is looked up and the mail queued after the answer went out; `PUT /reset-password` sets the new password with
   it. The link carries its token and the address in the fragment (`/reset-password#token=…&email=…`), which no browser
