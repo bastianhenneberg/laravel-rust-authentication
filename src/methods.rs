@@ -430,6 +430,8 @@ impl Methods {
     /// settings another save stored while this one waited, so that a change of one setting keeps what that save did
     /// to the others. Two saves at the same moment that change different settings both stay.
     ///
+    /// `change` runs once, while the settings are held: a save isn't started over after a deadlock, it fails.
+    ///
     /// # Errors
     ///
     /// As [`save`](Self::save).
@@ -451,6 +453,8 @@ impl Methods {
     /// [`save_without_sudo`](Self::save_without_sudo), with one difference: `change` sees the settings another save
     /// stored while this one waited. Two tokens that make different settings stricter at the same moment both stay,
     /// where with `save_without_sudo` the later would put back what it read before and be refused.
+    ///
+    /// `change` runs once, while the settings are held: a save isn't started over after a deadlock, it fails.
     ///
     /// # Errors
     ///
