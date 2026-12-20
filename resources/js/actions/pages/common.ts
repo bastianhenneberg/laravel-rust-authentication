@@ -99,6 +99,22 @@ export const overwrite = $action<void, ['post']>({
     segments: ['overwrite'],
 });
 
+/** `POST /settings/held/password-reset-off`: `pages::common::password_reset_off_onto_held` */
+export const passwordResetOffOntoHeld = $action<void, ['post']>({
+    handler: 'pages::common::password_reset_off_onto_held',
+    methods: ['post'],
+    uri: '/settings/held/password-reset-off',
+    segments: ['settings', 'held', 'password-reset-off'],
+});
+
+/** `POST /api-tool/held/password-reset-off`: `pages::common::password_reset_off_onto_held_by_token` */
+export const passwordResetOffOntoHeldByToken = $action<void, ['post']>({
+    handler: 'pages::common::password_reset_off_onto_held_by_token',
+    methods: ['post'],
+    uri: '/api-tool/held/password-reset-off',
+    segments: ['api-tool', 'held', 'password-reset-off'],
+});
+
 /** `GET|HEAD /recovery-code`: `pages::common::recovery_code` */
 export const recoveryCode = $action<void, ['get', 'head']>({
     handler: 'pages::common::recovery_code',
@@ -123,6 +139,14 @@ export const twoFactorRequiredByToken = $action<void, ['post']>({
     segments: ['api-tool', 'settings', 'two-factor-required'],
 });
 
+/** `POST /api-tool/held/two-factor-required`: `pages::common::two_factor_required_onto_held` */
+export const twoFactorRequiredOntoHeld = $action<void, ['post']>({
+    handler: 'pages::common::two_factor_required_onto_held',
+    methods: ['post'],
+    uri: '/api-tool/held/two-factor-required',
+    segments: ['api-tool', 'held', 'two-factor-required'],
+});
+
 /** `GET|HEAD|POST /two-factor-setup`: `pages::common::two_factor_setup` */
 export const twoFactorSetup = $action<void, ['get', 'head', 'post']>({
     handler: 'pages::common::two_factor_setup',
@@ -139,4 +163,4 @@ export const whyTwoFactor = $action<void, ['get', 'head']>({
     segments: ['why-two-factor'],
 });
 
-export default { appTakenAway, around, confirmedAddress, createKey, devtoolsLauncher, firstPasswordLink, home, managersRuleOff, managersRuleOffByToken, marked, moved, overwrite, recoveryCode, reports, twoFactorRequiredByToken, twoFactorSetup, whyTwoFactor };
+export default { appTakenAway, around, confirmedAddress, createKey, devtoolsLauncher, firstPasswordLink, home, managersRuleOff, managersRuleOffByToken, marked, moved, overwrite, passwordResetOffOntoHeld, passwordResetOffOntoHeldByToken, recoveryCode, reports, twoFactorRequiredByToken, twoFactorRequiredOntoHeld, twoFactorSetup, whyTwoFactor };
