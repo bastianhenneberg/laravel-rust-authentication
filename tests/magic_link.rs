@@ -1047,14 +1047,25 @@ async fn tries_that_count_past_the_hundredth_together_record_the_stop_once(app: 
         .bind(ada.id)
         .statement()
         .await?;
+    // The test runs on one connection, which the hundredth holds: the tries wait for it, and count once it commits.
+    let (started, finished) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let tries = laravel::task::map(0..5, 5, async |_| {
-        Ok::<_, laravel::Error>(type_code(&app, Some(&asked), &wrong).await.status())
+        started.fetch_add(1, Ordering::SeqCst);
+        let status = type_code(&app, Some(&asked), &wrong).await.status();
+        finished.fetch_add(1, Ordering::SeqCst);
+        Ok::<_, laravel::Error>(status)
     });
     let counted = async {
-        laravel::task::sleep(300.milliseconds()).await;
-        hundredth.commit().await
+        while started.load(Ordering::SeqCst) < 5 {
+            laravel::task::sleep(5.milliseconds()).await;
+        }
+        let behind = finished.load(Ordering::SeqCst) == 0;
+        hundredth.commit().await?;
+        Ok::<_, laravel::Error>(behind)
     };
-    laravel::task::try_join!(tries, counted)?;
+    let (_, behind) = laravel::task::try_join!(tries, counted)?;
+
+    assert!(behind, "all five tries waited behind the hundredth");
 
     let stops = kinds_of(&ada)
         .await?

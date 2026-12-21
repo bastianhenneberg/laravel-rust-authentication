@@ -2235,6 +2235,7 @@ async fn switching_off_after_a_deadlock(database: &str, cache: &str) -> laravel:
 
     // The test holds the app's row; the request holds the handle and waits for that row; the test then waits for the
     // handle. Postgres cancels the request, which waited first.
+    let holding = AtomicBool::new(false);
     let crossed = app.scope(async || {
         db::transaction(async |_| {
             db::table("authentication_two_factor")
@@ -2243,6 +2244,7 @@ async fn switching_off_after_a_deadlock(database: &str, cache: &str) -> laravel:
                 .lock_for_update()
                 .get::<(i64,)>()
                 .await?;
+            holding.store(true, Ordering::SeqCst);
             own_database::wait_for_lock_waits(1).await?;
             db::table("authentication_passkey_handles")
                 .filter(col("user_id").eq(ada.id))
@@ -2255,7 +2257,9 @@ async fn switching_off_after_a_deadlock(database: &str, cache: &str) -> laravel:
         .await
     });
     let switched_off = async {
-        laravel::task::sleep(50.milliseconds()).await;
+        while !holding.load(Ordering::SeqCst) {
+            laravel::task::sleep(5.milliseconds()).await;
+        }
         app.delete("/profile/two-factor")
             .with_cookies_from(&session)
             .json(json!({}))
@@ -2311,6 +2315,7 @@ async fn removing_the_last_passkey_after_a_deadlock(database: &str, cache: &str)
 
     // The test holds the recovery codes; the request holds the handle and waits for the codes; the test then waits for
     // the handle. Postgres cancels the request, which waited first.
+    let holding = AtomicBool::new(false);
     let crossed = app.scope(async || {
         db::transaction(async |_| {
             db::table("authentication_recovery_codes")
@@ -2319,6 +2324,7 @@ async fn removing_the_last_passkey_after_a_deadlock(database: &str, cache: &str)
                 .lock_for_update()
                 .get::<(i64,)>()
                 .await?;
+            holding.store(true, Ordering::SeqCst);
             own_database::wait_for_lock_waits(1).await?;
             db::table("authentication_passkey_handles")
                 .filter(col("user_id").eq(ada.id))
@@ -2331,7 +2337,9 @@ async fn removing_the_last_passkey_after_a_deadlock(database: &str, cache: &str)
         .await
     });
     let removed = async {
-        laravel::task::sleep(50.milliseconds()).await;
+        while !holding.load(Ordering::SeqCst) {
+            laravel::task::sleep(5.milliseconds()).await;
+        }
         app.delete(format!("/profile/passkeys/{}", added.json()["id"]))
             .with_cookies_from(&session)
             .json(json!({}))
