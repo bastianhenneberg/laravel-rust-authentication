@@ -115,6 +115,14 @@ export const passwordResetOffOntoHeldByToken = $action<void, ['post']>({
     segments: ['api-tool', 'held', 'password-reset-off'],
 });
 
+/** `POST /settings/held/password-reset-on`: `pages::common::password_reset_on_onto_held` */
+export const passwordResetOnOntoHeld = $action<void, ['post']>({
+    handler: 'pages::common::password_reset_on_onto_held',
+    methods: ['post'],
+    uri: '/settings/held/password-reset-on',
+    segments: ['settings', 'held', 'password-reset-on'],
+});
+
 /** `GET|HEAD /recovery-code`: `pages::common::recovery_code` */
 export const recoveryCode = $action<void, ['get', 'head']>({
     handler: 'pages::common::recovery_code',
@@ -163,4 +171,4 @@ export const whyTwoFactor = $action<void, ['get', 'head']>({
     segments: ['why-two-factor'],
 });
 
-export default { appTakenAway, around, confirmedAddress, createKey, devtoolsLauncher, firstPasswordLink, home, managersRuleOff, managersRuleOffByToken, marked, moved, overwrite, passwordResetOffOntoHeld, passwordResetOffOntoHeldByToken, recoveryCode, reports, twoFactorRequiredByToken, twoFactorRequiredOntoHeld, twoFactorSetup, whyTwoFactor };
+export default { appTakenAway, around, confirmedAddress, createKey, devtoolsLauncher, firstPasswordLink, home, managersRuleOff, managersRuleOffByToken, marked, moved, overwrite, passwordResetOffOntoHeld, passwordResetOffOntoHeldByToken, passwordResetOnOntoHeld, recoveryCode, reports, twoFactorRequiredByToken, twoFactorRequiredOntoHeld, twoFactorSetup, whyTwoFactor };

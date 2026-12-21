@@ -371,6 +371,21 @@ async fn password_reset_off_onto_held(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The settings page of the application, changing one setting after sudo: it opens resetting by mail again, keeping
+/// what another save stored while it waited.
+async fn password_reset_on_onto_held(
+    user: Authenticated<User>,
+    session: Session,
+    request: Request,
+) -> laravel::Result<StatusCode> {
+    let Some(sudo) = Sudo::current(&session, &*user) else {
+        return Ok(StatusCode::LOCKED);
+    };
+    Methods::update(|held| held.with_password_reset(true), &sudo, &request).await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// An API tool of the application that changes one setting: it requires a second factor of everyone, keeping what
 /// another save stored while it waited.
 async fn two_factor_required_onto_held() -> laravel::Result<StatusCode> {
@@ -464,6 +479,9 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
                     .middleware(Authenticate);
                 route
                     .post("/settings/held/password-reset-off", password_reset_off_onto_held)
+                    .middleware(Authenticate);
+                route
+                    .post("/settings/held/password-reset-on", password_reset_on_onto_held)
                     .middleware(Authenticate);
                 route
                     .post("/api-tool/held/two-factor-required", two_factor_required_onto_held)

@@ -365,6 +365,44 @@ async fn turning_the_manager_rule_off_needs_sudo_and_is_logged(app: Application)
     Ok(())
 }
 
+/// `Methods::update` after sudo logs and tells what opens, as `save` does, and nothing for what it closes.
+#[laravel::test(app = common::create)]
+async fn a_change_onto_the_held_settings_after_sudo_logs_what_it_opens(app: Application) -> laravel::Result<()> {
+    let ada = common::User::named("Ada").await?;
+    let sudo = signed_in_with_sudo(&app).await;
+    let events = event::fake();
+    let loosened = async || {
+        SecurityEvent::query()
+            .filter(SecurityEvent::kind.eq(Kind::SettingLoosened))
+            .filter(SecurityEvent::user_id.eq(ada.id))
+            .count()
+            .await
+    };
+
+    app.post("/settings/held/password-reset-off")
+        .with_cookies_from(&sudo)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+    assert!(!read(&app).await?.password_reset());
+    events.assert_not_dispatched::<SettingLoosened>();
+    assert_eq!(loosened().await?, 0, "closing logs nothing");
+
+    app.post("/settings/held/password-reset-on")
+        .with_cookies_from(&sudo)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+    assert!(read(&app).await?.password_reset());
+    events.assert_dispatched_times::<SettingLoosened>(1);
+    events.assert_dispatched_where::<SettingLoosened>(|event| {
+        event.what == Loosening::PasswordResetOn && event.by == ada.id
+    });
+    assert_eq!(loosened().await?, 1);
+
+    Ok(())
+}
+
 // A client written for 0.1.0 doesn't know the settings of the sign-in links: what it saves leaves them as they are.
 #[laravel::test(app = common::create)]
 async fn saving_without_the_sign_in_link_settings_keeps_them(app: Application) -> laravel::Result<()> {
