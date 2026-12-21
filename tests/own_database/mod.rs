@@ -88,10 +88,14 @@ fn driver() -> laravel::Result<Driver> {
     Ok(db::default_connection()?.driver())
 }
 
-/// Waits until `count` statements on this database wait for a lock, checking every 20 milliseconds, `tries` times at
-/// most. SQLite holds no rows and tells no one who waits: there it gives the requests a moment to read, the most
-/// that holding back a writer can do.
-pub async fn wait_for_lock_waits(count: i64, tries: usize) -> laravel::Result<()> {
+/// Waits until at least `count` statements on this database wait for a lock, and fails when they don't within ten
+/// seconds: a test that went on without them would prove nothing. SQLite holds no rows and tells no one who waits:
+/// there it gives the requests a moment to read, the most that holding back a writer can do.
+///
+/// Read outside the caller's transaction, so Postgres doesn't answer from the snapshot of its first read. On MySQL and
+/// MariaDB a prepared statement that waits for a row lock is in no lock table, only in the processlist as a statement
+/// that has run for a second.
+pub async fn wait_for_lock_waits(count: i64) -> laravel::Result<()> {
     let watching = db::default_connection()?.outside_transaction();
     let waiting = match watching.driver() {
         Driver::Postgres => {
@@ -102,17 +106,19 @@ pub async fn wait_for_lock_waits(count: i64, tries: usize) -> laravel::Result<()
             return Ok(());
         }
         _ => {
-            "SELECT count(*) FROM information_schema.innodb_trx JOIN information_schema.processlist \
-             ON processlist.id = innodb_trx.trx_mysql_thread_id \
-             WHERE innodb_trx.trx_state = 'LOCK WAIT' AND processlist.db = database()"
+            "SELECT count(*) FROM information_schema.processlist \
+             WHERE db = database() AND id <> connection_id() AND command IN ('Query', 'Execute') AND time >= 1"
         }
     };
-    for _ in 0..tries {
-        if watching.query(waiting).scalar::<i64>().await? == Some(count) {
-            break;
+    for _ in 0..500 {
+        if watching.query(waiting).scalar::<i64>().await? >= Some(count) {
+            return Ok(());
         }
         laravel::task::sleep(20.milliseconds()).await;
     }
 
-    Ok(())
+    Err(laravel::abort_with(
+        500,
+        format!("{count} statements never waited for a lock"),
+    ))
 }

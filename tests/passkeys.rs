@@ -1578,7 +1578,7 @@ async fn at_once(
                     .await?;
             }
             locked.store(true, Ordering::SeqCst);
-            own_database::wait_for_lock_waits(2, 100).await?;
+            own_database::wait_for_lock_waits(2).await?;
             Ok(())
         })
         .await
@@ -2243,7 +2243,7 @@ async fn switching_off_after_a_deadlock(database: &str, cache: &str) -> laravel:
                 .lock_for_update()
                 .get::<(i64,)>()
                 .await?;
-            own_database::wait_for_lock_waits(1, 100).await?;
+            own_database::wait_for_lock_waits(1).await?;
             db::table("authentication_passkey_handles")
                 .filter(col("user_id").eq(ada.id))
                 .select(["user_id"])
@@ -2319,7 +2319,7 @@ async fn removing_the_last_passkey_after_a_deadlock(database: &str, cache: &str)
                 .lock_for_update()
                 .get::<(i64,)>()
                 .await?;
-            own_database::wait_for_lock_waits(1, 100).await?;
+            own_database::wait_for_lock_waits(1).await?;
             db::table("authentication_passkey_handles")
                 .filter(col("user_id").eq(ada.id))
                 .select(["user_id"])
@@ -2638,21 +2638,27 @@ async fn the_console_waits_its_turn_behind_a_change_of_the_owner(_server: Applic
     app_on(&app, &session).await;
     let (holding, change_waits) = (AtomicBool::new(false), AtomicBool::new(false));
 
-    let held = app.scope(async || {
-        db::transaction(async |_| {
-            db::table("authentication_two_factor")
-                .filter(col("user_id").eq(ada.id))
-                .select(["user_id"])
-                .lock_for_update()
-                .get::<(i64,)>()
-                .await?;
-            holding.store(true, Ordering::SeqCst);
-            statements_waiting(1).await?;
-            change_waits.store(true, Ordering::SeqCst);
-            statements_waiting(2).await
-        })
-        .await
-    });
+    let held = async {
+        let held = app.scope(async || {
+            db::transaction(async |_| {
+                db::table("authentication_two_factor")
+                    .filter(col("user_id").eq(ada.id))
+                    .select(["user_id"])
+                    .lock_for_update()
+                    .get::<(i64,)>()
+                    .await?;
+                holding.store(true, Ordering::SeqCst);
+                own_database::wait_for_lock_waits(1).await?;
+                change_waits.store(true, Ordering::SeqCst);
+                own_database::wait_for_lock_waits(2).await
+            })
+            .await
+        });
+        let held = held.await;
+        // Also when the change never waited, so the command runs and the test ends with the holder's failure.
+        change_waits.store(true, Ordering::SeqCst);
+        held
+    };
     let off = async {
         while !holding.load(Ordering::SeqCst) {
             laravel::task::sleep(5.milliseconds()).await;
@@ -2684,32 +2690,6 @@ async fn the_console_waits_its_turn_behind_a_change_of_the_owner(_server: Applic
     assert_eq!(remembered.await?, 0);
 
     database.drop_now().await
-}
-
-/// Waits until `count` statements of other connections to this database have been running for 100 milliseconds,
-/// which here means waiting for a lock, or for two seconds.
-async fn statements_waiting(count: i64) -> laravel::Result<()> {
-    let watching = db::default_connection()?.outside_transaction();
-    let running = if watching.driver() == db::Driver::Postgres {
-        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
-    } else {
-        "SELECT count(*) FROM information_schema.processlist WHERE db = database() AND id <> connection_id() \
-         AND command <> 'Sleep' AND info IS NOT NULL"
-    };
-    let mut steady = 0;
-    for _ in 0..100 {
-        steady = if watching.query(running).scalar::<i64>().await? >= Some(count) {
-            steady + 1
-        } else {
-            0
-        };
-        if steady == 5 {
-            break;
-        }
-        laravel::task::sleep(20.milliseconds()).await;
-    }
-
-    Ok(())
 }
 
 // The database cancels the log entry of a loosened setting once, as it would for another request at the same moment,

@@ -74,22 +74,28 @@ async fn one_after_the_other(
     // Stored, so that there is a row to hold.
     app.scope(Methods::current).await?;
     let step = AtomicU8::new(0);
-    let held = app.scope(async || {
-        db::transaction(async |_| {
-            db::table("features")
-                .filter(col("name").eq("authentication_methods"))
-                .select(["name"])
-                .lock_for_update()
-                .get::<(String,)>()
-                .await?;
-            step.store(1, Ordering::SeqCst);
-            own_database::wait_for_lock_waits(1, 100).await?;
-            step.store(2, Ordering::SeqCst);
-            own_database::wait_for_lock_waits(2, 100).await?;
-            Ok(())
-        })
-        .await
-    });
+    let held = async {
+        let held = app.scope(async || {
+            db::transaction(async |_| {
+                db::table("features")
+                    .filter(col("name").eq("authentication_methods"))
+                    .select(["name"])
+                    .lock_for_update()
+                    .get::<(String,)>()
+                    .await?;
+                step.store(1, Ordering::SeqCst);
+                own_database::wait_for_lock_waits(1).await?;
+                step.store(2, Ordering::SeqCst);
+                own_database::wait_for_lock_waits(2).await?;
+                Ok(())
+            })
+            .await
+        });
+        let held = held.await;
+        // Also when `first` never waited, so `second` is sent and the test ends with the holder's failure.
+        step.store(2, Ordering::SeqCst);
+        held
+    };
     let at_step = async |at: u8, request: TestRequest| {
         while step.load(Ordering::SeqCst) < at {
             laravel::task::sleep(5.milliseconds()).await;
@@ -388,7 +394,7 @@ async fn a_save_by_an_account_deleted_while_it_waits_changes_nothing(_server: Ap
         db::transaction(async |_| {
             db::table("users").filter(col("name").eq("Ada")).delete().await?;
             deleting.store(1, Ordering::SeqCst);
-            own_database::wait_for_lock_waits(1, 100).await
+            own_database::wait_for_lock_waits(1).await
         })
         .await
     });

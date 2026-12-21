@@ -702,7 +702,7 @@ async fn while_the_password_changes(
                 .get::<(i64,)>()
                 .await?;
             locked.store(true, Ordering::SeqCst);
-            own_database::wait_for_lock_waits(1, 150).await?;
+            own_database::wait_for_lock_waits(1).await?;
             db::table("users")
                 .filter(col("id").eq(user_id))
                 .update(values! { password: password.as_str() })
