@@ -10,6 +10,9 @@ updates:
       # package asks for is a decision of its own.
       ignore:
           - dependency-name: 'laravel-rust-*'
+          # Checks an address as the framework does before sending, so it stays on the framework's version: raised
+          # alone, the two could take different addresses. It follows the framework.
+          - dependency-name: 'email_address'
       groups:
           cargo:
               update-types: [minor, patch]
