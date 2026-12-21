@@ -8,8 +8,8 @@ mod failing_log;
 mod mailed;
 mod own_database;
 mod signing_in;
+mod skipping;
 
-use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use authenticator::Authenticator;
@@ -2186,35 +2186,16 @@ async fn switching_off_again_after_a_deadlock_spends_one_set_of_a_memory_cache(
 }
 
 /// Whether the tests run on SQLite, the one database that cancels the later of two writers at once, which a test of
-/// a busy account needs. Elsewhere it says so on stderr, as [`on_postgres`] does.
+/// a busy account needs. Elsewhere it says so on stderr.
 fn on_sqlite() -> laravel::Result<bool> {
-    skipped_unless(db::default_connection()?.driver() == db::Driver::Sqlite, "SQLite")
-}
-
-/// Whether the database holds rows for a transaction, which a test of two changes taking turns needs: SQLite has no
-/// row locks. Elsewhere it says so on stderr, as [`on_postgres`] does.
-fn with_row_locks() -> laravel::Result<bool> {
-    skipped_unless(
-        db::default_connection()?.driver() != db::Driver::Sqlite,
-        "databases with row locks",
-    )
-}
-
-/// `runs`, saying on stderr, past the test harness's capture, that the test was skipped when it doesn't.
-fn skipped_unless(runs: bool, needs: &str) -> laravel::Result<bool> {
-    if !runs {
-        let test = std::thread::current().name().unwrap_or("a test").to_owned();
-        writeln!(std::io::stderr(), "skipped {test}: it runs on {needs} only")?;
-    }
-
-    Ok(runs)
+    skipping::skipped_unless(db::default_connection()?.driver() == db::Driver::Sqlite, "SQLite")
 }
 
 /// Whether the tests run on Postgres, the one database that cancels the transaction that waited first, which a test of
 /// a deadlock needs to know. Elsewhere it says so on stderr, past the test harness's capture, so a run there doesn't
 /// pass the test without anyone seeing that it checked nothing.
 fn on_postgres() -> laravel::Result<bool> {
-    skipped_unless(db::default_connection()?.driver() == db::Driver::Postgres, "Postgres")
+    skipping::skipped_unless(db::default_connection()?.driver() == db::Driver::Postgres, "Postgres")
 }
 
 async fn switching_off_after_a_deadlock(database: &str, cache: &str) -> laravel::Result<()> {
@@ -2627,7 +2608,7 @@ async fn the_console_says_so_when_the_account_stays_busy(_server: Application) -
 // holds the account first as well, and waits its turn.
 #[laravel::test(app = own_database::database_server)]
 async fn the_console_waits_its_turn_behind_a_change_of_the_owner(_server: Application) -> laravel::Result<()> {
-    if !with_row_locks()? {
+    if !skipping::with_row_locks()? {
         return Ok(());
     }
     let (app, database) = own_database::on_own_database(
@@ -2706,7 +2687,7 @@ async fn the_console_waits_its_turn_behind_a_change_of_the_owner(_server: Applic
 // the setting with its entry, or nothing.
 #[laravel::test(app = own_database::database_server)]
 async fn a_loosened_setting_stands_with_its_log_entry_or_not_at_all(_server: Application) -> laravel::Result<()> {
-    if !with_row_locks()? {
+    if !skipping::with_row_locks()? {
         return Ok(());
     }
     let driver = db::default_connection()?.driver();

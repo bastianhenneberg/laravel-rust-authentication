@@ -3,8 +3,8 @@
 
 mod common;
 mod own_database;
+mod skipping;
 
-use std::io::Write;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -108,27 +108,11 @@ async fn one_after_the_other(
     Ok((first, second))
 }
 
-/// Whether the database holds rows for a transaction: SQLite has no row locks, and starts each transaction only once
-/// the one before has ended. Elsewhere it says so on stderr, past the test
-/// harness's capture, so a run there doesn't pass the test without anyone seeing that it checked nothing.
-fn with_row_locks() -> laravel::Result<bool> {
-    if db::default_connection()?.driver() != db::Driver::Sqlite {
-        return Ok(true);
-    }
-    let test = std::thread::current().name().unwrap_or("a test").to_owned();
-    writeln!(
-        std::io::stderr(),
-        "skipped {test}: SQLite holds no rows, it runs transactions one at a time"
-    )?;
-
-    Ok(false)
-}
-
 // Ada closes resetting by mail; Bob, who read the settings before, saves them with resetting on. His save opens it
 // again, so it is logged as his.
 #[laravel::test(app = own_database::database_server)]
 async fn a_save_that_undoes_a_stricter_setting_is_logged_as_opening_it(_server: Application) -> laravel::Result<()> {
-    if !with_row_locks()? {
+    if !skipping::with_row_locks()? {
         return Ok(());
     }
     let (app, database) = own_database::on_own_database("settings_race_admins", &[]).await?;
@@ -160,7 +144,7 @@ async fn a_save_that_undoes_a_stricter_setting_is_logged_as_opening_it(_server: 
 // second factor required. That would open resetting again, so it is refused, and resetting stays closed.
 #[laravel::test(app = own_database::database_server)]
 async fn a_save_without_sudo_never_undoes_a_stricter_setting(_server: Application) -> laravel::Result<()> {
-    if !with_row_locks()? {
+    if !skipping::with_row_locks()? {
         return Ok(());
     }
     let (app, database) = own_database::on_own_database("settings_race_token", &[]).await?;
@@ -195,7 +179,7 @@ async fn a_save_without_sudo_never_undoes_a_stricter_setting(_server: Applicatio
 // as each lays its change onto the settings stored once held.
 #[laravel::test(app = own_database::database_server)]
 async fn two_updates_without_sudo_of_different_settings_both_stay(_server: Application) -> laravel::Result<()> {
-    if !with_row_locks()? {
+    if !skipping::with_row_locks()? {
         return Ok(());
     }
     let (app, database) = own_database::on_own_database("settings_race_updates", &[]).await?;
@@ -229,7 +213,7 @@ async fn two_updates_without_sudo_of_different_settings_both_stay(_server: Appli
 // neither opens anything, nothing is logged as opened.
 #[laravel::test(app = own_database::database_server)]
 async fn an_update_after_sudo_keeps_what_another_saved_while_it_waited(_server: Application) -> laravel::Result<()> {
-    if !with_row_locks()? {
+    if !skipping::with_row_locks()? {
         return Ok(());
     }
     let (app, database) = own_database::on_own_database("settings_race_update_sudo", &[]).await?;
@@ -343,7 +327,7 @@ async fn a_save_compares_with_the_settings_stored_then_not_those_read_before(app
 // on MySQL and MariaDB the read of the settings is then the transaction's first, and sees the last save.
 #[laravel::test(app = common::create)]
 async fn a_save_holds_the_account_then_the_settings(app: Application) -> laravel::Result<()> {
-    if !with_row_locks()? {
+    if !skipping::with_row_locks()? {
         return Ok(());
     }
     let ada = with_sudo(&app, "Ada").await?;
@@ -384,7 +368,7 @@ async fn a_save_holds_the_account_then_the_settings(app: Application) -> laravel
 // nothing, rather than storing the settings in the name of an account that is gone.
 #[laravel::test(app = own_database::database_server)]
 async fn a_save_by_an_account_deleted_while_it_waits_changes_nothing(_server: Application) -> laravel::Result<()> {
-    if !with_row_locks()? {
+    if !skipping::with_row_locks()? {
         return Ok(());
     }
     let (app, database) = own_database::on_own_database("settings_race_deleted", &[]).await?;
