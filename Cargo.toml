@@ -46,7 +46,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The framework checks a mail's addresses with these before sending (idna, email_address: MIT/Apache-2.0, both in its
 # tree already); `EmailAddress` takes exactly what it sends to. Its check isn't public in laravel-rust 0.4.
-email_address = "0.2"
+email_address = "0.3"
 idna = "1"
 # Encodes the address in a reset link's fragment (MIT/Apache-2.0, part of rust-url, in the framework's tree already).
 form_urlencoded = "1"
