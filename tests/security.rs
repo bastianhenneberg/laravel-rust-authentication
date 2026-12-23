@@ -171,8 +171,6 @@ async fn prune_drops_entries_after_90_days(app: Application) -> laravel::Result<
     Ok(())
 }
 
-// The scheduler runs a task deep in its own frames, which in a debug build take most of a test thread's 2 MiB: the
-// pruning has to run in a task of its own to get through.
 #[laravel::test(app = common::create)]
 async fn the_scheduler_prunes_the_security_log_when_it_is_due(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;

@@ -99,7 +99,7 @@ pub async fn prune(console: &mut Console) -> laravel::Result<()> {
         sign_ups,
         links,
         first_password_links,
-    } = in_own_task(prune_all).await?;
+    } = prune_all().await?;
     console.success(said(
         format!(
             "Gelöscht, was nicht mehr gilt. Einträge im Sicherheitsprotokoll: {security_log_entries}, unbestätigte \
@@ -307,16 +307,4 @@ fn no_account(email: &EmailAddress) -> String {
         format!("Kein Konto hat die Adresse {email}."),
         format!("No account has the address {email}."),
     )
-}
-
-/// Starts `work` in a task of its own, which begins at the foot of a thread's stack, and waits for it. The scheduler
-/// runs a command deep in its own frames, which in a debug build of laravel-rust 0.4 take most of the 2 MiB of a
-/// runtime's or a test's thread. The work's future is made and boxed only in the new task: made here, it would take a
-/// frame of its size on the deep stack first.
-async fn in_own_task<T, Work>(work: impl FnOnce() -> Work + Send + 'static) -> laravel::Result<T>
-where
-    T: Send + 'static,
-    Work: Future<Output = laravel::Result<T>> + Send + 'static,
-{
-    laravel::task::spawn(async move { Box::pin(work()).await }).await?
 }
