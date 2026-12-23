@@ -1,6 +1,6 @@
 # Requirements
 
-- laravel-rust 0.4, laravel-rust-localization 0.7 if the application uses it (with 0.6 there would be two copies, and
+- laravel-rust 0.5, laravel-rust-localization 0.8 if the application uses it (with 0.7 there would be two copies, and
   the package's texts would stay English), Rust 1.99, PostgreSQL (or another database the framework supports). The
   tests run on PostgreSQL 18, MySQL 8.4, MariaDB 11.8 and SQLite. For MariaDB the connection
   URL starts with `mariadb://`: with `mysql://` the framework writes MySQL 8's syntax, which MariaDB refuses as soon as
@@ -8,7 +8,7 @@
 - The accounts in a table `users`, with their ID in `id` and their password hash in `password`: the package's tables
   refer to it, and a password hashed anew as it signs in is written there directly, so nothing that follows the
   account's changes, such as an audit log, takes it for a new one.
-- With `ui`: `laravel-rust-wayfinder` 0.4 in the application, for the pages' types, and `react` 19 and
+- With `ui`: `laravel-rust-wayfinder` 0.5 in the application, for the pages' types, and `react` 19 and
   `@inertiajs/react` 3.
 
 | Feature | Default | What it does |
@@ -16,7 +16,7 @@
 | `passkeys` | yes | Passkeys, through `webauthn-rs`, which brings five crates under MPL-2.0 (see [Licenses of dependencies](#licenses-of-dependencies)). Without it the package has no passkey routes, the pages show none, the settings can't switch them on, and a passkey left from a build with them counts for nothing. Its tables stay, so switching the feature off or on needs no migration and loses nothing. |
 | `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
 | `typescript` | no | `ts_rs::TS` for the types the routes answer with, prefixed `Authentication`, for an application that writes its own pages against the JSON. `ui` brings it along. |
-| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.11: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
+| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.12: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
 | `testing` | no | For the application's tests, in its `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, a Have I Been Pwned that knows no password, `testing::breach_service` and `testing::breached` for a test that needs a hit or an outage, and the security log's stored entries as `security_log::SecurityEvent`, which the application itself only reads through `security_log::visible`. What it brings serves tests only and may change in any release, outside semantic versioning. |
 
 # 1. Install
@@ -654,7 +654,7 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
 # Limitations
 
 - The session check runs in the `web` group. An application that removes it there, or signs users in with a session
-  on routes outside the group, isn't protected by it. laravel-rust 0.4 gives a service provider no way to read the
+  on routes outside the group, isn't protected by it. laravel-rust 0.5 gives a service provider no way to read the
   final middleware at startup, so this can't be checked when the application starts.
 - A session ended from elsewhere, by `revoke_everything` or a stolen remember cookie, leaves the key of its history in
   that browser until the tab is closed: no answer goes to that browser to drop it. Its next request signs it out.

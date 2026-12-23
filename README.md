@@ -30,11 +30,11 @@ Tested on PostgreSQL, MySQL, MariaDB and SQLite.
 
 ## Quick start
 
-Laravel for Rust 0.4 · Rust 1.99. You need a database driver, the framework's `features` table
+Laravel for Rust 0.5 · Rust 1.99. You need a database driver, the framework's `features` table
 (`laravel::feature::table!()`), which a new application doesn't have, a URL starting with `mariadb://` for MariaDB, and
 a user model with an `i64` id (a new application's is `u64`) that implements `AuthenticationUser`, which tells the
 package how to find an account and who may manage others. For the pages (`ui`) you need Inertia with React,
-`laravel-rust-wayfinder` 0.4 with its provider, the shadcn/ui components `laravel authentication:ui` names, and a
+`laravel-rust-wayfinder` 0.5 with its provider, the shadcn/ui components `laravel authentication:ui` names, and a
 `DataTable` component of your own, handed to the pages with `<AuthenticationUi DataTable={…}>`.
 
 ```toml
@@ -69,7 +69,7 @@ account and admin routes, translations, the pages, and what only your applicatio
 
 ## Why this and not the framework's own sign-in
 
-Laravel for Rust 0.4 signs users in, throttles, remembers them and resets passwords. It has no second factor,
+Laravel for Rust 0.5 signs users in, throttles, remembers them and resets passwords. It has no second factor,
 passkeys, sudo or security log, and this package adds them. It builds on the framework's session guard, password
 reset and hashing, but replaces two parts on purpose:
 

@@ -31,11 +31,11 @@ Getestet auf PostgreSQL, MySQL, MariaDB und SQLite.
 
 ## Schnellstart
 
-Laravel for Rust 0.4 · Rust 1.99. Du brauchst einen Datenbanktreiber, die Tabelle `features` des Frameworks
+Laravel for Rust 0.5 · Rust 1.99. Du brauchst einen Datenbanktreiber, die Tabelle `features` des Frameworks
 (`laravel::feature::table!()`), die eine neue Anwendung nicht hat, für MariaDB eine URL mit `mariadb://` und ein
 User-Model mit einer `i64`-ID (die einer neuen Anwendung ist `u64`), das `AuthenticationUser` implementiert und dem
 Paket damit sagt, wie es ein Konto findet und wer andere verwalten darf. Für die Seiten (`ui`) brauchst du Inertia mit
-React, `laravel-rust-wayfinder` 0.4 mit seinem Provider, die shadcn/ui-Komponenten, die `laravel authentication:ui`
+React, `laravel-rust-wayfinder` 0.5 mit seinem Provider, die shadcn/ui-Komponenten, die `laravel authentication:ui`
 nennt, und eine eigene `DataTable`-Komponente, die die Seiten über `<AuthenticationUi DataTable={…}>` bekommen.
 
 ```toml
@@ -71,7 +71,7 @@ beantworten kann.
 
 ## Warum dieses Paket und nicht die Anmeldung des Frameworks
 
-Laravel for Rust 0.4 meldet an, drosselt, merkt sich Benutzer und setzt Passwörter zurück. Einen zweiten Faktor,
+Laravel for Rust 0.5 meldet an, drosselt, merkt sich Benutzer und setzt Passwörter zurück. Einen zweiten Faktor,
 Passkeys, Sudo und ein Sicherheitsprotokoll hat es nicht, die bringt dieses Paket. Es baut auf dem Session-Guard,
 dem Passwort-Reset und dem Hashing des Frameworks auf, ersetzt aber zwei Teile mit Absicht:
 
