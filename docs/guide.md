@@ -570,8 +570,10 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   the change: an entry that can't be written leaves the change undone. The mail to the owner goes after it.
   `Reader::of(user)` reads as the account does; `Reader::account(id)` only an account's own entries and
   `Reader::manager(account)`, with `hiding(..)`, everyone's, as the application narrows it, such as through a token or
-  as a service account. The events `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`, `DeviceForgotten` and
-  `SignedOut` are there for the application's listeners.
+  as a service account. The events `SignedIn`, `SignInFailed`, `LockedOut`, `SignInRefused`, `DeviceForgotten`,
+  `SecondFactorFailed`, `SecondFactorSpent` and `SignedOut` are there for the application's listeners. All but
+  `SignedIn` come after what they tell of is stored: a listener that fails is reported, and the guess still counts, the
+  lock still closes and the browser is still signed out.
 - **Events for an audit log** of what changes other accounts or the whole installation, each dispatched in the
   transaction of the change and only when something changed: `SettingsChanged` with the sign-in settings before and
   after, from the page and from `Methods::save_without_sudo`; `TwoFactorReset` with what went (the app, the passkeys'

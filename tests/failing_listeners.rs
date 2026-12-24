@@ -1,10 +1,13 @@
-//! The application's listeners fail, and so does its mail: guesses still count, locks still close, and the answers tell a guesser nothing.
+//! The application's listeners fail, and so does its mail: guesses still count, locks still close, signing out still
+//! signs out, and the answers tell a guesser nothing.
 
 #[expect(dead_code, reason = "the shared test application; this file takes only part of it")]
 mod common;
+mod failing_log;
 mod signing_in;
 
 use common::{PASSWORD, User};
+use failing_log::break_the_security_log;
 use laravel::db::{self, col, values};
 use laravel::event::Event;
 use laravel::mail;
@@ -13,7 +16,7 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel_rust_authentication::events::{
-    DeviceForgotten, LockedOut, SecondFactorFailed, SecondFactorSpent, SignInFailed, SignInRefused,
+    DeviceForgotten, LockedOut, SecondFactorFailed, SecondFactorSpent, SignInFailed, SignInRefused, SignedOut,
 };
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::sessions::FAILED;
@@ -41,7 +44,7 @@ fn failing_listeners() -> Application {
     common::configure()
         .with_envs([("FEATURE_STORE", "database")])
         .with_events(|events, _| {
-            failing!(events.listen: SignInFailed, LockedOut, SignInRefused, DeviceForgotten);
+            failing!(events.listen: SignInFailed, LockedOut, SignInRefused, DeviceForgotten, SignedOut);
             failing!(events.listen: SecondFactorFailed, SecondFactorSpent);
         })
         .create()
@@ -52,7 +55,7 @@ fn failing_at_dispatch() -> Application {
     common::configure()
         .with_envs([("FEATURE_STORE", "database")])
         .with_events(|events, _| {
-            failing!(events.listen_at_dispatch: SignInFailed, LockedOut, SignInRefused, DeviceForgotten);
+            failing!(events.listen_at_dispatch: SignInFailed, LockedOut, SignInRefused, DeviceForgotten, SignedOut);
             failing!(events.listen_at_dispatch: SecondFactorFailed, SecondFactorSpent);
         })
         .create()
@@ -416,4 +419,47 @@ async fn a_refused_password_answers_the_same_when_a_listener_fails_at_dispatch(
     app: Application,
 ) -> laravel::Result<()> {
     a_refused_password_answers_as_a_wrong_one(&app).await
+}
+
+#[laravel::test(app = failing_listeners)]
+async fn signing_out_signs_out_when_a_listener_fails(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+
+    let signed_out = app
+        .post("/logout")
+        .header("accept", "application/json")
+        .with_cookies_from(&session)
+        .await;
+
+    // The session as it was: a copy of its cookie is worth nothing any more.
+    app.get("/home")
+        .with_cookies_from(&session)
+        .await
+        .assert_redirect_to("/login");
+    signed_out.assert_no_content().assert_guest();
+    assert_eq!(logged(Kind::SignedOut).await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn signing_out_signs_out_when_the_log_fails(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+    break_the_security_log().await?;
+
+    app.post("/logout")
+        .header("accept", "application/json")
+        .with_cookies_from(&session)
+        .await
+        .assert_no_content()
+        .assert_guest();
+
+    app.get("/home")
+        .with_cookies_from(&session)
+        .await
+        .assert_redirect_to("/login");
+
+    Ok(())
 }

@@ -3,6 +3,11 @@
 //! The package writes its own log of each account's sign-ins; what changes other accounts or the whole installation,
 //! such as [`SettingsChanged`] or [`TwoFactorReset`], is for an application's audit log. Listen with
 //! `#[listener(at_dispatch)]` to act in the same transaction.
+//!
+//! The events of a guess and of signing out come after what they tell of is stored, and take nothing of it back:
+//! [`SignInFailed`], [`LockedOut`], [`SignInRefused`], [`DeviceForgotten`], [`SecondFactorFailed`],
+//! [`SecondFactorSpent`] and [`SignedOut`]. A listener of them that fails is reported and changes neither the count, the
+//! lock nor the answer.
 
 use laravel::event::Event;
 

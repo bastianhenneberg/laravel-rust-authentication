@@ -9,6 +9,7 @@ use laravel::validation::{ValidRequest, invalid};
 
 use crate::events::SignedOut;
 use crate::login::{self, Attempted, Stay};
+use crate::reported::reported;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::{self, Throttled, TooMany};
 use crate::two_factor::challenge::ShowOnce;
@@ -252,13 +253,15 @@ fn remembered(answer: Response, cookie: Option<Cookie>) -> Response {
 ///
 /// Fails when the session can't be ended.
 pub async fn destroy<U: AuthenticationUser>(auth: Auth<U>, request: Request) -> laravel::Result<Response> {
-    if let Some(user_id) = auth.id().await? {
-        security_log::record(user_id, Kind::SignedOut, &Origin::of(&request)).await?;
-        SignedOut { user_id }.dispatch().await?;
-    }
+    let signed_in = auth.id().await?;
     // Only this browser: others stay signed in, also those that stay signed in.
     remember::forget_this(&request).await?;
     auth.logout().await?;
+    // After it, and reported: neither the log nor a listener keeps anyone signed in who wants out.
+    if let Some(user_id) = signed_in {
+        reported(security_log::record(user_id, Kind::SignedOut, &Origin::of(&request))).await;
+        reported(SignedOut { user_id }.dispatch()).await;
+    }
 
     if request.wants_json() {
         return Ok(StatusCode::NO_CONTENT
