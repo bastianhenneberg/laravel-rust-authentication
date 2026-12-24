@@ -8,11 +8,12 @@ use common::{PASSWORD, User};
 use laravel::db::{self, col, values};
 use laravel::event::Event;
 use laravel::mail;
+use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel_rust_authentication::events::{
-    DeviceForgotten, LockedOut, SecondFactorFailed, SecondFactorSpent, SignInFailed,
+    DeviceForgotten, LockedOut, SecondFactorFailed, SecondFactorSpent, SignInFailed, SignInRefused,
 };
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::sessions::FAILED;
@@ -40,7 +41,7 @@ fn failing_listeners() -> Application {
     common::configure()
         .with_envs([("FEATURE_STORE", "database")])
         .with_events(|events, _| {
-            failing!(events.listen: SignInFailed, LockedOut, DeviceForgotten);
+            failing!(events.listen: SignInFailed, LockedOut, SignInRefused, DeviceForgotten);
             failing!(events.listen: SecondFactorFailed, SecondFactorSpent);
         })
         .create()
@@ -51,7 +52,7 @@ fn failing_at_dispatch() -> Application {
     common::configure()
         .with_envs([("FEATURE_STORE", "database")])
         .with_events(|events, _| {
-            failing!(events.listen_at_dispatch: SignInFailed, LockedOut, DeviceForgotten);
+            failing!(events.listen_at_dispatch: SignInFailed, LockedOut, SignInRefused, DeviceForgotten);
             failing!(events.listen_at_dispatch: SecondFactorFailed, SecondFactorSpent);
         })
         .create()
@@ -380,4 +381,39 @@ async fn a_wrong_code_counts_when_its_warning_cannot_be_queued(app: Application)
     assert_wrong_code(&wrong);
 
     Ok(())
+}
+
+/// The right password of a locked account answers as a wrong one: anything else would tell it.
+async fn a_refused_password_answers_as_a_wrong_one(app: &Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    after_wrong_passwords(&ada, 100).await?;
+    db::table(ACCOUNTS)
+        .filter(col("user_id").eq(ada.id))
+        .update(values! { password_locked_at: Timestamp::from(laravel::now()) })
+        .await?;
+    let mut bob = User::named("Bob").await?;
+    update!(bob { is_active: false }).await?;
+
+    let wrong = log_in(app, 1, None, "ada@example.com", "a wrong password").await;
+    assert_failed(&wrong);
+    for (address, email) in [(2, "ada@example.com"), (3, "bob@example.com")] {
+        let right = log_in(app, address, None, email, PASSWORD).await;
+        assert_failed(&right);
+        assert_eq!(right.text(), wrong.text());
+    }
+    assert_eq!(logged(Kind::SignInRefused).await?, 2);
+
+    Ok(())
+}
+
+#[laravel::test(app = failing_listeners)]
+async fn a_refused_password_answers_the_same_when_a_listener_fails(app: Application) -> laravel::Result<()> {
+    a_refused_password_answers_as_a_wrong_one(&app).await
+}
+
+#[laravel::test(app = failing_at_dispatch)]
+async fn a_refused_password_answers_the_same_when_a_listener_fails_at_dispatch(
+    app: Application,
+) -> laravel::Result<()> {
+    a_refused_password_answers_as_a_wrong_one(&app).await
 }

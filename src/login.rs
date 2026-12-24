@@ -220,12 +220,11 @@ pub async fn attempt<U: AuthenticationUser>(
 /// Logs that the right password of `user` was refused, because new devices are locked out or it may not sign in: the
 /// answer is the same as to a wrong one, but whoever looks after the account learns that someone knows it.
 pub(crate) async fn refused<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<()> {
-    security_log::record(user.auth_id(), Kind::SignInRefused, origin).await?;
-    SignInRefused {
-        user_id: user.auth_id(),
-    }
-    .dispatch()
-    .await
+    let user_id = user.auth_id();
+    security_log::record(user_id, Kind::SignInRefused, origin).await?;
+    reported(SignInRefused { user_id }.dispatch()).await;
+
+    Ok(())
 }
 
 /// A wrong password of `user`: logged, from a new device counted toward the lock, and from a known `device` toward the
