@@ -57,6 +57,7 @@ pub mod password_rules;
 pub mod passwords;
 pub mod registration;
 mod remember;
+mod reported;
 mod revoke;
 #[cfg(feature = "ui")]
 pub mod security;

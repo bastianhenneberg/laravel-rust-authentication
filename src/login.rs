@@ -20,6 +20,7 @@ use crate::magic_link;
 use crate::mail::{ForgottenDevice, NewDeviceSignIn, NewDevicesLockedOut, SecurityContact};
 use crate::password_rules;
 use crate::remember;
+use crate::reported::reported;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::Attempt;
 use crate::two_factor;
@@ -228,59 +229,83 @@ pub(crate) async fn refused<U: AuthenticationUser>(user: &U, origin: &Origin) ->
 }
 
 /// A wrong password of `user`: logged, from a new device counted toward the lock, and from a known `device` toward the
-/// ten after which it counts as new.
+/// ten after which it counts as new. The 100th from new devices and the device's tenth tell the owner.
 ///
-/// The entry and the count are stored together, each once. The entry comes first: it keeps the account's row from
-/// being held, as a change of the account holds it before the count's row (see [`account_lock`](crate::account_lock)).
+/// The entries, the count and the lock are stored together, each once, and before any listener runs: one that fails
+/// takes none of them back (see [`reported`]). The entry comes first: it keeps the account's row from being held, as a
+/// change of the account holds it before the count's row (see [`account_lock`](crate::account_lock)).
 pub(crate) async fn wrong_password<U: AuthenticationUser>(
     user: &U,
     device: Option<&KnownDevice>,
     origin: &Origin,
 ) -> laravel::Result<()> {
-    db::transaction(async |_| {
-        failed(user, device.is_none(), origin).await?;
-        if let Some(device) = device
-            && device::failed(user.auth_id(), device).await?
-        {
-            forgot_device(user, origin).await?;
+    let user_id = user.auth_id();
+    let (locked_out, forgotten) = db::transaction(async |_| {
+        security_log::record(user_id, Kind::SignInFailed, origin).await?;
+        if let Some(device) = device {
+            return Ok((false, device_failed(user_id, device, origin).await?));
+        }
+        let locked_out = lockout::failed(user_id).await? == Failure::LockedNow;
+        if locked_out {
+            security_log::record(user_id, Kind::LockedOut, origin).await?;
         }
 
-        Ok(())
+        Ok((locked_out, false))
     })
-    .await
-}
+    .await?;
 
-/// Logs a wrong password for `user`, and from a new device counts it toward the lock; the 100th tells the owner.
-async fn failed<U: AuthenticationUser>(user: &U, new_device: bool, origin: &Origin) -> laravel::Result<()> {
-    let user_id = user.auth_id();
-    security_log::record(user_id, Kind::SignInFailed, origin).await?;
-    SignInFailed { user_id }.dispatch().await?;
-
-    if new_device && lockout::failed(user_id).await? == Failure::LockedNow {
+    if locked_out {
         tracing::warn!(
             user = user_id,
             "New devices are locked out after 100 wrong passwords in a row."
         );
-        security_log::record(user_id, Kind::LockedOut, origin).await?;
-        LockedOut { user_id }.dispatch().await?;
-        let contact = laravel::resolve::<SecurityContact>().await?;
-        mail::to(user.email())
-            .queue(NewDevicesLockedOut::new(user.mail_locale(), (*contact).clone()))
-            .await?;
+        reported(tell_of_the_lock(user)).await;
+    }
+    reported(SignInFailed { user_id }.dispatch()).await;
+    if locked_out {
+        reported(LockedOut { user_id }.dispatch()).await;
+    }
+    if forgotten {
+        forgot_device(user, origin).await;
     }
 
     Ok(())
 }
 
-/// Tells the owner that a known device of `user` typed ten wrong passwords and counts as new now.
-pub(crate) async fn forgot_device<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<()> {
+/// Counts a wrong password or code from the known `device` of `user_id` and logs when that forgets it, in the
+/// transaction of the caller, which then calls [`forgot_device`]. Returns whether this one did.
+pub(crate) async fn device_failed(user_id: i64, device: &KnownDevice, origin: &Origin) -> laravel::Result<bool> {
+    let forgotten = device::failed(user_id, device).await?;
+    if forgotten {
+        security_log::record(user_id, Kind::DeviceForgotten, origin).await?;
+    }
+
+    Ok(forgotten)
+}
+
+/// Mails the owner that new devices are locked out.
+async fn tell_of_the_lock<U: AuthenticationUser>(user: &U) -> laravel::Result<()> {
+    let contact = laravel::resolve::<SecurityContact>().await?;
+
+    mail::to(user.email())
+        .queue(NewDevicesLockedOut::new(user.mail_locale(), (*contact).clone()))
+        .await
+}
+
+/// Tells the owner and the listeners that a known device of `user` typed ten wrong passwords or codes and counts as
+/// new now, once that is stored.
+pub(crate) async fn forgot_device<U: AuthenticationUser>(user: &U, origin: &Origin) {
     let user_id = user.auth_id();
     tracing::warn!(
         user = user_id,
         "A known device typed ten wrong passwords and counts as new now."
     );
-    security_log::record(user_id, Kind::DeviceForgotten, origin).await?;
-    DeviceForgotten { user_id }.dispatch().await?;
+    reported(tell_of_the_device(user, origin)).await;
+    reported(DeviceForgotten { user_id }.dispatch()).await;
+}
+
+/// Mails the owner that a known device was forgotten.
+async fn tell_of_the_device<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<()> {
     let contact = laravel::resolve::<SecurityContact>().await?;
 
     mail::to(user.email())

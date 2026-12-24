@@ -12,9 +12,10 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 
 use super::{TABLE, notify};
-use crate::device::{self, KnownDevice};
+use crate::device::KnownDevice;
 use crate::events::{SecondFactorFailed, SecondFactorSpent};
 use crate::mail::TwoFactorNews;
+use crate::reported::reported;
 use crate::security_log::{self, Origin};
 use crate::{AuthenticationUser, login};
 
@@ -45,6 +46,14 @@ impl Kind {
             Self::Recovery => "recovery_spent_at",
         }
     }
+
+    /// What the owner hears once 100 wrong codes spent it.
+    const fn spent_news(self) -> TwoFactorNews {
+        match self {
+            Self::App => TwoFactorNews::AppSpent,
+            Self::Recovery => TwoFactorNews::RecoveryCodesSpent,
+        }
+    }
 }
 
 /// Whether 100 wrong codes of `kind` from new devices spent it for them.
@@ -57,9 +66,22 @@ pub(super) async fn spent(user_id: i64, kind: Kind) -> laravel::Result<bool> {
         .is_some())
 }
 
+/// What a wrong code set off, once it is stored.
+#[derive(Default)]
+struct SetOff {
+    /// Wrong codes in a row from new devices, for a code from one.
+    consecutive: Option<i64>,
+    /// It was the known device's tenth, and the device counts as new now.
+    device_forgotten: bool,
+    /// The owner is to hear of the wrong codes.
+    warned: bool,
+    /// It was the 100th and spent its kind.
+    spent: bool,
+}
+
 /// Counts a wrong code of `kind` from `device`, or from a new device; the database adds one at a time, so parallel
-/// guesses each count. The entry and the count are stored together and in this order, as for a
-/// [wrong password](login::wrong_password).
+/// guesses each count. The entries, the count and what it sets off are stored together, in this order and before any
+/// listener runs, as for a [wrong password](login::wrong_password).
 pub(super) async fn failed<U: AuthenticationUser>(
     user: &U,
     kind: Kind,
@@ -67,26 +89,45 @@ pub(super) async fn failed<U: AuthenticationUser>(
     origin: &Origin,
 ) -> laravel::Result<()> {
     let user_id = user.auth_id();
-    db::transaction(async |_| {
+    let set_off = db::transaction(async |_| {
         security_log::record(user_id, security_log::Kind::SecondFactorFailed, origin).await?;
-        let consecutive = match device {
-            Some(_) => None,
-            None => Some(count(user_id, kind).await?),
-        };
-        SecondFactorFailed { user_id, consecutive }.dispatch().await?;
-
         if let Some(device) = device {
-            if device::failed(user_id, device).await? {
-                login::forgot_device(user, origin).await?;
-            }
-        } else {
-            warn_once_an_hour(user, kind).await?;
-            spend_once(user, kind, origin).await?;
+            return Ok(SetOff {
+                device_forgotten: login::device_failed(user_id, device, origin).await?,
+                ..SetOff::default()
+            });
         }
 
-        Ok(())
+        Ok(SetOff {
+            consecutive: Some(count(user_id, kind).await?),
+            warned: warn_once_an_hour(user_id, kind).await?,
+            spent: spend_once(user_id, kind, origin).await?,
+            ..SetOff::default()
+        })
     })
-    .await
+    .await?;
+
+    if set_off.warned {
+        reported(notify(user, TwoFactorNews::WrongCodes)).await;
+    }
+    if set_off.spent {
+        tracing::warn!(
+            user = user_id,
+            kind = ?kind,
+            "100 wrong codes in a row spent a second factor for new devices."
+        );
+        reported(notify(user, kind.spent_news())).await;
+    }
+    let consecutive = set_off.consecutive;
+    reported(SecondFactorFailed { user_id, consecutive }.dispatch()).await;
+    if set_off.spent {
+        reported(SecondFactorSpent { user_id }.dispatch()).await;
+    }
+    if set_off.device_forgotten {
+        login::forgot_device(user, origin).await;
+    }
+
+    Ok(())
 }
 
 /// Adds a wrong code of `kind` from a new device to the account's, and says how many came in a row now.
@@ -110,27 +151,26 @@ async fn count(user_id: i64, kind: Kind) -> laravel::Result<i64> {
         .unwrap_or_default())
 }
 
-/// Mails the owner from five wrong codes in a row, at most once an hour: of parallel requests, only one sends it.
-async fn warn_once_an_hour<U: AuthenticationUser>(user: &U, kind: Kind) -> laravel::Result<()> {
+/// Notes that the owner is to hear of wrong codes, from five in a row and at most once an hour: of parallel requests,
+/// only one gets `true` and mails.
+async fn warn_once_an_hour(user_id: i64, kind: Kind) -> laravel::Result<bool> {
     let now = Timestamp::from(laravel::now());
     let an_hour_ago = Timestamp::from(laravel::now() - 1.hours());
     let warned = db::table(TABLE)
-        .filter(col("user_id").eq(user.auth_id()))
+        .filter(col("user_id").eq(user_id))
         .filter(col(kind.failures()).ge(WARN_FROM))
         .filter(db::any([col("warned_at").is_null(), col("warned_at").lt(an_hour_ago)]))
         .update(values! { warned_at: now })
         .await?;
-    if warned > 0 {
-        notify(user, TwoFactorNews::WrongCodes).await?;
-    }
 
-    Ok(())
+    Ok(warned > 0)
 }
 
-/// Spends `kind` for new devices at 100 wrong codes in a row: of parallel requests, only one does.
-async fn spend_once<U: AuthenticationUser>(user: &U, kind: Kind, origin: &Origin) -> laravel::Result<()> {
+/// Spends `kind` for new devices at 100 wrong codes in a row and logs it: of parallel requests, only one does and gets
+/// `true`.
+async fn spend_once(user_id: i64, kind: Kind, origin: &Origin) -> laravel::Result<bool> {
     let spent = db::table(TABLE)
-        .filter(col("user_id").eq(user.auth_id()))
+        .filter(col("user_id").eq(user_id))
         .filter(col(kind.failures()).ge(MOST))
         .filter(col(kind.spent_at()).is_null())
         .update(match kind {
@@ -138,31 +178,12 @@ async fn spend_once<U: AuthenticationUser>(user: &U, kind: Kind, origin: &Origin
             Kind::Recovery => values! { recovery_spent_at: Timestamp::from(laravel::now()) },
         })
         .await?;
-    if spent > 0 {
-        spend(user, kind, origin).await?;
+    if spent == 0 {
+        return Ok(false);
     }
-
-    Ok(())
-}
-
-async fn spend<U: AuthenticationUser>(user: &U, kind: Kind, origin: &Origin) -> laravel::Result<()> {
-    let user_id = user.auth_id();
-    tracing::warn!(
-        user = user_id,
-        kind = ?kind,
-        "100 wrong codes in a row spent a second factor for new devices."
-    );
     security_log::record(user_id, security_log::Kind::SecondFactorSpent, origin).await?;
-    SecondFactorSpent { user_id }.dispatch().await?;
 
-    notify(
-        user,
-        match kind {
-            Kind::App => TwoFactorNews::AppSpent,
-            Kind::Recovery => TwoFactorNews::RecoveryCodesSpent,
-        },
-    )
-    .await
+    Ok(true)
 }
 
 /// Starts the count of `kind` anew after a code of it worked.

@@ -560,6 +560,8 @@ pub enum PasswordCheck {
 /// which an account with a second factor confirms with a code too. A wrong password lands in the account's log, and an
 /// account without a password costs a hash all the same, so the answer takes as long.
 ///
+/// Call it before a transaction, not inside one: when that rolls back, the wrong password no longer counts.
+///
 /// # Errors
 ///
 /// Fails when the tries can't be counted.
