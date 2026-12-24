@@ -249,20 +249,18 @@ async fn wrong_passwords_at_the_same_moment_are_each_counted_and_logged(_server:
     database.drop_now().await
 }
 
-// A wrong password arrives while a change holds its account and goes on to the row of the count. The entry in the log
-// refers to the account and waits for it, so it comes before the count: the other way round, the request would hold the
-// count while it waits for the account, and PostgreSQL would cancel one of the two.
-#[laravel::test(app = own_database::database_server)]
-async fn a_wrong_password_waits_for_a_change_of_its_account_without_holding_the_count(
-    _server: Application,
+/// A change of `ada`'s account holds it, waits until `guess` waits too, and goes on to the count in `failures` of
+/// `table`, which it starts `anew`: neither is canceled, and the guess counts after the change.
+async fn a_guess_waits_for_a_change(
+    app: &Application,
+    ada: &User,
+    (table, failures): (&str, &str),
+    anew: db::Values,
+    guess: impl Future<Output = TestResponse>,
 ) -> laravel::Result<()> {
-    if !skipping::with_row_locks()? {
-        return Ok(());
-    }
-    let (app, database) = own_database::on_own_database("wrong_password_changed", &[]).await?;
-    let ada = app.scope(async || User::named("Ada").await).await?;
-    // The first one makes the account's row, which both go for next.
-    wrong_password(&app).await.assert_status(422);
+    let logged = app
+        .scope(async || rows_of("authentication_events", ada.id).await)
+        .await?;
     let holding = AtomicBool::new(false);
 
     let changing = async {
@@ -276,9 +274,9 @@ async fn a_wrong_password_waits_for_a_change_of_its_account_without_holding_the_
                     .await?;
                 holding.store(true, Ordering::SeqCst);
                 own_database::wait_for_lock_waits(1).await?;
-                db::table("authentication_accounts")
+                db::table(table)
                     .filter(col("user_id").eq(ada.id))
-                    .update(values! { password_failures: 0 })
+                    .update(anew.clone())
                     .await
             })
             .await
@@ -289,20 +287,99 @@ async fn a_wrong_password_waits_for_a_change_of_its_account_without_holding_the_
     };
     let guessing = async {
         until(&holding).await;
-        wrong_password(&app).await
+        guess.await
     };
     let (changed, guessed) = laravel::task::join!(changing, guessing);
 
-    assert_eq!(changed?, 1, "the change isn't canceled for the wrong password");
+    assert_eq!(changed?, 1, "the change isn't canceled for the guess");
     guessed.assert_status(422);
     let kept = app.scope(async || {
-        let failures = db::table("authentication_accounts")
+        let counted = db::table(table)
             .filter(col("user_id").eq(ada.id))
-            .value::<i64>("password_failures")
+            .value::<i64>(failures)
             .await?;
-        Ok::<_, laravel::Error>((failures, rows_of("authentication_events", ada.id).await?))
+        Ok::<_, laravel::Error>((counted, rows_of("authentication_events", ada.id).await?))
     });
-    assert_eq!(kept.await?, (Some(1), 2), "counted after the change, and logged");
+    assert_eq!(
+        kept.await?,
+        (Some(1), logged + 1),
+        "counted after the change, and logged"
+    );
+
+    Ok(())
+}
+
+// A wrong password arrives while a change holds its account and goes on to the row of the count. The entry in the log
+// refers to the account and waits for it, so it comes before the count: the other way round, the request would hold the
+// count while it waits for the account, and PostgreSQL would cancel one of the two. MySQL and MariaDB check the count's
+// own reference to the account before they take its row, so there both orders do; the wrong code below tells them apart.
+#[laravel::test(app = own_database::database_server)]
+async fn a_wrong_password_waits_for_a_change_of_its_account_without_holding_the_count(
+    _server: Application,
+) -> laravel::Result<()> {
+    if !skipping::with_row_locks()? {
+        return Ok(());
+    }
+    let (app, database) = own_database::on_own_database("wrong_password_changed", &[]).await?;
+    let ada = app.scope(async || User::named("Ada").await).await?;
+    // The first one makes the account's row, which both go for next.
+    wrong_password(&app).await.assert_status(422);
+
+    let count = ("authentication_accounts", "password_failures");
+    a_guess_waits_for_a_change(
+        &app,
+        &ada,
+        count,
+        values! { password_failures: 0 },
+        wrong_password(&app),
+    )
+    .await?;
+
+    database.drop_now().await
+}
+
+// The same with a wrong code of the second factor, whose count is a plain update: in the wrong order every one of the
+// databases cancels one of the two.
+#[laravel::test(app = own_database::database_server)]
+async fn a_wrong_code_waits_for_a_change_of_its_account_without_holding_the_count(
+    _server: Application,
+) -> laravel::Result<()> {
+    if !skipping::with_row_locks()? {
+        return Ok(());
+    }
+    let (app, database) = own_database::on_own_database("wrong_code_changed", &[]).await?;
+    let ada = app
+        .scope(async || {
+            let ada = User::named("Ada").await?;
+            let now = Timestamp::from(laravel::now());
+            db::table("authentication_two_factor")
+                .insert(values! {
+                    user_id: ada.id,
+                    secret: laravel::crypt::encrypt_string("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")?,
+                    confirmed_at: now,
+                    created_at: now,
+                    updated_at: now,
+                })
+                .await?;
+            Ok::<_, laravel::Error>(ada)
+        })
+        .await?;
+    let waiting = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
+        .await;
+    waiting.assert_ok();
+
+    let count = ("authentication_two_factor", "totp_failures");
+    let wrong_code = async || {
+        app.post("/two-factor-challenge")
+            .with_cookies_from(&waiting)
+            .json(json!({ "code": "000000" }))
+            .await
+    };
+    // Counted once already, so the change has something to set back: MySQL and MariaDB report only the rows it changes.
+    wrong_code().await.assert_status(422);
+    a_guess_waits_for_a_change(&app, &ada, count, values! { totp_failures: 0 }, wrong_code()).await?;
 
     database.drop_now().await
 }
