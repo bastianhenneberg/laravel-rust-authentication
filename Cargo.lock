@@ -2403,7 +2403,7 @@ dependencies = [
  "form_urlencoded",
  "laravel-rust",
  "laravel-rust-cache",
- "laravel-rust-support",
+ "laravel-rust-support 0.1.4",
  "serde",
  "tracing",
 ]
@@ -2421,7 +2421,7 @@ dependencies = [
  "laravel-rust-authentication",
  "laravel-rust-localization",
  "laravel-rust-mcp-access",
- "laravel-rust-support",
+ "laravel-rust-support 0.2.0",
  "laravel-rust-wayfinder",
  "p256",
  "qrcodegen",
@@ -2780,7 +2780,7 @@ dependencies = [
  "base64 0.23.1",
  "laravel-rust",
  "laravel-rust-api-tokens",
- "laravel-rust-support",
+ "laravel-rust-support 0.1.4",
  "rmcp",
  "schemars 1.2.3",
  "serde",
@@ -2941,9 +2941,22 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-support"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7c4c9b7539c81248cdbc5d1d96f20d1cb6a7b0928a978a9b15b7d6c7caf2fe84"
+checksum = "742e571fb64c85f658b96176f1e55d8c9280d47ae94d943faada70753888cf61"
+dependencies = [
+ "getrandom 0.4.4",
+ "hex",
+ "serde",
+ "sha2 0.11.3",
+ "subtle",
+]
+
+[[package]]
+name = "laravel-rust-support"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c869883ea0d8215fe56413bd1b85d1631655d01ddbfd7d94135623085e8073ec"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
@@ -4591,7 +4604,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
