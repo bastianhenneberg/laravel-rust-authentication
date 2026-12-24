@@ -4,6 +4,18 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## 0.18.1 – 2026-12-24
+
+### Fixed
+
+- The README's quick start and the guide name version `0.18` of this package. They still named `0.17`, which is built
+  for laravel-rust 0.4, so Cargo found no versions that fit together for an application on laravel-rust 0.5.
+
+### Upgrading
+
+Nothing to change in the application's code. With `ui`, run `laravel authentication:ui` again: the first line of every
+page names the version, and `assert_ui_current` compares it.
+
 ## 0.18.0 – 2026-12-23
 
 The package runs on `laravel-rust` 0.5, with `laravel-rust-localization` 0.8, and with `laravel-rust-wayfinder` 0.5 and

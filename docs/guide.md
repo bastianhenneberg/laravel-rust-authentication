@@ -25,10 +25,10 @@ Add the crate, with the pages if you want them, and its helpers for your tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.17", features = ["ui"] }
+laravel-rust-authentication = { version = "0.18", features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.17", features = ["testing"] }
+laravel-rust-authentication = { version = "0.18", features = ["testing"] }
 ```
 
 Without passkeys, and so without any MPL-2.0 crate in the tree, in both places, as Cargo would otherwise bring them
@@ -36,10 +36,10 @@ back for the tests:
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.17", default-features = false, features = ["ui"] }
+laravel-rust-authentication = { version = "0.18", default-features = false, features = ["ui"] }
 
 [dev-dependencies]
-laravel-rust-authentication = { version = "0.17", default-features = false, features = ["testing"] }
+laravel-rust-authentication = { version = "0.18", default-features = false, features = ["testing"] }
 ```
 
 With `ui`, `laravel authentication:ui` writes the pages into `resources/js` once the provider is registered (see
