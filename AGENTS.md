@@ -42,6 +42,7 @@ pins the ones installed with `npx skills add`):
   Rust style. Never guess a Laravel for Rust API from Laravel for PHP.
 - `database-and-models`, `auth-and-authorization`, `validation-and-input`, `inertia-frontend`,
   `testing-laravel-rust-apps` — the framework parts this crate builds on.
+- `ai-sdk` — agents, tools and embeddings with `laravel::ai`; this crate uses none of it so far.
 - `rust-best-practices` — general Rust: borrowing, errors, clippy, docs.
 
 When skills disagree, the Laravel for Rust skills win for anything the framework covers.
