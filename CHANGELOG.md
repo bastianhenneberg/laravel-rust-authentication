@@ -4,6 +4,72 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## 0.19.0 – 2026-12-24
+
+The package's messages are translated by the framework and bring their German, and a failed sign-in counts exactly
+once, whatever the application's listeners do.
+
+### Security
+
+- A wrong password or code counts also when a listener of the application fails. Before, a failing listener of
+  `SignInFailed` kept wrong passwords from counting, and one of `SecondFactorFailed` kept the second factor from being
+  spent, so the lock after 100 wrong tries in a row never came; nor was a known device forgotten after ten.
+  The limits by address and time held. The count, the lock and their log entries are now stored first, and each event
+  and mail comes after them on its own: one that fails is reported.
+- A failing listener no longer changes the answer to a sign-in. It answered `500` for an account that exists and `422`
+  for an address without one, and, with a listener of `SignInRefused`, `500` only for the right password of a locked
+  account.
+- Signing out signs out also when a listener of `SignedOut` fails or the log can't be written. The browser stayed signed
+  in before.
+
+### Changed
+
+- **Breaking:** `SignInFailed`, `LockedOut`, `DeviceForgotten`, `SecondFactorFailed`, `SecondFactorSpent`,
+  `SignInRefused` and `SignedOut` are dispatched after what they tell of is stored, and an error of their listeners is
+  reported instead of answered. `SignedOut` comes once the browser is signed out.
+- **Breaking:** the package's messages go through `laravel::lang`, with their English text as the key, and come with a
+  German translation. `MESSAGES` is gone, and with it the names such as `validation.authentication_failed`.
+- **Breaking:** the mails of a sign-up and of a link to sign in, for an account that chose no language, speak the
+  current language: the one the application set with `lang::set_locale`, else `APP_LOCALE`'s. The package no longer
+  reads `Accept-Language` itself.
+- **Breaking:** `Locale` no longer implements `PrefersLocale` of laravel-rust-localization, which the package no longer
+  depends on.
+- **Breaking:** with `mcp`, `ManageProof::by_token` takes the request of laravel-rust-mcp-access 0.13.
+- The limits count a client by the framework's `ip_network()`. An IPv6 client counts by its /64 as before.
+- The package builds on laravel-rust-support 0.2. None of its types are part of the package's API.
+
+### Fixed
+
+- Choosing a first password while an administrator deletes the account could end in a deadlock, and the owner got a
+  `500`. The request now takes its turn, and the answer is that the link doesn't work any more. Where the database
+  still cancels it for another request, it answers `409`. `authentication:first-password-link` had the same fault.
+- `authentication:end-sessions --all` starts over when the database cancels it for a request that writes a session or a
+  remembered browser at the same moment, up to three times in all. It stopped with the database's error before, and
+  everyone stayed signed in. When the sessions stay busy, it says so.
+- A wrong password or code counts once and stands in the security log once, also when the connection to the database
+  drops before its reply arrives: laravel-rust 0.5 runs a statement outside a transaction once more then. The entry and
+  the count of a wrong password, or of a wrong code of the second factor, are now stored together or not at all.
+- The console commands for one account say that no account has the address when it is deleted while they wait for it.
+  They ended in `Not Found` before.
+- The pages take the application's own wording also from laravel-rust-localization 0.9, which shares every text by its
+  whole key. They only found texts shared in groups, as earlier versions share them, and showed the package's wording.
+
+### Upgrading
+
+- Remove the block that registers `laravel_rust_authentication::MESSAGES` with `add_validation_template`, and the
+  entries `authentication_…` in your `lang/<locale>/validation.json`. German comes with the package. To keep your own
+  wording, or for another language, put the English text in `lang/<locale>.json`; your file wins over the package's.
+  `lang/de.json` of the package lists every text.
+- In a listener of `SignedOut`, take the account from the event's `user_id`: the request has nobody signed in any more.
+- With laravel-rust-localization, raise it to 0.8.1 or later: 0.8.0 doesn't tell the framework the visitor's language,
+  and the package's messages would stay in `APP_LOCALE`'s.
+- Without it, call `lang::set_locale` in a middleware if your application speaks more than one language. An application
+  that did neither sent the two mails above in the browser's language; now they speak `APP_LOCALE`'s.
+- In place of `in_locale_of(&locale, …)` with this package's `Locale`, parse `locale.code()`.
+- With `mcp`, raise laravel-rust-mcp-access to 0.13 in the same step; its UPGRADING.md says what changes there.
+- With `ui`, run `laravel authentication:ui` again: the first line of every page names the version, and
+  `assert_ui_current` compares it. The routes haven't changed, so `wayfinder:generate` writes nothing new.
+
 ## 0.18.1 – 2026-12-24
 
 ### Fixed
