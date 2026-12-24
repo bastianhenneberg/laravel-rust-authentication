@@ -1687,7 +1687,7 @@ async fn a_change_that_keeps_meeting_another_answers_that_the_account_is_busy(
     }
     let (app, database) = own_database::on_own_database("passkey_busy", &[]).await?;
     let (ada, session, added) = required_with_passkeys(&app, 2).await?;
-    let answered = AtomicBool::new(false);
+    let (holding, answered) = (AtomicBool::new(false), AtomicBool::new(false));
 
     let held = app.scope(async || {
         let mut other = db::begin().await?;
@@ -1696,13 +1696,16 @@ async fn a_change_that_keeps_meeting_another_answers_that_the_account_is_busy(
             .bind(ada.id)
             .statement()
             .await?;
+        holding.store(true, Ordering::SeqCst);
         while !answered.load(Ordering::SeqCst) {
             laravel::task::sleep(20.milliseconds()).await;
         }
         other.rollback().await
     });
     let removed = async {
-        laravel::task::sleep(100.milliseconds()).await;
+        while !holding.load(Ordering::SeqCst) {
+            laravel::task::sleep(5.milliseconds()).await;
+        }
         let response = app
             .delete(format!("/profile/passkeys/{}", added[0].0))
             .with_cookies_from(&session)
@@ -2554,7 +2557,7 @@ async fn the_console_says_so_when_the_account_stays_busy(_server: Application) -
     let ada = app.scope(async || User::named("Ada").await).await?;
     let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
     app_on(&app, &session).await;
-    let answered = AtomicBool::new(false);
+    let (holding, answered) = (AtomicBool::new(false), AtomicBool::new(false));
     let sessions = async || db::table("sessions").filter(col("user_id").eq(ada.id)).count().await;
     let before = app.scope(sessions).await?;
 
@@ -2565,13 +2568,16 @@ async fn the_console_says_so_when_the_account_stays_busy(_server: Application) -
             .bind(ada.id)
             .statement()
             .await?;
+        holding.store(true, Ordering::SeqCst);
         while !answered.load(Ordering::SeqCst) {
             laravel::task::sleep(20.milliseconds()).await;
         }
         other.rollback().await
     });
     let commands = async {
-        laravel::task::sleep(100.milliseconds()).await;
+        while !holding.load(Ordering::SeqCst) {
+            laravel::task::sleep(5.milliseconds()).await;
+        }
         let ended = app.command("authentication:end-sessions ada@example.com").await;
         let reset = app.command("authentication:reset-two-factor ada@example.com").await;
         answered.store(true, Ordering::SeqCst);

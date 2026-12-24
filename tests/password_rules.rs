@@ -691,8 +691,15 @@ async fn a_stranger_cant_spoil_the_owners_link(app: Application) -> laravel::Res
             .await
             .assert_status(202);
     }
-    laravel::task::sleep(200.milliseconds()).await;
-    mail.assert_queued_times::<ResetPasswordLink>(0);
+    // Bob's link, asked for last, goes out: so would have one of hers.
+    User::named("Bob").await?;
+    app.post("/forgot-password")
+        .json(json!({ "email": "bob@example.com" }))
+        .await
+        .assert_status(202);
+    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
+    mail.assert_queued_times::<ResetPasswordLink>(1);
+    mail.assert_queued_where::<ResetPasswordLink>(|queued| queued.has_to("bob@example.com"));
 
     let chosen = "Ada writes a sentence of her own now";
     app.put("/reset-password")
@@ -707,8 +714,9 @@ async fn a_stranger_cant_spoil_the_owners_link(app: Application) -> laravel::Res
     app.post("/forgot-password")
         .json(json!({ "email": "ada@example.com" }))
         .await;
-    mailed::mailed::<ResetPasswordLink>(&mail, 1).await;
-    mail.assert_queued_times::<ResetPasswordLink>(1);
+    mailed::mailed::<ResetPasswordLink>(&mail, 2).await;
+    mail.assert_queued_times::<ResetPasswordLink>(2);
+    mail.assert_queued_where::<ResetPasswordLink>(|queued| queued.has_to("ada@example.com"));
 
     Ok(())
 }

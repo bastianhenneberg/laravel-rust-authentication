@@ -28,9 +28,7 @@ async fn statements_of<F: Future<Output = ()>>(visit: impl FnOnce() -> F) -> Vec
         }
     });
     visit().await;
-    let statements = std::mem::take(&mut *seen.lock().unwrap());
-    db::listen(|_| {});
-    statements
+    std::mem::take(&mut *seen.lock().unwrap())
 }
 
 async fn failed_sign_in_of(name: &str) -> laravel::Result<()> {
