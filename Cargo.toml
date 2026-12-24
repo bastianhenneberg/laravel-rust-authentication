@@ -45,7 +45,7 @@ laravel-rust-localization = { version = "0.8.0", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The framework checks a mail's addresses with these before sending (idna, email_address: MIT/Apache-2.0, both in its
-# tree already); `EmailAddress` takes exactly what it sends to. Its check isn't public in laravel-rust 0.4.
+# tree already); `EmailAddress` takes exactly what it sends to. `laravel::validation` doesn't export its check in 0.5.
 email_address = "0.2"
 idna = "1"
 # Encodes the address in a reset link's fragment (MIT/Apache-2.0, part of rust-url, in the framework's tree already).
@@ -61,8 +61,7 @@ unicode-properties = "0.1"
 unicode-normalization = "0.1"
 # What this author's packages share (MIT, laravel-rust-support, with no dependency the framework doesn't bring):
 # the SHA-256 in hex of a password hash a device cookie holds, of a registration link and of a passkey's credential
-# ID; whom the sign-in limits count, an IPv6 client by its /64; and `laravel authentication:ui` with
-# `assert_ui_current`.
+# ID; the secrets of links, drawn without panicking; and `laravel authentication:ui` with `assert_ui_current`.
 laravel-rust-support = "0.1.2"
 # SHA-1 (MIT/Apache-2.0, RustCrypto, in the framework's tree already), which Have I Been Pwned's range API is built on:
 # only the first five hex characters of a password's SHA-1 leave the server. Not used to protect anything.

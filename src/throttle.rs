@@ -13,7 +13,6 @@ use laravel::rate_limit::{self, Limit};
 
 use laravel::validation::InvalidInput;
 use laravel_rust_localization::trans_with;
-use laravel_rust_support::ClientKey;
 
 use crate::EmailAddress;
 use crate::device::KnownDevice;
@@ -111,7 +110,7 @@ impl Attempt {
             };
         }
 
-        let client = ClientKey::from(request.ip());
+        let client = request.ip_network();
         Self {
             client: format!("authentication:{what}:{subject}|{client}"),
             budget: Budget::Address {
@@ -176,7 +175,7 @@ const CLIENT_ALL_PER_HOUR: Limit = Limit::per_hour(300);
 /// Counts a request of `what` for `subject`, such as a reset link for an address, from the client of `request`: six a
 /// minute for one subject, so someone behind the same IP holds up nobody else, and 30 a minute for all of them.
 pub(crate) async fn client(request: &Request, what: &str, subject: &str) -> laravel::Result<Option<Throttled>> {
-    let client = ClientKey::from(request.ip());
+    let client = request.ip_network();
     if let Some(throttled) = take(&format!("authentication:{what}:{subject}|{client}"), CLIENT_PER_MINUTE).await? {
         return Ok(Some(throttled));
     }
