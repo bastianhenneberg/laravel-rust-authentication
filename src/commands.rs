@@ -9,6 +9,7 @@ use laravel::config::session::Driver;
 use laravel::console::{Console, command};
 use laravel::container::{Inject, Registrar};
 use laravel::db::{self, col};
+use laravel::http::StatusCode;
 
 use crate::account::said;
 use crate::account_lock;
@@ -37,7 +38,15 @@ impl<T: Send + 'static> ConsoleWork<T> {
                 let Some(user) = U::find_by_email(&email).await? else {
                     return Ok(None);
                 };
-                work(user).await.map(Some)
+                match work(user).await {
+                    // Deleted while the work waited for it: then there is no such account either.
+                    Err(error)
+                        if error.status() == StatusCode::NOT_FOUND && U::find_by_email(&email).await?.is_none() =>
+                    {
+                        Ok(None)
+                    }
+                    done => done.map(Some),
+                }
             })
         }))
     }
@@ -156,7 +165,7 @@ pub async fn end_sessions(
     let sessions = db::table(config.session.table.as_str());
 
     if all {
-        let ended = db::transaction(async |_| {
+        let ended = account_lock::started_over(async |_| {
             let ended = sessions.filter(col("user_id").is_not_null()).delete().await?;
             crate::remember::forget_everyone().await?;
             SessionsEnded {
@@ -167,7 +176,19 @@ pub async fn end_sessions(
             .await?;
             Ok(ended)
         })
-        .await?;
+        .await;
+        let ended = match ended {
+            Err(error) if account_lock::kept_busy(&error) => {
+                console.error(said(
+                    "Dreimal hintereinander änderten andere Anfragen gleichzeitig dieselben Sitzungen; es ist nichts \
+                     geschehen. Bitte noch einmal ausführen.",
+                    "Other requests changed the same sessions at the same moment three times running; nothing was \
+                     done. Run it again.",
+                ));
+                return Ok(1);
+            }
+            done => done?,
+        };
         console.success(said(
             format!("Beendete Sitzungen: {ended}."),
             format!("Sessions ended: {ended}."),
@@ -257,7 +278,14 @@ pub async fn first_password_link(
         return Ok(1);
     };
 
-    match maker.run(email.clone()).await? {
+    let made = match maker.run(email.clone()).await {
+        Err(error) if account_lock::kept_busy(&error) => {
+            console.error(busy(&email));
+            return Ok(1);
+        }
+        done => done?,
+    };
+    match made {
         Some(Made::Link(link)) => {
             console.line(link.expose());
             console.success(said(

@@ -24,7 +24,9 @@ use crate::password_rules::{Context, normalized, refusal};
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
 use crate::throttle::TooMany;
-use crate::{AuthenticationUser, EmailAddress, ManageProof, Methods, SecurityContact, device, throttle, toast};
+use crate::{
+    AuthenticationUser, EmailAddress, ManageProof, Methods, SecurityContact, account_lock, device, throttle, toast,
+};
 
 /// How long a reset link waits at least before a new one replaces it.
 const LINK_LASTS_AT_LEAST_MINUTES: i64 = 15;
@@ -312,6 +314,10 @@ pub async fn update<U: AuthenticationUser>(
         invalid!(password => refusal);
     }
     let user = db::transaction(async |_| {
+        // Before the link's row: whoever deletes the account holds it first too, and its links after it.
+        if !account_lock::hold_if_there(owner.auth_id()).await? {
+            invalid!(email => chosen.invalid_link());
+        }
         let password = normalized(&chosen.password);
         let user = match &made_at_console {
             Some(link) => link.spend(&passwords, email, &password).await?,
@@ -328,7 +334,7 @@ pub async fn update<U: AuthenticationUser>(
         if error.is::<InvalidInput>() {
             InvalidInput::new().with("email", chosen.invalid_link()).into()
         } else {
-            error
+            account_lock::busy_if_contended(error)
         }
     })?;
 

@@ -18,7 +18,7 @@ use laravel::validation::InvalidInput;
 use crate::events::FirstPasswordLinkShown;
 use crate::passwords::INVALID_LINK;
 use crate::security_log::{self, Kind, Origin};
-use crate::{AuthenticationUser, EmailAddress};
+use crate::{AuthenticationUser, EmailAddress, account_lock};
 use laravel_rust_support::sha256_hex;
 
 const TABLE: &str = "authentication_first_password_links";
@@ -51,16 +51,17 @@ pub(crate) async fn make<U: AuthenticationUser>(user: &U, page: &str) -> laravel
     }
 
     let token = laravel_rust_support::random_token(64)?;
-    let now = laravel::now();
-    db::transaction(async |_| {
+    let expires_at = Timestamp::from(laravel::now() + CONSOLE_LINK_MINUTES.minutes());
+    let now = Timestamp::from(laravel::now());
+    account_lock::holding_the_account(user.auth_id(), async |_| {
         drop_open(user.auth_id()).await?;
         db::table(TABLE)
             .insert(values! {
                 user_id: user.auth_id(),
                 token_hash: sha256_hex(&token),
                 email: user.email(),
-                expires_at: Timestamp::from(&now + CONSOLE_LINK_MINUTES.minutes()),
-                created_at: Timestamp::from(now),
+                expires_at: expires_at,
+                created_at: now,
             })
             .await?;
         security_log::record(user.auth_id(), Kind::FirstPasswordLinkMade, &Origin::default()).await?;
