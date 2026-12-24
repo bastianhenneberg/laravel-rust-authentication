@@ -868,7 +868,7 @@ async fn a_try_takes_the_same_statements_however_many_links_and_for_an_address_w
     assert_eq!(of_the_code(&one).len(), 4);
     assert_eq!(of_the_code(&one), of_the_code(&many));
     assert_eq!(of_the_code(&one), of_the_code(&none));
-    assert_eq!(none.len() + 1, one.len(), "the log, beside the answer");
+    assert_eq!(none.len() + 3, one.len(), "the log, in a transaction beside the answer");
 
     Ok(())
 }
@@ -1065,7 +1065,7 @@ async fn tries_that_count_past_the_hundredth_together_record_the_stop_once(app: 
     };
     let (_, behind) = laravel::task::try_join!(tries, counted)?;
 
-    assert!(behind, "all five tries waited behind the hundredth");
+    assert!(behind, "no try was answered before the hundredth committed");
 
     let stops = kinds_of(&ada)
         .await?

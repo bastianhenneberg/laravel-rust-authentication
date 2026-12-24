@@ -31,7 +31,9 @@ use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
 
 use super::{OpenLink, TABLE, browser_of, signed_in, switched_on};
+use crate::account_lock::holding_the_account;
 use crate::mail::{CodesFromMailStopped, SecurityContact};
+use crate::once::at_most_once;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
 use crate::{AuthenticationUser, Home, throttle};
@@ -194,11 +196,16 @@ impl TriedCode {
             .await?;
         let (id, user_id, email, stored) = newest.unwrap_or((NONE, NONE, String::new(), STAND_IN.to_owned()));
 
-        let counted = db::table(TABLE)
-            .filter(col("id").eq(id))
-            .filter(col("code_failures").lt(TRIES_PER_CODE))
-            .update(values! { code_failures: col("authentication_magic_links.code_failures") + 1 })
-            .await?;
+        // Counted apart from the account's below, not in one transaction: a new password writes the account's row
+        // before the link's, so holding the link's row while waiting for the account's could deadlock with it.
+        let counted = at_most_once(async || {
+            db::table(TABLE)
+                .filter(col("id").eq(id))
+                .filter(col("code_failures").lt(TRIES_PER_CODE))
+                .update(values! { code_failures: col("authentication_magic_links.code_failures") + 1 })
+                .await
+        })
+        .await?;
         let account = (counted > 0).then_some(user_id);
         let tries = count_a_try(account.unwrap_or(NONE)).await?;
         let takes_codes = tries.is_some_and(|tries| tries <= MOST_FAILURES);
@@ -252,21 +259,29 @@ async fn code_failed(user_id: i64, origin: &Origin) -> laravel::Result<()> {
 /// past it tries to note it, and the database lets one through: only that one logs and mails. A try that counted
 /// before the owner signed in and let the codes work again finds the count back below the limit and notes nothing.
 async fn stop_the_codes<U: AuthenticationUser>(user_id: i64, origin: &Origin) -> laravel::Result<()> {
-    let noted = db::table(ACCOUNTS)
-        .filter(col("user_id").eq(user_id))
-        .filter(col("codes_stopped_at").is_null())
-        .filter(col("code_failures").ge(MOST_FAILURES))
-        .update(values! { codes_stopped_at: Timestamp::from(laravel::now()) })
-        .await?;
-    if noted == 0 {
+    let stopped = holding_the_account(user_id, async |_| {
+        let noted = db::table(ACCOUNTS)
+            .filter(col("user_id").eq(user_id))
+            .filter(col("codes_stopped_at").is_null())
+            .filter(col("code_failures").ge(MOST_FAILURES))
+            .update(values! { codes_stopped_at: Timestamp::from(laravel::now()) })
+            .await?;
+        if noted == 0 {
+            return Ok(false);
+        }
+        security_log::record(user_id, Kind::MagicCodeFailed, origin).await?;
+        security_log::record(user_id, Kind::MagicCodesStopped, origin).await?;
+
+        Ok(true)
+    })
+    .await?;
+    if !stopped {
         return Ok(());
     }
-    security_log::record(user_id, Kind::MagicCodeFailed, origin).await?;
     tracing::warn!(
         user = user_id,
         "100 wrong codes in a row stopped the account's codes from the mail."
     );
-    security_log::record(user_id, Kind::MagicCodesStopped, origin).await?;
 
     let Some(user) = U::find_by_id(user_id).await? else {
         return Ok(());
@@ -280,13 +295,16 @@ async fn stop_the_codes<U: AuthenticationUser>(user_id: i64, origin: &Origin) ->
 /// Counts a try at the codes of the account `user_id`, and gives the account's count: the database adds one at a time,
 /// so each of parallel tries sees a count of its own or a higher one. For [`NONE`] the same statements find no row.
 async fn count_a_try(user_id: i64) -> laravel::Result<Option<i64>> {
-    db::table(ACCOUNTS)
-        .filter(col("user_id").eq(user_id))
-        .update(values! {
-            code_failures: col("authentication_accounts.code_failures") + 1,
-            updated_at: Timestamp::from(laravel::now()),
-        })
-        .await?;
+    at_most_once(async || {
+        db::table(ACCOUNTS)
+            .filter(col("user_id").eq(user_id))
+            .update(values! {
+                code_failures: col("authentication_accounts.code_failures") + 1,
+                updated_at: Timestamp::from(laravel::now()),
+            })
+            .await
+    })
+    .await?;
     db::table(ACCOUNTS)
         .filter(col("user_id").eq(user_id))
         .value::<i64>("code_failures")

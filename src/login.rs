@@ -229,23 +229,29 @@ pub(crate) async fn refused<U: AuthenticationUser>(user: &U, origin: &Origin) ->
 
 /// A wrong password of `user`: logged, from a new device counted toward the lock, and from a known `device` toward the
 /// ten after which it counts as new.
+///
+/// The entry and the count are stored together, each once. The entry comes first: it keeps the account's row from
+/// being held, as a change of the account holds it before the count's row (see [`account_lock`](crate::account_lock)).
 pub(crate) async fn wrong_password<U: AuthenticationUser>(
     user: &U,
     device: Option<&KnownDevice>,
     origin: &Origin,
 ) -> laravel::Result<()> {
-    failed(user, device.is_none(), origin).await?;
-    if let Some(device) = device
-        && device::failed(user.auth_id(), device).await?
-    {
-        forgot_device(user, origin).await?;
-    }
+    db::transaction(async |_| {
+        failed(user, device.is_none(), origin).await?;
+        if let Some(device) = device
+            && device::failed(user.auth_id(), device).await?
+        {
+            forgot_device(user, origin).await?;
+        }
 
-    Ok(())
+        Ok(())
+    })
+    .await
 }
 
 /// Logs a wrong password for `user`, and from a new device counts it toward the lock; the 100th tells the owner.
-pub(crate) async fn failed<U: AuthenticationUser>(user: &U, new_device: bool, origin: &Origin) -> laravel::Result<()> {
+async fn failed<U: AuthenticationUser>(user: &U, new_device: bool, origin: &Origin) -> laravel::Result<()> {
     let user_id = user.auth_id();
     security_log::record(user_id, Kind::SignInFailed, origin).await?;
     SignInFailed { user_id }.dispatch().await?;

@@ -58,7 +58,8 @@ pub(super) async fn spent(user_id: i64, kind: Kind) -> laravel::Result<bool> {
 }
 
 /// Counts a wrong code of `kind` from `device`, or from a new device; the database adds one at a time, so parallel
-/// guesses each count.
+/// guesses each count. The entry and the count are stored together and in this order, as for a
+/// [wrong password](login::wrong_password).
 pub(super) async fn failed<U: AuthenticationUser>(
     user: &U,
     kind: Kind,
@@ -66,23 +67,26 @@ pub(super) async fn failed<U: AuthenticationUser>(
     origin: &Origin,
 ) -> laravel::Result<()> {
     let user_id = user.auth_id();
-    let consecutive = match device {
-        Some(_) => None,
-        None => Some(count(user_id, kind).await?),
-    };
-    security_log::record(user_id, security_log::Kind::SecondFactorFailed, origin).await?;
-    SecondFactorFailed { user_id, consecutive }.dispatch().await?;
+    db::transaction(async |_| {
+        security_log::record(user_id, security_log::Kind::SecondFactorFailed, origin).await?;
+        let consecutive = match device {
+            Some(_) => None,
+            None => Some(count(user_id, kind).await?),
+        };
+        SecondFactorFailed { user_id, consecutive }.dispatch().await?;
 
-    if let Some(device) = device {
-        if device::failed(user_id, device).await? {
-            login::forgot_device(user, origin).await?;
+        if let Some(device) = device {
+            if device::failed(user_id, device).await? {
+                login::forgot_device(user, origin).await?;
+            }
+        } else {
+            warn_once_an_hour(user, kind).await?;
+            spend_once(user, kind, origin).await?;
         }
-    } else {
-        warn_once_an_hour(user, kind).await?;
-        spend_once(user, kind, origin).await?;
-    }
 
-    Ok(())
+        Ok(())
+    })
+    .await
 }
 
 /// Adds a wrong code of `kind` from a new device to the account's, and says how many came in a row now.

@@ -8,6 +8,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::AuthenticationUser;
+use crate::once::at_most_once;
 use crate::sudo::Sudo;
 
 /// How long the log keeps an entry.
@@ -305,18 +306,21 @@ pub(crate) async fn record_by_token(
 }
 
 async fn store(user_id: i64, by: Option<i64>, token: Option<i64>, kind: Kind, origin: &Origin) -> laravel::Result<()> {
-    create!(SecurityEvent {
-        user_id: user_id,
-        by_user_id: by,
-        by_token_id: token,
-        kind: kind,
-        ip: origin.ip.clone(),
-        user_agent: origin.user_agent.clone(),
-        created_at: Timestamp::from(laravel::now()),
-    })
-    .await?;
+    at_most_once(async || {
+        create!(SecurityEvent {
+            user_id: user_id,
+            by_user_id: by,
+            by_token_id: token,
+            kind: kind,
+            ip: origin.ip.clone(),
+            user_agent: origin.user_agent.clone(),
+            created_at: Timestamp::from(laravel::now()),
+        })
+        .await?;
 
-    Ok(())
+        Ok(())
+    })
+    .await
 }
 
 /// Deletes the entries older than [`KEPT_DAYS`]; the package runs it every day. How many it deleted.

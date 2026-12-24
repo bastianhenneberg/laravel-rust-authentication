@@ -48,6 +48,7 @@ pub mod magic_link;
 mod mail;
 mod manage;
 mod methods;
+mod once;
 #[cfg(any(feature = "passkeys", feature = "ui"))]
 mod passkey_entry;
 #[cfg(feature = "passkeys")]
