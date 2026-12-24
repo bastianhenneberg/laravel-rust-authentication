@@ -40,6 +40,16 @@ describe('the translation hook', () => {
         expect(t('authentication.two_factor.codes_left_other', { count: 3 })).toBe('3 of :counter left');
     });
 
+    it.each([
+        ['by its whole key', { 'authentication.login.title': 'Welcome back' }],
+        ['in groups', { authentication: { login: { title: 'Welcome back' } } }],
+    ])("takes the application's wording shared %s, and its own for every other text", (_, translations) => {
+        const { t } = translating({ locale: 'de', translations });
+
+        expect(t('authentication.login.title')).toBe('Welcome back');
+        expect(t('authentication.login.submit')).toBe(messages.de['authentication.login.submit']);
+    });
+
     it('falls back to English for a language named like a property every object has', () => {
         for (const locale of ['constructor', 'toString', '__proto__']) {
             expect(translating({ locale }).t('authentication.two_factor.codes_left_other', { count: 3 })).toBe(
