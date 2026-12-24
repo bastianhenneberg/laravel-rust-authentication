@@ -7,6 +7,7 @@
 //! way in the lock leaves open, as the owner's known devices are.
 
 use laravel::auth::Auth;
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
 use webauthn_rs::prelude::{PublicKeyCredential, Webauthn, WebauthnError};
@@ -38,14 +39,14 @@ impl Assertion {
     /// The answer as WebAuthn has it: [`FAILED`] on `passkey` when it isn't one.
     pub(super) fn credential(&self) -> laravel::Result<PublicKeyCredential> {
         let Ok(credential) = serde_json::from_value::<PublicKeyCredential>(self.credential.clone()) else {
-            invalid!(passkey => FAILED);
+            invalid!(passkey => lang::get!(FAILED));
         };
         // WebAuthn leaves the check to the relying party, and webauthn-rs makes it only when a passkey is added: a page
         // of another site that frames this one doesn't sign in with it.
         let framed = serde_json::from_slice::<serde_json::Value>(&credential.response.client_data_json)
             .is_ok_and(|client_data| client_data["crossOrigin"] == true);
         if framed {
-            invalid!(passkey => FAILED);
+            invalid!(passkey => lang::get!(FAILED));
         }
 
         Ok(credential)
@@ -122,21 +123,21 @@ pub async fn store<U: AuthenticationUser>(
         return throttle::refuse(request, "passkey", throttled, TooMany::SignIns);
     }
     let Some(Ceremony::SignIn(state)) = Ceremony::take(&session) else {
-        invalid!(passkey => EXPIRED);
+        invalid!(passkey => lang::get!(EXPIRED));
     };
     let credential = input.credential()?;
     let Ok((handle, credential_id)) = webauthn.identify_discoverable_authentication(&credential) else {
-        invalid!(passkey => FAILED);
+        invalid!(passkey => lang::get!(FAILED));
     };
     let Some(stored) = records::find(credential_id).await? else {
         return Ok(unknown());
     };
     // The handle the passkey carries must be its own account's: one account's passkey never signs in another.
     if records::owner_of(handle).await? != Some(stored.user_id) {
-        invalid!(passkey => FAILED);
+        invalid!(passkey => lang::get!(FAILED));
     }
     let Some(user) = U::find_by_id(stored.user_id).await? else {
-        invalid!(passkey => FAILED);
+        invalid!(passkey => lang::get!(FAILED));
     };
     let origin = Origin::of(request);
     let result = webauthn.finish_discoverable_authentication_v2(&credential, state, &stored.passkey);
@@ -144,7 +145,7 @@ pub async fn store<U: AuthenticationUser>(
     // Only after the passkey signed, so an answer nobody signed never fills the account's log.
     if !user.may_sign_in() {
         login::refused(&user, &origin).await?;
-        invalid!(passkey => FAILED);
+        invalid!(passkey => lang::get!(FAILED));
     }
 
     let device = device::known(request, Some(&user)).await?;
@@ -155,7 +156,7 @@ pub async fn store<U: AuthenticationUser>(
 
 /// The answer for a passkey the application doesn't know, such as one whose account removed it.
 fn unknown() -> Response {
-    let message = crate::translated("authentication_passkey_failed", FAILED);
+    let message = lang::get!(FAILED);
 
     (
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -183,7 +184,7 @@ pub(super) async fn checked<U: AuthenticationUser>(
         Err(WebauthnError::CredentialPossibleCompromise) => false,
         Err(error) => {
             tracing::info!(user = user_id, passkey = stored.id, %error, "A passkey was refused.");
-            invalid!(passkey => FAILED)
+            invalid!(passkey => lang::get!(FAILED))
         }
     };
     if counted_on {
@@ -203,7 +204,7 @@ pub(super) async fn checked<U: AuthenticationUser>(
     .dispatch()
     .await?;
     two_factor::notify(user, TwoFactorNews::PasskeyCloneSuspected).await?;
-    invalid!(passkey => FAILED)
+    invalid!(passkey => lang::get!(FAILED))
 }
 
 /// The account's passkey that answered, if the answer came from one of its own.
@@ -230,11 +231,11 @@ pub async fn challenge_options<U: AuthenticationUser>(session: Session) -> larav
     };
     ensure_sessions_hold_ceremonies()?;
     let Some(waiting) = challenge::waiting::<U>(&session).await? else {
-        invalid!(passkey => challenge::EXPIRED);
+        invalid!(passkey => lang::get!(challenge::EXPIRED));
     };
     let passkeys = records::of_account(waiting.user.auth_id()).await?;
     if passkeys.is_empty() {
-        invalid!(passkey => challenge::EXPIRED);
+        invalid!(passkey => lang::get!(challenge::EXPIRED));
     }
     let (options, state) = webauthn.start_passkey_authentication(&passkeys)?;
     Ceremony::SecondFactor {
@@ -268,7 +269,7 @@ pub async fn challenge<U: AuthenticationUser>(
     let request = input.request();
     let Some(waiting) = challenge::waiting::<U>(&session).await? else {
         challenge::give_up(&session);
-        invalid!(passkey => challenge::EXPIRED);
+        invalid!(passkey => lang::get!(challenge::EXPIRED));
     };
     let user_id = waiting.user.auth_id();
     if let Some(throttled) = throttle::client(request, "passkey-second-factor", &user_id.to_string()).await? {
@@ -276,11 +277,11 @@ pub async fn challenge<U: AuthenticationUser>(
     }
     let state = match Ceremony::take(&session) {
         Some(Ceremony::SecondFactor { user, state }) if user == user_id => state,
-        _ => invalid!(passkey => EXPIRED),
+        _ => invalid!(passkey => lang::get!(EXPIRED)),
     };
     let credential = input.credential()?;
     let Some(stored) = own_passkey(user_id, &credential).await? else {
-        invalid!(passkey => FAILED);
+        invalid!(passkey => lang::get!(FAILED));
     };
     let origin = Origin::of(request);
     let result = webauthn.finish_passkey_authentication(&credential, &state);

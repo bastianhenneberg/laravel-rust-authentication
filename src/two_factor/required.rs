@@ -7,6 +7,7 @@ use laravel::auth::Auth;
 use laravel::axum::extract::FromRequestParts;
 use laravel::axum::http::Method;
 use laravel::http::{Middleware, Next};
+use laravel::lang;
 use laravel::prelude::*;
 
 use super::{factors, required_for};
@@ -55,7 +56,9 @@ impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
             return Ok(next.run(request).await);
         }
 
-        let message = crate::translated_for(&user, "authentication_set_up_two_factor", SET_UP_FIRST).await;
+        // This may run before the application's own middleware sets the request to the account's language.
+        lang::set_locale(user.mail_locale().code());
+        let message = lang::get!(SET_UP_FIRST);
         if request.wants_json() {
             return Ok((
                 StatusCode::FORBIDDEN,

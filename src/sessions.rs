@@ -3,6 +3,7 @@
 use laravel::auth::{Auth, Passwords};
 use laravel::cookie::Cookie;
 use laravel::hash::Password;
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
 
@@ -138,14 +139,14 @@ pub async fn store<U: AuthenticationUser>(
     let request = login.request();
     let verified = match login::attempt::<U>(request, &login.email, &login.password).await? {
         Attempted::Verified(verified) => verified,
-        Attempted::Failed => invalid!(email => FAILED),
+        Attempted::Failed => invalid!(email => lang::get!(FAILED)),
         Attempted::KnownToAttackers(known) => {
             let email = known.user().email().to_owned();
             let contact = (*contact).clone();
             laravel::task::background(async move {
                 passwords::send_known_password_link(&passwords, &email, contact).await
             })?;
-            invalid!(email => FAILED);
+            invalid!(email => lang::get!(FAILED));
         }
         Attempted::SecondFactor(needed) => {
             needed.ask(&session, Stay::from_checkbox(login.remember))?;

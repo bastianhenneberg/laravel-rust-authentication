@@ -11,6 +11,7 @@ use std::fmt;
 use laravel::auth::Passwords;
 use laravel::db::{self, col, values};
 use laravel::hash::Password;
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::InvalidInput;
@@ -164,7 +165,7 @@ impl OpenLink {
 }
 
 fn invalid_link() -> laravel::Error {
-    InvalidInput::new().with("email", INVALID_LINK).into()
+    InvalidInput::new().with("email", lang::get!(INVALID_LINK)).into()
 }
 
 /// Deletes the account's links made at the console: for a password set, a new link, or an account that was shut.

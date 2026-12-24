@@ -24,7 +24,6 @@ use laravel_rust_authentication::sessions::{REQUESTS_THROTTLED, REQUESTS_THROTTL
 use laravel_rust_authentication::two_factor::challenge::EXPIRED;
 use laravel_rust_authentication::two_factor::{CODE_REQUIRED, NOT_PENDING, REQUIRED_HERE, SET_UP_FIRST, WRONG_CODE};
 use laravel_rust_authentication::{ForgottenDevice, TwoFactorNotice};
-use laravel_rust_localization::LocalizationExt;
 use serde_json::{Value, json};
 use signing_in::{signed_in, with_sudo};
 use totp_rs::Totp;
@@ -962,15 +961,7 @@ fn assert_held_back(response: &TestResponse) {
     assert_eq!(response.json()["two_factor_setup"], true);
 }
 
-/// The test application of an installation that speaks English and has its own words for the package's messages.
-fn in_english_with_translations() -> Application {
-    common::configure()
-        .with_localization()
-        .with_envs([("APP_LOCALE", "en"), ("LANG_PATH", "tests/lang")])
-        .create()
-}
-
-#[laravel::test(app = in_english_with_translations)]
+#[laravel::test(app = common::create)]
 async fn a_manager_is_held_back_in_the_language_of_their_account(app: Application) -> laravel::Result<()> {
     app.freeze_second();
     let mut ada = manager("Ada").await?;
@@ -979,8 +970,8 @@ async fn a_manager_is_held_back_in_the_language_of_their_account(app: Applicatio
 
     // The package's middleware answers before the application's own sets the request to the account's language.
     for (email, message) in [
-        ("ada@example.com", "Richte zuerst die Anmeldung in zwei Schritten ein."),
-        ("bob@example.com", "Set up two-step sign-in first."),
+        ("ada@example.com", "Richte zuerst die Zwei-Faktor-Anmeldung ein."),
+        ("bob@example.com", SET_UP_FIRST),
     ] {
         let session = signed_in(&app, email).await;
         let response = app.get("/home").with_cookies_from(&session).json(json!({})).await;
@@ -1247,7 +1238,6 @@ async fn the_console_resets_a_second_factor(app: Application) -> laravel::Result
 /// The test application of an installation that speaks German, whose console commands then do too.
 fn in_german() -> Application {
     common::configure()
-        .with_localization()
         .with_envs([("FEATURE_STORE", "database"), ("APP_LOCALE", "de")])
         .create()
 }
@@ -1856,21 +1846,8 @@ async fn ten_new_sets_of_recovery_codes_an_hour_over_every_address(app: Applicat
     Ok(())
 }
 
-/// The test application of an installation that speaks German and translates only the message every limit had up to
-/// 0.5.4, as one that hasn't translated the newer ones yet.
-fn in_german_as_before() -> Application {
-    common::configure()
-        .with_localization()
-        .with_envs([
-            ("FEATURE_STORE", "database"),
-            ("APP_LOCALE", "de"),
-            ("LANG_PATH", "tests/lang"),
-        ])
-        .create()
-}
-
-#[laravel::test(app = in_german_as_before)]
-async fn a_newer_message_falls_back_to_the_translation_every_limit_had_before(app: Application) -> laravel::Result<()> {
+#[laravel::test(app = in_german)]
+async fn a_limit_is_explained_in_german_where_the_installation_speaks_it(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
     let session = enabled(&app, "ada@example.com").await?.session;
     app.freeze_second();
@@ -1892,13 +1869,13 @@ async fn a_newer_message_falls_back_to_the_translation_every_limit_had_before(ap
     let seconds = held.header("retry-after").unwrap_or_default();
     assert_eq!(
         held.json()["message"],
-        format!("Zu viele Anmeldeversuche. Versuche es in {seconds} Sekunden noch einmal.")
+        format!("Zu viele Anfragen. Versuche es in {seconds} Sekunden noch einmal.")
     );
     app.post("/profile/two-factor/recovery-codes")
         .with_cookies_from(&session)
         .form(json!({}))
         .await
-        .assert_invalid_messages(&[("code", "Zu viele Anmeldeversuche. Versuche es in ")]);
+        .assert_invalid_messages(&[("code", "Zu viele Anfragen. Versuche es in ")]);
 
     Ok(())
 }

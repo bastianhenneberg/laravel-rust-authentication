@@ -1,0 +1,49 @@
+{
+    "An account has at most 20 passkeys. Remove one first.": "Ein Konto hat höchstens 20 Passkeys. Entferne zuerst einen.",
+    "Confirm your password first.": "Bestätige zuerst dein Passwort.",
+    "Enter a code from your authenticator app or a recovery code.": "Gib einen Code aus deiner Authenticator-App oder einen Ersatzcode ein.",
+    "Give the passkey a name of at most 100 characters, without control or invisible characters.": "Gib dem Passkey einen Namen mit höchstens 100 Zeichen, ohne Steuer- oder unsichtbare Zeichen.",
+    "Open this link in the browser you asked for it in.": "Öffne diesen Link in dem Browser, in dem du ihn angefordert hast.",
+    "Opening a sign-in setting needs the password confirmed in the browser.": "Eine Anmelde-Einstellung zu öffnen verlangt das im Browser bestätigte Passwort.",
+    "Passkeys need sessions kept on the server, not in their cookie: set SESSION_DRIVER=database.": "Passkeys brauchen Sitzungen, die auf dem Server liegen, nicht im Cookie: Setze SESSION_DRIVER=database.",
+    "Passkeys need the passkeys feature, and APP_URL on HTTPS with a domain name or on localhost while developing.": "Passkeys brauchen das Feature passkeys und APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung.",
+    "Set up two-factor sign-in first.": "Richte zuerst die Zwei-Faktor-Anmeldung ein.",
+    "Sign in again.": "Melde dich noch einmal an.",
+    "Sign out to end the session of this browser.": "Melde dich ab, um die Sitzung dieses Browsers zu beenden.",
+    "Start setting up two-factor sign-in first.": "Beginne zuerst mit der Einrichtung der Zwei-Faktor-Anmeldung.",
+    "That took too long. Try again.": "Das hat zu lange gedauert. Versuch es noch einmal.",
+    "The :attribute field can't contain control or invisible characters.": "Das Feld :attribute darf keine Steuerzeichen oder unsichtbaren Zeichen enthalten.",
+    "The code is invalid.": "Der Code stimmt nicht.",
+    "The passkey didn't work. Try again, or sign in another way.": "Der Passkey hat nicht funktioniert. Versuch es noch einmal oder melde dich anders an.",
+    "The password is incorrect.": "Das Passwort ist falsch.",
+    "These credentials do not match our records.": "Diese Zugangsdaten passen zu keinem Konto.",
+    "This account has to sign in with a second factor, and this passkey is its last one.": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, und dies ist sein letzter Passkey.",
+    "This account has to sign in with a second factor, so it can't be switched off.": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, deshalb lässt er sich nicht abschalten.",
+    "This account was changed by another request at the same moment. Try again.": "Eine andere Anfrage hat dieses Konto im selben Moment geändert. Versuch es noch einmal.",
+    "This code doesn't sign you in. Check it, or ask for a new link.": "Mit diesem Code meldest du dich nicht an. Prüfe ihn oder fordere einen neuen Link an.",
+    "This link to a first password doesn't work any more. Ask for a new link.": "Dieser Link zum ersten Passwort gilt nicht mehr. Bitte um einen neuen Link.",
+    "This link to choose a new password doesn't work any more. Ask for a new one.": "Dieser Link zum Wählen eines neuen Passworts gilt nicht mehr. Fordere einen neuen an.",
+    "This password appeared in a data breach, so attackers try it first. Use a sentence of several words instead.": "Dieses Passwort stand in einem Datenleck, deshalb probieren Angreifer es zuerst. Nimm stattdessen einen Satz aus mehreren Wörtern.",
+    "This password can't be checked against data breaches right now. Try again in a moment.": "Dieses Passwort lässt sich gerade nicht gegen Datenlecks prüfen. Versuch es gleich noch einmal.",
+    "This password is longer than 72 bytes, the most the password hash takes. Letters beyond plain ASCII count two to four bytes each: use fewer words.": "Dieses Passwort ist länger als 72 Bytes, mehr nimmt der Passwort-Hash nicht. Buchstaben jenseits von einfachem ASCII zählen je zwei bis vier Bytes: Nimm weniger Wörter.",
+    "This password is one of the most common ones. Use a sentence of several words instead.": "Dieses Passwort gehört zu den häufigsten. Nimm stattdessen einen Satz aus mehreren Wörtern.",
+    "This sign-in link doesn't work any more. Ask for a new one.": "Dieser Link zum Anmelden gilt nicht mehr. Fordere einen neuen an.",
+    "This sign-up can't be confirmed with this password.": "Diese Registrierung lässt sich mit diesem Passwort nicht bestätigen.",
+    "Too many login attempts. Please try again in :seconds seconds.": {
+        "one": "Zu viele Anmeldeversuche. Versuche es in 1 Sekunde noch einmal.",
+        "other": "Zu viele Anmeldeversuche. Versuche es in :seconds Sekunden noch einmal."
+    },
+    "Too many requests. Please try again in :seconds seconds.": {
+        "one": "Zu viele Anfragen. Versuche es in 1 Sekunde noch einmal.",
+        "other": "Zu viele Anfragen. Versuche es in :seconds Sekunden noch einmal."
+    },
+    "Too many tries to confirm. Please try again in :seconds seconds.": {
+        "one": "Zu viele Bestätigungsversuche. Versuche es in 1 Sekunde noch einmal.",
+        "other": "Zu viele Bestätigungsversuche. Versuche es in :seconds Sekunden noch einmal."
+    },
+    "Two-factor sign-in can't be off while those who manage accounts need it. Switch that off first.": "Die Zwei-Faktor-Anmeldung kann nicht aus sein, solange Verwalter sie brauchen. Schalte das zuerst ab.",
+    "Two-factor sign-in is off.": "Die Zwei-Faktor-Anmeldung ist aus.",
+    "Two-factor sign-in is on already.": "Die Zwei-Faktor-Anmeldung ist schon an.",
+    "Type the code in the browser you asked for the link in.": "Gib den Code in dem Browser ein, in dem du den Link angefordert hast.",
+    "Without the name of this application, your name and your address, this password is too short. Use a sentence of several words instead.": "Ohne den Namen dieser Anwendung, deinen Namen und deine Adresse ist dieses Passwort zu kurz. Nimm stattdessen einen Satz aus mehreren Wörtern."
+}

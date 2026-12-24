@@ -1,23 +1,26 @@
-//! Every message the package reports as text has a name to translate it under, and the guide has it in German.
+//! Every message the package reports as text comes with its German translation.
 
-use std::collections::BTreeMap;
+mod common;
+
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use laravel_rust_authentication::MESSAGES;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use laravel_rust_authentication::sessions::{FAILED, THROTTLED};
+use serde_json::{Map, Value, json};
 
-/// The texts of every `pub const …: &str` in `source`, also those rustfmt moved below their name.
-fn texts(source: &str) -> Vec<String> {
+/// The name and text of every `pub const …: &str` in `source`, also those rustfmt moved below their name.
+fn texts(source: &str) -> Vec<(String, String)> {
     source
         .split("pub const ")
         .skip(1)
         .filter_map(|declaration| {
             let (head, rest) = declaration.split_once('=')?;
-            if !head.contains(": &str") {
-                return None;
-            }
+            let name = head.trim().strip_suffix(": &str")?;
             let (text, _) = rest.trim_start().strip_prefix('"')?.split_once("\";")?;
-            Some(text.to_owned())
+            Some((name.to_owned(), text.to_owned()))
         })
         .collect()
 }
@@ -26,10 +29,6 @@ fn sources(folder: &Path) -> std::io::Result<Vec<String>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(folder)? {
         let path = entry?.path();
-        // Without the feature its messages aren't the package's.
-        if cfg!(not(feature = "passkeys")) && path.ends_with("passkeys") {
-            continue;
-        }
         if path.is_dir() {
             found.extend(sources(&path)?);
         } else if path.extension().is_some_and(|extension| extension == "rs") {
@@ -39,13 +38,43 @@ fn sources(folder: &Path) -> std::io::Result<Vec<String>> {
     Ok(found)
 }
 
-#[test]
-fn every_message_is_listed() -> std::io::Result<()> {
-    let listed: Vec<&str> = MESSAGES.iter().map(|(_, text)| *text).collect();
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+fn german() -> serde_json::Result<Map<String, Value>> {
+    serde_json::from_str(include_str!("../lang/de.json"))
+}
 
-    for text in sources(&src)?.iter().flat_map(|source| texts(source)) {
-        assert!(listed.contains(&text.as_str()), "`{text}` is missing from MESSAGES");
+/// The placeholders in `text`, such as `seconds` for `:seconds`.
+fn placeholders(text: &str) -> BTreeSet<&str> {
+    text.split(':')
+        .skip(1)
+        .filter_map(|after| after.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next())
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+/// A new message without a translation fails here, and so does the translation of one that is gone.
+#[test]
+fn every_message_is_translated_into_german() -> std::io::Result<()> {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let messages: BTreeSet<String> = sources(&src)?
+        .iter()
+        .flat_map(|source| texts(source))
+        // A translation is found by the plural and has the singular beside it.
+        .filter(|(name, _)| !name.ends_with("_ONE_SECOND"))
+        .map(|(_, text)| text)
+        .collect();
+
+    assert!(messages.contains(FAILED), "the messages were found");
+    assert_eq!(german()?.keys().cloned().collect::<BTreeSet<_>>(), messages);
+
+    Ok(())
+}
+
+#[test]
+fn a_translation_keeps_the_placeholders() -> serde_json::Result<()> {
+    for (english, german) in &german()? {
+        let german = german.as_str().or_else(|| german["other"].as_str()).unwrap_or_default();
+
+        assert_eq!(placeholders(german), placeholders(english), "{english}");
     }
 
     Ok(())
@@ -56,59 +85,53 @@ fn the_scan_finds_short_and_wrapped_constants() {
     let source =
         "pub const A: &str = \"short\";\npub const B: &str =\n    \"wrapped below its name\";\npub const N: u8 = 3;";
 
-    assert_eq!(texts(source), ["short", "wrapped below its name"]);
+    assert_eq!(
+        texts(source),
+        [("A", "short"), ("B", "wrapped below its name")].map(|(name, text)| (name.to_owned(), text.to_owned()))
+    );
 }
 
-#[test]
-fn names_are_unique_and_prefixed() {
-    let mut names: Vec<&str> = MESSAGES.iter().map(|(name, _)| *name).collect();
-    assert!(names.iter().all(|name| name.starts_with("authentication_")));
-    names.sort_unstable();
-    names.dedup();
-    assert_eq!(names.len(), MESSAGES.len());
-}
+#[laravel::test(app = common::create)]
+async fn a_client_is_refused_in_its_language(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let sign_in = |language: &'static str| {
+        app.post("/login")
+            .header("accept-language", language)
+            .json(json!({ "email": "nobody@example.com", "password": "not the password" }))
+    };
 
-/// The German list in the guide, after its marker, if it is there and JSON.
-fn german() -> Option<BTreeMap<String, String>> {
-    let guide = include_str!("../docs/guide.md");
-    let list = guide
-        .split_once("<!-- messages:de -->\n```json\n")
-        .and_then(|(_, rest)| rest.split_once("\n```"))
-        .map(|(json, _)| json)?;
-
-    serde_json::from_str(list).ok()
-}
-
-#[test]
-fn the_guide_has_every_message_in_german() {
-    let german = german().expect("the guide has the German list as JSON after its marker");
-
-    let names: Vec<&str> = MESSAGES.iter().map(|(name, _)| *name).collect();
-    // The guide lists every message there is; without the feature, the passkeys' aren't the package's.
-    let listed: Vec<&str> = german
-        .keys()
-        .map(String::as_str)
-        .filter(|name| {
-            cfg!(feature = "passkeys") || !name.contains("passkey") || *name == "authentication_passkeys_unavailable"
-        })
-        .collect();
-    let mut sorted = names.clone();
-    sorted.sort_unstable();
-    assert_eq!(listed, sorted, "the same names as MESSAGES");
-
-    for (name, english) in MESSAGES {
-        let placeholders = |text: &str| -> Vec<String> {
-            text.split(':')
-                .skip(1)
-                .filter_map(|after| after.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next())
-                .filter(|word| !word.is_empty())
-                .map(str::to_owned)
-                .collect()
-        };
-        assert_eq!(
-            placeholders(&german[*name]),
-            placeholders(english),
-            "{name} keeps its placeholders"
-        );
+    for (language, failed) in [("en", FAILED), ("de", "Diese Zugangsdaten passen zu keinem Konto.")] {
+        sign_in(language).await.assert_invalid_messages(&[("email", failed)]);
     }
+    for _ in 2..5 {
+        sign_in("en").await.assert_unprocessable();
+    }
+
+    // Both forms of the number: the wait shrinks to its last second.
+    let english = |response: &TestResponse| {
+        let seconds = response.header("retry-after").unwrap_or_default().to_owned();
+        THROTTLED.replace(":seconds", &seconds)
+    };
+    let refused = sign_in("en").await;
+    refused.assert_status(429);
+    assert_eq!(refused.json()["message"], english(&refused));
+    let refused = sign_in("de").await;
+    let seconds: i64 = refused
+        .header("retry-after")
+        .unwrap_or_default()
+        .parse()
+        .unwrap_or_default();
+    assert_eq!(
+        refused.json()["message"],
+        format!("Zu viele Anmeldeversuche. Versuche es in {seconds} Sekunden noch einmal.")
+    );
+    app.travel((seconds - 1).seconds());
+    for (language, message) in [
+        ("en", "Too many login attempts. Please try again in 1 second."),
+        ("de", "Zu viele Anmeldeversuche. Versuche es in 1 Sekunde noch einmal."),
+    ] {
+        assert_eq!(sign_in(language).await.json()["message"], message);
+    }
+
+    Ok(())
 }

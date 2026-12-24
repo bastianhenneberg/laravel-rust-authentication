@@ -6,6 +6,7 @@
 
 use laravel::auth::Auth;
 use laravel::crypt;
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
@@ -271,7 +272,7 @@ pub async fn store<U: AuthenticationUser>(
     let request = input.request();
     let Some(WaitingFor { user, stay, first }) = waiting::<U>(&session).await? else {
         give_up(&session);
-        invalid!(code => EXPIRED);
+        invalid!(code => lang::get!(EXPIRED));
     };
     let origin = Origin::of(request);
 
@@ -281,7 +282,7 @@ pub async fn store<U: AuthenticationUser>(
             super::missing_codes(&user, &origin).await?.map(ShowOnce::FirstSet),
         ),
         Checked::Recovery { replacement } => (Factor::RecoveryCode, Some(ShowOnce::Replacement(replacement))),
-        Checked::Wrong => invalid!(code => WRONG_CODE),
+        Checked::Wrong => invalid!(code => lang::get!(WRONG_CODE)),
         Checked::Throttled(throttled) => return throttle::refuse(request, "code", throttled, TooMany::SignIns),
     };
     give_up(&session);

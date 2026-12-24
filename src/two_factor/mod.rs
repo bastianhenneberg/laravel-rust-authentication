@@ -19,6 +19,7 @@ pub mod reset;
 
 use laravel::crypt;
 use laravel::db::{self, col, values};
+use laravel::lang;
 use laravel::mail;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -264,7 +265,7 @@ pub async fn store<U: AuthenticationUser>(
     };
     let current = record(user.auth_id()).await?;
     if current.on && !current.app_spent {
-        invalid!(code => ALREADY_ON);
+        invalid!(code => lang::get!(ALREADY_ON));
     }
 
     let pending = crypt::encrypt_string(&new_secret()?)?;
@@ -314,7 +315,7 @@ pub async fn update<U: AuthenticationUser>(
     };
     let user_id = user.auth_id();
     let Some(pending) = record(user_id).await?.pending_secret else {
-        invalid!(code => NOT_PENDING);
+        invalid!(code => lang::get!(NOT_PENDING));
     };
     let device = device::known(request, Some(&*user)).await?;
     let attempt = Attempt::code(request, user_id, device.as_ref());
@@ -322,10 +323,10 @@ pub async fn update<U: AuthenticationUser>(
         return throttle::refuse(request, "code", throttled, TooMany::Confirmations);
     }
     let Some(digits) = app_code(&input.code) else {
-        invalid!(code => WRONG_CODE);
+        invalid!(code => lang::get!(WRONG_CODE));
     };
     let Some(step) = step_of(&*user, &crypt::decrypt_string(&pending)?, &digits)? else {
-        invalid!(code => WRONG_CODE);
+        invalid!(code => lang::get!(WRONG_CODE));
     };
     // A right code clears the budget of codes, so switching off and on again would make new recovery codes without
     // end: they count toward the budget of new sets, which success leaves alone.
@@ -353,7 +354,7 @@ pub async fn update<U: AuthenticationUser>(
             })
             .await?;
         if confirmed == 0 {
-            invalid!(code => NOT_PENDING);
+            invalid!(code => lang::get!(NOT_PENDING));
         }
         let recovery_codes = new_codes.store(user_id).await?;
         revoke::end_other_sessions(user_id, &session).await?;
@@ -402,10 +403,10 @@ pub async fn destroy<U: AuthenticationUser>(
             #[cfg(not(feature = "passkeys"))]
             let passkeys = false;
             if !is_on(user_id).await? {
-                invalid!(code => NOT_ON);
+                invalid!(code => lang::get!(NOT_ON));
             }
             if !passkeys && required_now(&*user).await? {
-                invalid!(code => REQUIRED_HERE);
+                invalid!(code => lang::get!(REQUIRED_HERE));
             }
             if passkeys {
                 forget_app(user_id).await?;
@@ -460,7 +461,7 @@ pub async fn regenerate<U: AuthenticationUser>(
     };
     let user_id = user.auth_id();
     if !has_second_factor(user_id).await? {
-        invalid!(code => NOT_ON);
+        invalid!(code => lang::get!(NOT_ON));
     }
     if let Some(throttled) = new_set_budget(&request, user_id).await? {
         return throttle::refuse(&request, "code", throttled, TooMany::Requests);

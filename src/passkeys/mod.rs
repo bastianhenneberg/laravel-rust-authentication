@@ -18,6 +18,7 @@ mod records;
 mod relying;
 pub mod sign_in;
 
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
 use serde::Serialize;
@@ -152,7 +153,7 @@ async fn remove<U: AuthenticationUser>(
             }
             let last_factor = !two_factor::is_on(user_id).await? && held.len() <= 1;
             if last_factor && two_factor::required_now(user).await? {
-                invalid!(passkey => LAST_ONE);
+                invalid!(passkey => lang::get!(LAST_ONE));
             }
             // Without a second factor its recovery codes stand for nothing, and the next passkey brings a new set:
             // counted here, where they go, so adding and removing costs a set however the requests overtake one
@@ -263,7 +264,7 @@ pub async fn create<U: AuthenticationUser>(
     };
     let user_id = user.auth_id();
     if records::count(user_id).await? >= MOST as u64 {
-        invalid!(name => TOO_MANY);
+        invalid!(name => lang::get!(TOO_MANY));
     }
     let excluded = records::of_account(user_id)
         .await?
@@ -343,26 +344,26 @@ pub async fn store<U: AuthenticationUser>(
     };
     // Checked before the request is taken, so a name to correct doesn't spend the passkey the device just made.
     let Some(name) = PasskeyName::new(&input.name) else {
-        invalid!(name => INVALID_NAME);
+        invalid!(name => lang::get!(INVALID_NAME));
     };
     let user_id = user.auth_id();
     let state = match Ceremony::take(&session) {
         Some(Ceremony::Register { user, state }) if user == user_id => state,
-        _ => invalid!(passkey => EXPIRED),
+        _ => invalid!(passkey => lang::get!(EXPIRED)),
     };
     let Ok(credential) = serde_json::from_value::<RegisterPublicKeyCredential>(input.credential.clone()) else {
-        invalid!(passkey => FAILED);
+        invalid!(passkey => lang::get!(FAILED));
     };
     let passkey = match webauthn.finish_passkey_registration(&credential, &state) {
         Ok(passkey) => passkey,
         Err(error) => {
             tracing::info!(user = user_id, %error, "A new passkey was refused.");
-            invalid!(passkey => FAILED);
+            invalid!(passkey => lang::get!(FAILED));
         }
     };
     // WebAuthn's longest credential ID; a longer one would only fill the session of the account's every sudo.
     if passkey.cred_id().len() > MOST_ID_BYTES || records::find(passkey.cred_id()).await?.is_some() {
-        invalid!(passkey => FAILED);
+        invalid!(passkey => lang::get!(FAILED));
     }
 
     let codes = two_factor::CodesForPasskey::made_for(user_id).await?;
@@ -370,11 +371,11 @@ pub async fn store<U: AuthenticationUser>(
         // The options made the handle this passkey was made for; a reset since took it along with every passkey, and
         // a passkey stored now would be the account's second factor again, without a handle to sign in by.
         if !records::hold_handle(user_id).await? {
-            invalid!(passkey => EXPIRED);
+            invalid!(passkey => lang::get!(EXPIRED));
         }
         let first_factor = !two_factor::has_second_factor(user_id).await?;
         if records::count(user_id).await? >= MOST as u64 {
-            invalid!(name => TOO_MANY);
+            invalid!(name => lang::get!(TOO_MANY));
         }
         let id = records::insert(user_id, &passkey, &described(&name, &credential, &passkey)).await?;
         let recovery_codes = codes.store(user_id).await?;
@@ -448,7 +449,7 @@ pub async fn update<U: AuthenticationUser>(
         return Err(laravel::abort(StatusCode::NOT_FOUND));
     }
     let Some(name) = PasskeyName::new(&input.name) else {
-        invalid!(name => INVALID_NAME);
+        invalid!(name => lang::get!(INVALID_NAME));
     };
     renamed(&*user, id, &name, &Origin::of(request)).await?;
 

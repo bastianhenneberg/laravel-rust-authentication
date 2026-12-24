@@ -25,6 +25,7 @@
 
 use laravel::auth::Auth;
 use laravel::db::{self, col, values};
+use laravel::lang;
 use laravel::mail;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -97,10 +98,10 @@ pub async fn update<U: AuthenticationUser>(
         return throttle::refuse(request, "code", throttled, TooMany::SignIns);
     }
     let Some(browser) = browser_of(request) else {
-        invalid!(code => OTHER_BROWSER);
+        invalid!(code => lang::get!(OTHER_BROWSER));
     };
     let Some(code) = MailCode::typed(&input.code) else {
-        invalid!(code => INVALID_CODE);
+        invalid!(code => lang::get!(INVALID_CODE));
     };
 
     let origin = Origin::of(request);
@@ -111,10 +112,10 @@ pub async fn update<U: AuthenticationUser>(
             Some(user_id) => laravel::task::background(async move { code_failed(user_id, &origin).await })?,
             None => {}
         }
-        invalid!(code => INVALID_CODE);
+        invalid!(code => lang::get!(INVALID_CODE));
     }
     let Some(user) = tried.spend::<U>().await? else {
-        invalid!(code => INVALID_CODE);
+        invalid!(code => lang::get!(INVALID_CODE));
     };
 
     signed_in(user, Kind::MagicCodeUsed, &auth, &session, &home, request).await

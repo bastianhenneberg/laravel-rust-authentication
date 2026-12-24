@@ -1,10 +1,10 @@
 # Requirements
 
-- laravel-rust 0.5, laravel-rust-localization 0.8 if the application uses it (with 0.7 there would be two copies, and
-  the package's texts would stay English), Rust 1.99, PostgreSQL (or another database the framework supports). The
-  tests run on PostgreSQL 18, MySQL 8.4, MariaDB 11.8 and SQLite. For MariaDB the connection
-  URL starts with `mariadb://`: with `mysql://` the framework writes MySQL 8's syntax, which MariaDB refuses as soon as
-  a setting is saved.
+- laravel-rust 0.5, laravel-rust-localization 0.8.1 or later if the application uses it (0.8.0 doesn't tell the
+  framework the visitor's language, and the package's texts would stay in `APP_LOCALE`'s), Rust 1.99, PostgreSQL (or
+  another database the framework supports). The tests run on PostgreSQL 18, MySQL 8.4, MariaDB 11.8 and SQLite. For
+  MariaDB the connection URL starts with `mariadb://`: with `mysql://` the framework writes MySQL 8's syntax, which
+  MariaDB refuses as soon as a setting is saved.
 - The accounts in a table `users`, with their ID in `id` and their password hash in `password`: the package's tables
   refer to it, and a password hashed anew as it signs in is written there directly, so nothing that follows the
   account's changes, such as an audit log, takes it for a new one.
@@ -104,76 +104,24 @@ With `ui`, also let the framework find the package's login page, so a guest is s
 # }
 ```
 
-Translate the package's messages by the names in `MESSAGES`, such as `validation.authentication_failed`: register
-each with the framework, then put the translations under those names in your language files.
+The package's messages are English sentences and come with a German translation, which the framework uses while the
+current language is German: `APP_LOCALE=de`, or `lang::set_locale("de")` for a request, as a middleware of your
+application or laravel-rust-localization calls it. For another language, or your own wording, add the English text to
+your application's `lang/<locale>.json`; your file wins over the package's:
 
-```rust,no_run
-# use laravel_rust_localization::LocalizationExt;
-# fn main() {
-# laravel::Application::configure()
-.with_localization_config(|localization| {
-    for (name, english) in laravel_rust_authentication::MESSAGES {
-        localization.add_validation_template(*name, *english);
-    }
-})
-# ;
-# }
-```
-
-In German, for `lang/de/validation.json`:
-
-<!-- messages:de -->
 ```json
 {
-    "authentication_failed": "Diese Zugangsdaten passen zu keinem Konto.",
-    "authentication_throttled": "Zu viele Anmeldeversuche. Versuche es in :seconds Sekunden noch einmal.",
-    "authentication_throttled_one_second": "Zu viele Anmeldeversuche. Versuche es in 1 Sekunde noch einmal.",
-    "authentication_confirmations_throttled": "Zu viele Bestätigungsversuche. Versuche es in :seconds Sekunden noch einmal.",
-    "authentication_confirmations_throttled_one_second": "Zu viele Bestätigungsversuche. Versuche es in 1 Sekunde noch einmal.",
-    "authentication_requests_throttled": "Zu viele Anfragen. Versuche es in :seconds Sekunden noch einmal.",
-    "authentication_requests_throttled_one_second": "Zu viele Anfragen. Versuche es in 1 Sekunde noch einmal.",
-    "authentication_invalid_link": "Dieser Link zum Wählen eines neuen Passworts gilt nicht mehr. Fordere einen neuen an.",
-    "authentication_invalid_first_password_link": "Dieser Link zum ersten Passwort gilt nicht mehr. Bitte um einen neuen Link.",
-    "authentication_invalid_magic_link": "Dieser Link zum Anmelden gilt nicht mehr. Fordere einen neuen an.",
-    "authentication_magic_link_other_browser": "Öffne diesen Link in dem Browser, in dem du ihn angefordert hast.",
-    "authentication_invalid_magic_code": "Mit diesem Code meldest du dich nicht an. Prüfe ihn oder fordere einen neuen Link an.",
-    "authentication_magic_code_other_browser": "Gib den Code in dem Browser ein, in dem du den Link angefordert hast.",
-    "authentication_wrong_password": "Das Passwort ist falsch.",
-    "authentication_confirm_first": "Bestätige zuerst dein Passwort.",
-    "authentication_not_confirmed": "Diese Registrierung lässt sich mit diesem Passwort nicht bestätigen.",
-    "authentication_invisible_characters": "Das Feld :attribute darf keine Steuerzeichen oder unsichtbaren Zeichen enthalten.",
-    "authentication_password_too_long": "Dieses Passwort ist länger als 72 Bytes, mehr nimmt der Passwort-Hash nicht. Buchstaben jenseits von einfachem ASCII zählen je zwei bis vier Bytes: Nimm weniger Wörter.",
-    "authentication_common_password": "Dieses Passwort gehört zu den häufigsten. Nimm stattdessen einen Satz aus mehreren Wörtern.",
-    "authentication_context_password": "Ohne den Namen dieser Anwendung, deinen Namen und deine Adresse ist dieses Passwort zu kurz. Nimm stattdessen einen Satz aus mehreren Wörtern.",
-    "authentication_breached_password": "Dieses Passwort stand in einem Datenleck, deshalb probieren Angreifer es zuerst. Nimm stattdessen einen Satz aus mehreren Wörtern.",
-    "authentication_unchecked_password": "Dieses Passwort lässt sich gerade nicht gegen Datenlecks prüfen. Versuch es gleich noch einmal.",
-    "authentication_account_busy": "Eine andere Anfrage hat dieses Konto im selben Moment geändert. Versuch es noch einmal.",
-    "authentication_wrong_code": "Der Code stimmt nicht.",
-    "authentication_code_required": "Gib einen Code aus deiner Authenticator-App oder einen Ersatzcode ein.",
-    "authentication_two_factor_on": "Die Zwei-Faktor-Anmeldung ist schon an.",
-    "authentication_two_factor_not_pending": "Beginne zuerst mit der Einrichtung der Zwei-Faktor-Anmeldung.",
-    "authentication_two_factor_off": "Die Zwei-Faktor-Anmeldung ist aus.",
-    "authentication_two_factor_required": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, deshalb lässt er sich nicht abschalten.",
-    "authentication_sign_in_again": "Melde dich noch einmal an.",
-    "authentication_set_up_two_factor": "Richte zuerst die Zwei-Faktor-Anmeldung ein.",
-    "authentication_this_device": "Melde dich ab, um die Sitzung dieses Browsers zu beenden.",
-    "authentication_loosening_needs_sudo": "Eine Anmelde-Einstellung zu öffnen verlangt das im Browser bestätigte Passwort.",
-    "authentication_off_while_managers_need_it": "Die Zwei-Faktor-Anmeldung kann nicht aus sein, solange Verwalter sie brauchen. Schalte das zuerst ab.",
-    "authentication_passkey_failed": "Der Passkey hat nicht funktioniert. Versuch es noch einmal oder melde dich anders an.",
-    "authentication_passkey_expired": "Das hat zu lange gedauert. Versuch es noch einmal.",
-    "authentication_too_many_passkeys": "Ein Konto hat höchstens 20 Passkeys. Entferne zuerst einen.",
-    "authentication_invalid_passkey_name": "Gib dem Passkey einen Namen mit höchstens 100 Zeichen, ohne Steuer- oder unsichtbare Zeichen.",
-    "authentication_last_passkey": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, und dies ist sein letzter Passkey.",
-    "authentication_passkeys_unavailable": "Passkeys brauchen das Feature passkeys und APP_URL mit HTTPS und Domainnamen, oder localhost während der Entwicklung.",
-    "authentication_passkeys_need_server_sessions": "Passkeys brauchen Sitzungen, die auf dem Server liegen, nicht im Cookie: Setze SESSION_DRIVER=database."
+    "The code is invalid.": "Dieser Code passt nicht."
 }
 ```
 
+[`lang/de.json`](https://github.com/bastianhenneberg/laravel-rust-authentication/blob/main/lang/de.json) lists every
+text there is to translate. A message with a number of seconds has a form for each plural category of the language, such
+as `one` and `other`.
+
 The pages show these messages as the server sends them, so a language without them shows English. A JSON client
-that has to wait gets `429` with the message of what it did too often in the request's language too: signing in
-(`authentication_throttled`), confirming (`authentication_confirmations_throttled`) or asking for work or a mail
-(`authentication_requests_throttled`), each with a `_one_second` form for the last second. Where the application
-translates only `authentication_throttled`, as before 0.5.5, every limit falls back to that translation.
+that has to wait gets `429` with the message of what it did too often: signing in, confirming, or asking for work or a
+mail.
 
 # 3. Connect users
 
@@ -183,8 +131,8 @@ make an account of a confirmed sign-up, whether it looks after other accounts, w
 accounts are hidden from it (`hidden_accounts`). Which language a mail speaks:
 
 - **The link to sign in** speaks `chosen_mail_locale`. For an account that never chose a language (`None`) it speaks
-  the language of the request that asked for it: the one the application's localization chose for that request, else
-  the one the browser's `Accept-Language` prefers, matched against German and English only. The link and its code work
+  the language of the request that asked for it: the one the application chose with `lang::set_locale`, else
+  `APP_LOCALE`'s; German for every German, English for any other. The link and its code work
   only in that browser, so the mail speaks to whoever asked. The answer is the same for every address, and as fast.
 - **Every other mail of the package** speaks `mail_locale`: the link to reset a password, the notice that an address
   already has an account, and every notice about the account. (The link to a first password goes out in the
@@ -639,7 +587,7 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
 - **`authentication:first-password-link {email}`**, to show a link to an account's first password (see above). Its
   page says "Set your password" rather than "Choose a new password", also for a link mailed to a first password.
 - **Commands in the installation's language.** The package's commands answer in German where `APP_LOCALE` is `de`
-  and in English otherwise, through the framework's localization.
+  and in English otherwise.
 - **One address per account.** `EmailAddress` trims and lowercases what it is given and writes an international domain
   in ASCII, so one mailbox has one way of writing it. It takes only addresses the framework sends mail to, and
   refuses lists, quoted local parts and invisible characters such as zero-width spaces or direction marks.

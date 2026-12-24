@@ -16,6 +16,7 @@ pub mod code;
 
 use laravel::auth::Auth;
 use laravel::db::{self, col, values};
+use laravel::lang;
 use laravel::mail;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
@@ -103,7 +104,7 @@ pub async fn store<U: AuthenticationUser>(
         browser: browser.clone(),
         origin: Origin::of(request),
         page: laravel::url::route(store::<U>, ())?,
-        locale: Locale::of_request(request),
+        locale: Locale::current(),
         contact: (*contact).clone(),
     };
     let email = input.email.clone();
@@ -144,13 +145,13 @@ pub async fn update<U: AuthenticationUser>(
         return throttle::refuse(request, "token", throttled, TooMany::SignIns);
     }
     let Some(link) = OpenLink::find(&input.token).await? else {
-        invalid!(token => INVALID_LINK);
+        invalid!(token => lang::get!(INVALID_LINK));
     };
     if !browser_of(request).is_some_and(|browser| same_hash(&link.browser_hash, &sha256_hex(&browser))) {
-        invalid!(token => OTHER_BROWSER);
+        invalid!(token => lang::get!(OTHER_BROWSER));
     }
     let Some(user) = link.spend::<U>().await? else {
-        invalid!(token => INVALID_LINK);
+        invalid!(token => lang::get!(INVALID_LINK));
     };
 
     signed_in(user, Kind::MagicLinkUsed, &auth, &session, &home, request).await

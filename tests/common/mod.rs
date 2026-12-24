@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use laravel::auth::{Auth, Authenticatable, Authenticate, RememberToken};
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
+use laravel::http::Next;
 use laravel::model::{self, create, model};
 use laravel::testing::prelude::*;
 
@@ -414,6 +415,19 @@ pub fn provider() -> AuthenticationServiceProvider<User> {
 /// While the cache holds this key, the test application says mail doesn't go out.
 pub const MAIL_BROKEN: &str = "test:mail-broken";
 
+/// Answers in the language the browser asks for first.
+#[laravel::http::middleware]
+async fn localize(request: Request, next: Next) -> Response {
+    let first = request
+        .header("accept-language")
+        .and_then(|header| header.split([',', ';']).next());
+    if let Some(language) = first {
+        laravel::lang::set_locale(language);
+    }
+
+    next.run(request).await
+}
+
 /// The test application without its database, to start it as another environment would.
 pub fn application() -> ApplicationBuilder {
     application_with(provider())
@@ -422,7 +436,9 @@ pub fn application() -> ApplicationBuilder {
 /// The test application with the package registered as `provider`, without its database.
 pub fn application_with(provider: AuthenticationServiceProvider<User>) -> ApplicationBuilder {
     Application::configure()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        // Not the crate's own directory, whose `lang` the application would read as its own: the German texts must come
+        // from the package.
+        .for_testing(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"))
         .with_migrations(migrations())
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
@@ -440,12 +456,11 @@ pub fn application_with(provider: AuthenticationServiceProvider<User>) -> Applic
             providers.add(laravel_rust_wayfinder::WayfinderServiceProvider::new());
         })
         .with_middleware(|middleware, _| {
+            middleware.append(localize);
             #[cfg(feature = "ui")]
             middleware.web(|web| {
                 web.append(laravel::inertia::middleware(Pages));
             });
-            #[cfg(not(feature = "ui"))]
-            let _ = middleware;
         })
         .with_routing(|routing, _| {
             routing.web(|route| {

@@ -8,11 +8,10 @@
 
 use std::time::Duration;
 
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
-
 use laravel::validation::InvalidInput;
-use laravel_rust_localization::trans_with;
 
 use crate::EmailAddress;
 use crate::device::KnownDevice;
@@ -38,25 +37,18 @@ pub(crate) enum TooMany {
 }
 
 impl TooMany {
-    /// The message's name among the validation messages and its English text, in the singular for one second.
-    const fn message(self, seconds: u64) -> (&'static str, &'static str) {
-        match (self, seconds) {
-            (Self::SignIns, 1) => ("authentication_throttled_one_second", sessions::THROTTLED_ONE_SECOND),
-            (Self::SignIns, _) => ("authentication_throttled", sessions::THROTTLED),
-            (Self::Confirmations, 1) => (
-                "authentication_confirmations_throttled_one_second",
+    /// The message for `seconds` to wait, in the request's language.
+    fn message(self, seconds: u64) -> String {
+        let (one_second, more) = match self {
+            Self::SignIns => (sessions::THROTTLED_ONE_SECOND, sessions::THROTTLED),
+            Self::Confirmations => (
                 sessions::CONFIRMATIONS_THROTTLED_ONE_SECOND,
-            ),
-            (Self::Confirmations, _) => (
-                "authentication_confirmations_throttled",
                 sessions::CONFIRMATIONS_THROTTLED,
             ),
-            (Self::Requests, 1) => (
-                "authentication_requests_throttled_one_second",
-                sessions::REQUESTS_THROTTLED_ONE_SECOND,
-            ),
-            (Self::Requests, _) => ("authentication_requests_throttled", sessions::REQUESTS_THROTTLED),
-        }
+            Self::Requests => (sessions::REQUESTS_THROTTLED_ONE_SECOND, sessions::REQUESTS_THROTTLED),
+        };
+
+        lang::choice!(seconds, one_second, more, seconds = seconds)
     }
 }
 
@@ -191,7 +183,7 @@ pub(crate) fn refuse(
     throttled: Throttled,
     too_many: TooMany,
 ) -> laravel::Result<Response> {
-    let message = in_language(too_many, throttled.seconds);
+    let message = too_many.message(throttled.seconds);
     if request.wants_json() {
         return Ok((
             StatusCode::TOO_MANY_REQUESTS,
@@ -203,24 +195,6 @@ pub(crate) fn refuse(
 
     Err(InvalidInput::new().with(field, message).into())
 }
-
-/// The message after `too_many`, under its name among the validation messages. An application that doesn't translate
-/// the names 0.5.5 added yet gets its translation of the message every limit had before, so it keeps speaking its
-/// language; English where neither is translated.
-fn in_language(too_many: TooMany, seconds: u64) -> String {
-    let (name, english) = too_many.message(seconds);
-    [name, BEFORE_0_5_5]
-        .iter()
-        .map(|name| format!("validation.{name}"))
-        .find_map(|key| {
-            let translated = trans_with(&key, [("seconds", seconds)]);
-            (translated != key).then_some(translated)
-        })
-        .unwrap_or_else(|| english.replace(":seconds", &seconds.to_string()))
-}
-
-/// The name of the message for signing in, which was the message of every limit up to 0.5.4.
-const BEFORE_0_5_5: &str = "authentication_throttled";
 
 pub(crate) async fn take(key: &str, limit: Limit) -> laravel::Result<Option<Throttled>> {
     Ok(rate_limit::attempt(key, limit).await?.err().map(|throttled| Throttled {
@@ -240,8 +214,7 @@ fn whole_seconds(wait: impl Into<Duration>) -> u64 {
 mod tests {
     use std::time::Duration;
 
-    use super::{TooMany, whole_seconds};
-    use crate::sessions;
+    use super::whole_seconds;
 
     #[test]
     fn the_wait_is_rounded_up_so_the_next_try_is_allowed() {
@@ -249,27 +222,5 @@ mod tests {
         assert_eq!(whole_seconds(Duration::from_millis(1_001)), 2);
         assert_eq!(whole_seconds(Duration::ZERO), 1);
         assert_eq!(whole_seconds(Duration::from_secs(60)), 60);
-    }
-
-    #[test]
-    fn one_second_is_said_in_the_singular() {
-        assert_eq!(
-            TooMany::Requests.message(1),
-            (
-                "authentication_requests_throttled_one_second",
-                sessions::REQUESTS_THROTTLED_ONE_SECOND
-            )
-        );
-        assert_eq!(
-            TooMany::Requests.message(2),
-            ("authentication_requests_throttled", sessions::REQUESTS_THROTTLED)
-        );
-        assert_eq!(TooMany::SignIns.message(1).1, sessions::THROTTLED_ONE_SECOND);
-        assert_eq!(TooMany::SignIns.message(59).1, sessions::THROTTLED);
-        assert_eq!(
-            TooMany::Confirmations.message(1).1,
-            sessions::CONFIRMATIONS_THROTTLED_ONE_SECOND
-        );
-        assert_eq!(TooMany::Confirmations.message(0).1, sessions::CONFIRMATIONS_THROTTLED);
     }
 }

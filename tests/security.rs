@@ -14,7 +14,6 @@ use laravel_rust_authentication::events::{LockedOut, Sessions, SessionsEnded, Si
 use laravel_rust_authentication::passwords::INVALID_LINK;
 use laravel_rust_authentication::security_log::{Kind, Reader, SecurityEntry, SecurityEvent, Whose, visible};
 use laravel_rust_authentication::{NewDeviceSignIn, NewDevicesLockedOut, ResetPasswordLink, revoke_everything};
-use laravel_rust_localization::LocalizationExt;
 use serde_json::json;
 
 const FIREFOX: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0";
@@ -673,7 +672,6 @@ async fn the_entries_an_application_lists_follow_the_same_rule(app: Application)
 /// The test application of an installation that speaks German, whose console commands then do too.
 fn in_german() -> Application {
     common::configure()
-        .with_localization()
         .with_envs([
             ("FEATURE_STORE", "database"),
             ("SESSION_DRIVER", "database"),

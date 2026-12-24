@@ -1,6 +1,7 @@
 use laravel::config::features::Store as StoreKind;
 use laravel::db::{self, col};
 use laravel::feature::{self, Global, flag};
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde::de::DeserializeOwned;
@@ -567,14 +568,14 @@ impl Methods {
     /// caller's transaction.
     async fn store(self, before: &Self) -> laravel::Result<()> {
         if self.holds_back_managers() {
-            invalid!(two_factor => OFF_WHILE_MANAGERS_NEED_IT);
+            invalid!(two_factor => lang::get!(OFF_WHILE_MANAGERS_NEED_IT));
         }
         if self.passkeys && !before.passkeys && !passkeys_available() {
-            invalid!(passkeys => PASSKEYS_UNAVAILABLE);
+            invalid!(passkeys => lang::get!(PASSKEYS_UNAVAILABLE));
         }
         #[cfg(feature = "passkeys")]
         if self.passkeys && !before.passkeys && !crate::passkeys::sessions_hold_ceremonies() {
-            invalid!(passkeys => crate::passkeys::NEED_SERVER_SESSIONS);
+            invalid!(passkeys => lang::get!(crate::passkeys::NEED_SERVER_SESSIONS));
         }
 
         feature::activate_with(methods, serde_json::to_value(self)?).await?;
@@ -778,10 +779,7 @@ impl Saved {
     fn or_needs_sudo(self) -> laravel::Result<Methods> {
         match self {
             Self::Stored(stored) => Ok(stored),
-            Self::OpensWithoutSudo => Err(laravel::abort_with(
-                403,
-                crate::translated("authentication_loosening_needs_sudo", LOOSENING_NEEDS_SUDO),
-            )),
+            Self::OpensWithoutSudo => Err(laravel::abort_with(403, lang::get!(LOOSENING_NEEDS_SUDO))),
         }
     }
 }

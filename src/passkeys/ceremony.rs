@@ -7,6 +7,7 @@
 //! answer is checked: each challenge counts once, for five minutes (WebAuthn Level 3 §13.4.3).
 
 use laravel::config::session::Driver;
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -52,10 +53,7 @@ pub(super) fn ensure_sessions_hold_ceremonies() -> laravel::Result<()> {
         return Ok(());
     }
 
-    Err(laravel::abort_with(
-        409,
-        crate::translated("authentication_passkeys_need_server_sessions", NEED_SERVER_SESSIONS),
-    ))
+    Err(laravel::abort_with(409, lang::get!(NEED_SERVER_SESSIONS)))
 }
 
 impl Ceremony {

@@ -4,6 +4,7 @@
 //! the sign-in settings an administrator saves.
 
 use laravel::db::{self, DatabaseError, ErrorKind, Transaction, col};
+use laravel::lang;
 use laravel::prelude::*;
 
 /// The message when another request kept changing the account at the same moment.
@@ -51,10 +52,7 @@ where
 /// `error` as it is.
 pub(crate) fn busy_if_contended(error: laravel::Error) -> laravel::Error {
     if is_contention(&error) {
-        laravel::abort_with(
-            StatusCode::CONFLICT,
-            crate::translated("authentication_account_busy", BUSY),
-        )
+        laravel::abort_with(StatusCode::CONFLICT, lang::get!(BUSY))
     } else {
         error
     }

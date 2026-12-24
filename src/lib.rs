@@ -105,99 +105,6 @@ pub use ui::assert_ui_current;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
-/// The messages of the package's own errors, each with a name to translate it under, such as
-/// `validation.authentication_wrong_code`.
-///
-/// Translate them by these names, not by their English text, which may change in a patch release; a message added
-/// later joins the list.
-pub const MESSAGES: &[(&str, &str)] = &[
-    ("authentication_failed", sessions::FAILED),
-    ("authentication_throttled", sessions::THROTTLED),
-    ("authentication_throttled_one_second", sessions::THROTTLED_ONE_SECOND),
-    (
-        "authentication_confirmations_throttled",
-        sessions::CONFIRMATIONS_THROTTLED,
-    ),
-    (
-        "authentication_confirmations_throttled_one_second",
-        sessions::CONFIRMATIONS_THROTTLED_ONE_SECOND,
-    ),
-    ("authentication_requests_throttled", sessions::REQUESTS_THROTTLED),
-    (
-        "authentication_requests_throttled_one_second",
-        sessions::REQUESTS_THROTTLED_ONE_SECOND,
-    ),
-    ("authentication_invalid_link", passwords::INVALID_LINK),
-    (
-        "authentication_invalid_first_password_link",
-        passwords::INVALID_FIRST_PASSWORD_LINK,
-    ),
-    ("authentication_invalid_magic_link", magic_link::INVALID_LINK),
-    ("authentication_magic_link_other_browser", magic_link::OTHER_BROWSER),
-    ("authentication_invalid_magic_code", magic_link::code::INVALID_CODE),
-    (
-        "authentication_magic_code_other_browser",
-        magic_link::code::OTHER_BROWSER,
-    ),
-    ("authentication_wrong_password", sudo::WRONG_PASSWORD),
-    ("authentication_confirm_first", sudo::REQUIRED),
-    ("authentication_not_confirmed", registration::NOT_CONFIRMED),
-    (
-        "authentication_invisible_characters",
-        registration::INVISIBLE_CHARACTERS,
-    ),
-    ("authentication_password_too_long", password_rules::TOO_LONG),
-    ("authentication_common_password", password_rules::COMMON),
-    ("authentication_context_password", password_rules::CONTEXT),
-    ("authentication_breached_password", password_rules::BREACHED),
-    ("authentication_unchecked_password", password_rules::UNCHECKED),
-    ("authentication_account_busy", account_lock::BUSY),
-    ("authentication_wrong_code", two_factor::WRONG_CODE),
-    ("authentication_code_required", two_factor::CODE_REQUIRED),
-    ("authentication_two_factor_on", two_factor::ALREADY_ON),
-    ("authentication_two_factor_not_pending", two_factor::NOT_PENDING),
-    ("authentication_two_factor_off", two_factor::NOT_ON),
-    ("authentication_two_factor_required", two_factor::REQUIRED_HERE),
-    ("authentication_sign_in_again", two_factor::challenge::EXPIRED),
-    ("authentication_set_up_two_factor", two_factor::SET_UP_FIRST),
-    ("authentication_this_device", devices::THIS_DEVICE),
-    ("authentication_loosening_needs_sudo", methods::LOOSENING_NEEDS_SUDO),
-    (
-        "authentication_off_while_managers_need_it",
-        methods::OFF_WHILE_MANAGERS_NEED_IT,
-    ),
-    #[cfg(feature = "passkeys")]
-    ("authentication_passkey_failed", passkeys::FAILED),
-    #[cfg(feature = "passkeys")]
-    ("authentication_passkey_expired", passkeys::EXPIRED),
-    #[cfg(feature = "passkeys")]
-    ("authentication_too_many_passkeys", passkeys::TOO_MANY),
-    #[cfg(feature = "passkeys")]
-    ("authentication_invalid_passkey_name", passkeys::INVALID_NAME),
-    #[cfg(feature = "passkeys")]
-    ("authentication_last_passkey", passkeys::LAST_ONE),
-    ("authentication_passkeys_unavailable", PASSKEYS_UNAVAILABLE),
-    #[cfg(feature = "passkeys")]
-    (
-        "authentication_passkeys_need_server_sessions",
-        passkeys::NEED_SERVER_SESSIONS,
-    ),
-];
-
-/// `english`, one of the [`MESSAGES`] named `name`, in the request's language: the application's translation under
-/// `validation.{name}`, as for invalid input, or `english` where it has none.
-pub(crate) fn translated(name: &str, english: &str) -> String {
-    let key = format!("validation.{name}");
-    let text = laravel_rust_localization::trans(&key);
-    if text == key { english.to_owned() } else { text }
-}
-
-/// [`translated`] in the language of `user`'s mails: for an answer of the package's middleware, which may run before
-/// the application's own sets the request to the account's language.
-pub(crate) async fn translated_for<U: AuthenticationUser>(user: &U, name: &str, english: &str) -> String {
-    laravel_rust_localization::in_locale_of(&user.mail_locale(), async { translated(name, english) }).await
-}
-
 /// Where a browser goes after signing in, when it wasn't sent to the login from a page of the application.
 #[derive(Clone)]
 pub struct Home(Option<Arc<dyn Fn() -> laravel::Result<String> + Send + Sync>>);
@@ -409,6 +316,7 @@ impl<U: AuthenticationUser> std::fmt::Debug for AuthenticationServiceProvider<U>
 impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U> {
     fn register(&self, app: &mut Registrar) {
         app.migrations().add(migrations());
+        app.translations(laravel::embed!("lang"));
         app.discover(env!("CARGO_CRATE_NAME"));
         commands::register::<U>(app);
         app.instance(self.home.clone());

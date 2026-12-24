@@ -7,6 +7,7 @@
 
 use laravel::config::session::Driver;
 use laravel::db::{self, col};
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::invalid;
@@ -189,7 +190,7 @@ pub async fn destroy<U: AuthenticationUser>(
         return sudo::required(&request);
     };
     if same_hash(&key, &sha256_hex(session.id())) {
-        invalid!(key => THIS_DEVICE);
+        invalid!(key => lang::get!(THIS_DEVICE));
     }
     let Some((id, ..)) = sessions(user.auth_id())
         .await?

@@ -7,6 +7,7 @@
 //! of this session.
 
 use laravel::hash::Password;
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
@@ -95,7 +96,7 @@ pub async fn store<U: AuthenticationUser>(
     let request = confirm.request();
     match passwords::check(&*user, &confirm.password, request).await? {
         PasswordCheck::Right => {}
-        PasswordCheck::Wrong => invalid!(password => WRONG_PASSWORD),
+        PasswordCheck::Wrong => invalid!(password => lang::get!(WRONG_PASSWORD)),
         PasswordCheck::Throttled { seconds } => {
             return throttle::refuse(
                 request,
@@ -108,12 +109,12 @@ pub async fn store<U: AuthenticationUser>(
     let mut new_recovery_code = None;
     if two_factor::has_second_factor(user.auth_id()).await? {
         let Some(code) = confirm.code.as_deref().filter(|code| !code.trim().is_empty()) else {
-            invalid!(code => CODE_REQUIRED);
+            invalid!(code => lang::get!(CODE_REQUIRED));
         };
         match two_factor::check(&*user, code, request).await? {
             Checked::App => {}
             Checked::Recovery { replacement } => new_recovery_code = Some(replacement),
-            Checked::Wrong => invalid!(code => WRONG_CODE),
+            Checked::Wrong => invalid!(code => lang::get!(WRONG_CODE)),
             Checked::Throttled(throttled) => {
                 return throttle::refuse(request, "code", throttled, TooMany::Confirmations);
             }
@@ -159,9 +160,9 @@ pub(crate) fn confirmed(session: &Session, user_id: i64) -> laravel::Result<()> 
 /// For a browser, always: [`REQUIRED`] on `password`.
 pub fn required(request: &Request) -> laravel::Result<Response> {
     if request.wants_json() {
-        let message = crate::translated("authentication_confirm_first", REQUIRED);
+        let message = lang::get!(REQUIRED);
         return Ok((StatusCode::LOCKED, Json(serde_json::json!({ "message": message }))).into_response());
     }
 
-    invalid!(password => REQUIRED)
+    invalid!(password => lang::get!(REQUIRED))
 }

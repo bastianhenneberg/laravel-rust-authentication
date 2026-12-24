@@ -1,6 +1,7 @@
 //! Sudo with a passkey: one of the account's own passkeys proves both factors again, in place of the password and a
 //! code (OWASP ASVS 5.0 chapter 6, re-authentication with the strongest factor the account has).
 
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::validation::{ValidRequest, invalid};
 
@@ -67,11 +68,11 @@ pub async fn confirm<U: AuthenticationUser>(
     }
     let state = match Ceremony::take(&session) {
         Some(Ceremony::Confirm { user, state }) if user == user_id => state,
-        _ => invalid!(passkey => EXPIRED),
+        _ => invalid!(passkey => lang::get!(EXPIRED)),
     };
     let credential = input.credential()?;
     let Some(stored) = own_passkey(user_id, &credential).await? else {
-        invalid!(passkey => FAILED);
+        invalid!(passkey => lang::get!(FAILED));
     };
     let result = webauthn.finish_passkey_authentication(&credential, &state);
     checked(&*user, &stored, result, &Origin::of(request)).await?;

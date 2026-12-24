@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use laravel::auth::Authenticatable;
 use laravel::hash::PasswordHash;
+use laravel::lang;
 
 use crate::EmailAddress;
 
@@ -19,27 +20,10 @@ pub enum Locale {
 }
 
 impl Locale {
-    /// The language of `request`: the one the application's localization chose for it, such as by a language switch,
-    /// or else the one its browser asks for first.
-    pub(crate) fn of_request(request: &laravel::prelude::Request) -> Self {
-        laravel_rust_localization::current_locale().map_or_else(
-            || Self::of_browser(request.header("accept-language")),
-            |locale| Self::from_code(locale.language()),
-        )
-    }
-
-    /// The package's language a browser's `Accept-Language` header prefers, matched as the framework matches it (RFC
-    /// 4647, by quality, cut off at a sane length); English where it prefers neither.
-    fn of_browser(accept_language: Option<&str>) -> Self {
-        use laravel_rust_localization::PrefersLocale as _;
-
-        let offered: Vec<_> = [Self::German, Self::English]
-            .iter()
-            .filter_map(Self::preferred_locale)
-            .collect();
-        accept_language
-            .and_then(|header| laravel_rust_localization::negotiate(header, &offered))
-            .map_or(Self::English, |locale| Self::from_code(locale.language()))
+    /// The current language, as the application chose it with [`lang::set_locale`], or the installation's (`APP_LOCALE`):
+    /// German for every German, English for any other.
+    pub(crate) fn current() -> Self {
+        Self::from_code(&lang::locale())
     }
 
     /// Its language tag (BCP 47), such as `de`, for an application that stores the language of an account.
@@ -52,26 +36,19 @@ impl Locale {
     }
 
     pub(crate) fn from_code(code: &str) -> Self {
-        if code == "de" { Self::German } else { Self::English }
-    }
-
-    /// The installation's language (`APP_LOCALE`), for what the package says where no browser asks: at the console.
-    pub(crate) fn of_installation() -> Self {
-        Self::from_code(laravel_rust_localization::locale().language())
-    }
-}
-
-/// The account's language, matched against the languages the application offers as `Accept-Language` is.
-impl laravel_rust_localization::PrefersLocale for Locale {
-    fn preferred_locale(&self) -> Option<laravel_rust_localization::Locale> {
-        laravel_rust_localization::Locale::parse(self.code()).ok()
+        let language = code.split(['-', '_']).next().unwrap_or_default();
+        if language.eq_ignore_ascii_case("de") {
+            Self::German
+        } else {
+            Self::English
+        }
     }
 }
 
 /// The German text where the installation speaks German, the English one otherwise; for the console commands, which
 /// write both side by side like the mails do.
 pub(crate) fn said(german: impl Into<String>, english: impl Into<String>) -> String {
-    match Locale::of_installation() {
+    match Locale::current() {
         Locale::German => german.into(),
         Locale::English => english.into(),
     }
@@ -485,5 +462,20 @@ pub(crate) async fn hides<U: AuthenticationUser>(reader: &U, id: i64) -> laravel
     match reader.hidden_accounts() {
         Some(hidden) => hidden.filter(laravel::db::col("id").eq(id)).exists().await,
         None => Ok(false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Locale;
+
+    #[test]
+    fn every_german_is_german_and_any_other_language_english() {
+        for code in ["de", "de_AT", "de-CH", "DE"] {
+            assert_eq!(Locale::from_code(code), Locale::German, "{code}");
+        }
+        for code in ["en", "fr", "dexter", ""] {
+            assert_eq!(Locale::from_code(code), Locale::English, "{code}");
+        }
     }
 }

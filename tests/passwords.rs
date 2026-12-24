@@ -14,7 +14,6 @@ use laravel_rust_authentication::events::{FirstPasswordLinkSent, FirstPasswordLi
 use laravel_rust_authentication::passwords::{INVALID_FIRST_PASSWORD_LINK, INVALID_LINK};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::{PasswordChangedNotice, ResetPasswordLink};
-use laravel_rust_localization::LocalizationExt;
 use serde_json::json;
 
 const NEW_PASSWORD: &str = "a new and long enough password";
@@ -872,7 +871,6 @@ async fn a_first_password_link_from_the_console_also_works_just_after_a_mailed_o
 /// The test application of an installation that speaks German, whose console commands then do too.
 fn in_german() -> Application {
     common::configure()
-        .with_localization()
         .with_envs([("FEATURE_STORE", "database"), ("APP_LOCALE", "de")])
         .create()
 }

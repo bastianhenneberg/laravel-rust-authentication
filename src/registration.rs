@@ -13,6 +13,7 @@
 
 use laravel::db::{self, col, values};
 use laravel::hash::{self, Password, PasswordHash};
+use laravel::lang;
 use laravel::mail;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
@@ -165,12 +166,12 @@ pub async fn store<U: AuthenticationUser>(
     let email = &registration.email;
     let context = Context::of(Some(&registration.name), email.as_str(), Vec::new());
     if let Some(refusal) = refusal(&registration.password, &context, None, &Origin::of(request)).await? {
-        invalid!(password => refusal);
+        invalid!(password => lang::get!(refusal));
     }
 
     // Hashed in every case, so an address with an account doesn't answer faster.
     let password = hash::make(normalized(&registration.password)).await?;
-    let locale = Locale::of_request(request);
+    let locale = Locale::current();
     let existing = U::find_by_email(email).await?;
 
     // Without a mail nothing is kept: a sign-up without a link can't be confirmed.
@@ -227,14 +228,14 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
         .first::<(i64, String, String, String, String)>()
         .await?
     else {
-        invalid!(password => NOT_CONFIRMED);
+        invalid!(password => lang::get!(NOT_CONFIRMED));
     };
     let password = PasswordHash::from(password);
     if !password_rules::matches(&confirmation.password, Some(&password)).await? {
-        invalid!(password => NOT_CONFIRMED);
+        invalid!(password => lang::get!(NOT_CONFIRMED));
     }
     let Ok(email) = EmailAddress::parse(&address) else {
-        invalid!(password => NOT_CONFIRMED);
+        invalid!(password => lang::get!(NOT_CONFIRMED));
     };
 
     let origin = Origin::of(request);
@@ -242,7 +243,7 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
         // Only one of two confirmations at the same time goes on.
         let taken = db::table(TABLE).filter(col("id").eq(sign_up)).delete().await?;
         if taken == 0 || U::find_by_email(&email).await?.is_some() {
-            invalid!(password => NOT_CONFIRMED);
+            invalid!(password => lang::get!(NOT_CONFIRMED));
         }
         db::table(TABLE).filter(col("email").eq(&address)).delete().await?;
         let user = U::register(SignUp {

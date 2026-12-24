@@ -10,6 +10,7 @@ use laravel::auth::{Auth, Passwords};
 use laravel::console::Console;
 use laravel::db;
 use laravel::hash::Password;
+use laravel::lang;
 use laravel::mail::{self, Mailable};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
@@ -120,7 +121,7 @@ pub async fn change<U: AuthenticationUser>(
 
     let origin = Origin::of(request);
     if let Some(refusal) = refusal(&chosen.password, &context_of(&user), Some(user.auth_id()), &origin).await? {
-        invalid!(password => refusal);
+        invalid!(password => lang::get!(refusal));
     }
     let changed = db::transaction(async |_| {
         auth.update_password(&normalized(&chosen.password)).await?;
@@ -304,19 +305,19 @@ pub async fn update<U: AuthenticationUser>(
     } else {
         let Some((link, owner)) = OpenLink::find::<U>(&chosen.token, email).await? else {
             laravel::abort_unless(resetting || chosen.first, 404)?;
-            invalid!(email => chosen.invalid_link());
+            invalid!(email => lang::get!(chosen.invalid_link()));
         };
         (owner, Some(link))
     };
 
     let origin = Origin::of(request);
     if let Some(refusal) = refusal(&chosen.password, &context_of(&owner), Some(owner.auth_id()), &origin).await? {
-        invalid!(password => refusal);
+        invalid!(password => lang::get!(refusal));
     }
     let user = db::transaction(async |_| {
         // Before the link's row: whoever deletes the account holds it first too, and its links after it.
         if !account_lock::hold_if_there(owner.auth_id()).await? {
-            invalid!(email => chosen.invalid_link());
+            invalid!(email => lang::get!(chosen.invalid_link()));
         }
         let password = normalized(&chosen.password);
         let user = match &made_at_console {
@@ -332,7 +333,9 @@ pub async fn update<U: AuthenticationUser>(
         // Spent by a parallel reset in the meantime; the framework's message would be another, so it answers as an
         // invalid link.
         if error.is::<InvalidInput>() {
-            InvalidInput::new().with("email", chosen.invalid_link()).into()
+            InvalidInput::new()
+                .with("email", lang::get!(chosen.invalid_link()))
+                .into()
         } else {
             account_lock::busy_if_contended(error)
         }

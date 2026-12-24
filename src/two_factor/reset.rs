@@ -4,6 +4,7 @@
 //! Before resetting, make sure who asks: call them back on a number you know, or see them in person. Whoever resets
 //! for a stranger hands the account to anyone who knows its password.
 
+use laravel::lang;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
@@ -44,7 +45,7 @@ pub async fn destroy<U: AuthenticationUser>(
     };
 
     if !reset(&proof, &Origin::of(&request)).await? {
-        invalid!(code => NOT_ON);
+        invalid!(code => lang::get!(NOT_ON));
     }
 
     if request.wants_json() {

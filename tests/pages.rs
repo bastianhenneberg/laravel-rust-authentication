@@ -17,10 +17,17 @@ use laravel::model::update;
 use laravel::testing::prelude::*;
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::{Methods, NewDeviceSignIn, assert_ui_current};
-use laravel_rust_localization::LocalizationExt;
 use serde_json::{Value, json};
 use signing_in::{signed_in, with_sudo};
 use totp_rs::Totp;
+
+/// The test application where the pages are, so the types are generated for them.
+#[cfg(feature = "passkeys")]
+fn in_the_crates_directory() -> Application {
+    common::configure()
+        .with_env("APP_BASE_PATH", env!("CARGO_MANIFEST_DIR"))
+        .create()
+}
 
 /// The TypeScript the pages read their props from, as `wayfinder:generate` writes it into an application: checked in
 /// at `resources/js/wayfinder`, so the pages are type-checked here. `AUTHENTICATION_BLESS=1` writes it anew.
@@ -28,7 +35,7 @@ use totp_rs::Totp;
 /// It is the default build's, with passkeys: without them the page props are the same, and only the route actions of
 /// signing in with a passkey, which no page imports, are missing.
 #[cfg(feature = "passkeys")]
-#[laravel::test(app = common::create)]
+#[laravel::test(app = in_the_crates_directory)]
 async fn the_types_of_the_pages_are_current(app: Application) -> laravel::Result<()> {
     let command = if std::env::var_os("AUTHENTICATION_BLESS").is_some() {
         "wayfinder:generate"
@@ -851,7 +858,6 @@ fn in_german_folder() -> Application {
     let name = "authentication-ui-german";
     let _ = fs::remove_dir_all(base_path(name));
     common::configure()
-        .with_localization()
         .with_envs([
             ("APP_BASE_PATH", base_path(name).to_string_lossy().into_owned()),
             ("APP_LOCALE", "de".to_owned()),
