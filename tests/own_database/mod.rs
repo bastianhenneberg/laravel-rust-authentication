@@ -88,9 +88,10 @@ fn driver() -> laravel::Result<Driver> {
     Ok(db::default_connection()?.driver())
 }
 
-/// Waits until at least `count` statements on this database wait for a lock, and fails when they don't within ten
-/// seconds: a test that went on without them would prove nothing. SQLite holds no rows and tells no one who waits:
-/// there it gives the requests a moment to read, the most that holding back a writer can do.
+/// Waits until at least `count` statements on this database wait for a lock, and fails when they don't within thirty
+/// seconds, as long as a busy machine may take: a test that went on without them would prove nothing. SQLite holds no
+/// rows and tells no one who waits: there it gives the requests a moment to read, the most that holding back a writer
+/// can do.
 ///
 /// Read outside the caller's transaction, so Postgres doesn't answer from the snapshot of its first read. On MySQL and
 /// MariaDB a prepared statement that waits for a row lock is in no lock table, only in the processlist as a statement
@@ -110,7 +111,7 @@ pub async fn wait_for_lock_waits(count: i64) -> laravel::Result<()> {
              WHERE db = database() AND id <> connection_id() AND command IN ('Query', 'Execute') AND time >= 1"
         }
     };
-    for _ in 0..500 {
+    for _ in 0..1500 {
         if watching.query(waiting).scalar::<i64>().await? >= Some(count) {
             return Ok(());
         }
