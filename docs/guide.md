@@ -16,7 +16,7 @@
 | `passkeys` | yes | Passkeys, through `webauthn-rs`, which brings five crates under MPL-2.0 (see [Licenses of dependencies](#licenses-of-dependencies)). Without it the package has no passkey routes, the pages show none, the settings can't switch them on, and a passkey left from a build with them counts for nothing. Its tables stay, so switching the feature off or on needs no migration and loses nothing. |
 | `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
 | `typescript` | no | `ts_rs::TS` for the types the routes answer with, prefixed `Authentication`, for an application that writes its own pages against the JSON. `ui` brings it along. |
-| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.13: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
+| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.14: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
 | `testing` | no | For the application's tests, in its `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, a Have I Been Pwned that knows no password, `testing::breach_service` and `testing::breached` for a test that needs a hit or an outage, and the security log's stored entries as `security_log::SecurityEvent`, which the application itself only reads through `security_log::visible`. What it brings serves tests only and may change in any release, outside semantic versioning. |
 
 # 1. Install
@@ -459,9 +459,10 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   the application's own mail. It takes a `ManageProof`: the administrator may look after this account, as for resetting
   a second factor, and confirmed who they are, with `ManageProof::confirmed` from their `Sudo`, or, with the
   `mcp` feature, with `ManageProof::by_token` from an MCP call whose token is their own and may write in the
-  area. The log notes who sent it and the token. It is a reset link to the same page, and it works while resetting is
-  switched off, for an account whose `awaits_first_password` says yes. It shares the window of reset links: one per
-  account in 15 minutes, and the answer says how long to wait.
+  area. An agent that calls through an entrance has no token and gets no proof, whoever it acts as. The log notes who
+  sent it and the token. It is a reset link to the same page, and it works while resetting is switched off, for an
+  account whose `awaits_first_password` says yes. It shares the window of reset links: one per account in 15 minutes,
+  and the answer says how long to wait.
 - **A first password from the console**, for the first account of a new installation, when there is no administrator
   yet to send a link, or when mail doesn't go out. `passwords::first_password_link_at_console` makes the link for an
   application's own command, such as one that creates the account; it takes the command's `Console`, so no request can

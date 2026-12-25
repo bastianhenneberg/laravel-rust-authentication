@@ -2373,6 +2373,7 @@ dependencies = [
  "getrandom 0.4.4",
  "idna",
  "laravel-rust",
+ "laravel-rust-api-tokens",
  "laravel-rust-authentication",
  "laravel-rust-mcp-access",
  "laravel-rust-support",
@@ -2710,9 +2711,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-mcp-access"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8cec3dd5806e406bcaec6a05e2d56fc2952442c86739711d856dbc690846ef5"
+version = "0.14.0"
 dependencies = [
  "base64 0.23.1",
  "laravel-rust",

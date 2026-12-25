@@ -42,7 +42,9 @@ impl<'a, U: AuthenticationUser> ManageProof<'a, U> {
     /// `target`.
     ///
     /// Only the MCP package makes an [`McpRequest`](laravel_rust_mcp_access::McpRequest), from a token it checked;
-    /// the token keeps only the abilities its holder may still give. The log notes the token with the change.
+    /// the token keeps only the abilities its holder may still give. The log notes the token with the change. An agent
+    /// that calls through one of the application's [entrances](laravel_rust_mcp_access::McpEntrance) has no token, so
+    /// it never gets the proof, whoever it acts as.
     ///
     /// # Errors
     ///
@@ -59,7 +61,9 @@ impl<'a, U: AuthenticationUser> ManageProof<'a, U> {
     {
         use laravel_rust_mcp_access::{McpArea, WRITE};
 
-        let token = request.token();
+        let Some(token) = request.token() else {
+            return Ok(None);
+        };
         let own = token.holder_type == actor.holder_kind()
             && actor.token_holder_id().try_into().ok() == Some(token.holder_id);
         if !own || !token.can(WRITE) || !token.can(area.ability()) {
