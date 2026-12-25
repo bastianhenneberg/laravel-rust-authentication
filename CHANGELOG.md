@@ -4,6 +4,22 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## 0.20.0 – 2026-12-25
+
+The package runs on laravel-rust-mcp-access 0.14, and an agent that calls without a token looks after no account.
+
+### Changed
+
+- **Breaking:** with `mcp`, `ManageProof::by_token` takes the request of laravel-rust-mcp-access 0.14. A call through
+  an entrance, which comes from an agent without a token, gets no proof, whoever the agent acts as.
+
+### Upgrading
+
+- With `mcp`, raise laravel-rust-mcp-access to 0.14 in the same step; its UPGRADING.md says what changes there. Without
+  `mcp` nothing changes.
+- With `ui`, run `laravel authentication:ui` again: the first line of every page names the version, and
+  `assert_ui_current` compares it. The routes haven't changed, so `wayfinder:generate` writes nothing new.
+
 ## 0.19.0 – 2026-12-24
 
 The package's messages are translated by the framework and bring their German, and a failed sign-in counts exactly
