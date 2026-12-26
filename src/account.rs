@@ -438,15 +438,16 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
     /// other than signing in, such as approving payments; it doesn't unless given.
     ///
     /// Asked when someone picks a passkey on the sign-in page that the package doesn't know. To a browser, every
-    /// passkey made for the application's RP ID belongs to the same site, so it offers that one too. Without this answer
-    /// the page tells the password manager that the site doesn't know the passkey, if its user handle has 16 bytes as
-    /// the package's have, and the password manager may delete it (WebAuthn Level 3 §5.1.10.2). With `true` the passkey
-    /// stays, whatever its user handle, and the person reads `passkeys::NOT_FOR_SIGNING_IN`.
+    /// passkey made for the application's RP ID belongs to the same site, so it offers that one too. Without this
+    /// answer the page tells the password manager that the site doesn't know the passkey, if its user handle has 16
+    /// bytes as the package's have, and the password manager may delete it (WebAuthn Level 3 §5.1.10.2). With `true`
+    /// the passkey stays, whatever its user handle, and the person reads `passkeys::NOT_FOR_SIGNING_IN`.
     ///
     /// Nobody has proven anything yet when this is asked: say only whether the passkey is one of the application's,
     /// never whose. Give such passkeys a user handle (`user.id`) of their own, never the one of the account's passkeys
-    /// here: the security page tells the password manager which passkeys count under that one, and one the package
-    /// doesn't know isn't among them.
+    /// here: a new passkey replaces the one with the same user handle on the same device or in the same password
+    /// manager (WebAuthn Level 3 §5.4), so the person could no longer sign in with it. The security page also tells the
+    /// password manager which passkeys count under that handle, and one the package doesn't know isn't among them.
     ///
     /// # Errors
     ///

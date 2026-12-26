@@ -199,11 +199,14 @@ The package relies on your application for these:
   payments: whether the credential ID, the raw bytes of what the browser gives in base64url, is one of them. The
   browser offers those on the sign-in page too, and without the answer the page tells the password manager that the
   site doesn't know the passkey, if its user handle (`user.id`) has 16 bytes as the package's have; the password
-  manager may delete it then (WebAuthn Level 3 §5.1.10.2). Give them a user handle of their own as well, never the one
-  the package gives the account: the security page names the passkeys that count under that one, and a password manager
-  may delete any other. The answer tells whoever already has a credential ID that the site uses it for something,
-  before anything is signed; it never says whose it is, and nobody guesses an ID, which has at least 100 random bits or
-  is encrypted (WebAuthn Level 3 §4). While the application says no, the answer is the one for any unknown passkey.
+  manager may delete it then (WebAuthn Level 3 §5.1.10.2). The answer tells whoever already has a credential ID that
+  the site uses it for something, before anything is signed; it never says whose it is, and nobody guesses an ID, which
+  has at least 100 random bits or is encrypted (WebAuthn Level 3 §4). While the application says no, the answer is the
+  one for any unknown passkey.
+- Give such passkeys a user handle of their own, never the one the package gives the account: a new passkey replaces
+  the one with the same user handle on the same device or in the same password manager (WebAuthn Level 3 §5.4), so the
+  person loses the passkey they sign in with. The security page also names the passkeys that count under the account's
+  handle, and a password manager may delete any other.
 - Let no test ask Have I Been Pwned over the network: with the `testing` feature, build the test application's
   provider with `fake_breach_service()`. Switching the check off instead would leave the way through it untested.
 - Answer `emails_of` with the addresses of the accounts asked for, in one query: everyone's log names each account by
