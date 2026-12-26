@@ -439,9 +439,9 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
     ///
     /// Asked when someone picks a passkey on the sign-in page that the package doesn't know. To a browser, every
     /// passkey made for the application's RP ID belongs to the same site, so it offers that one too. Without this answer
-    /// the page tells the password manager that the site doesn't know the passkey, and the password manager may delete
-    /// it (WebAuthn Level 3 §5.1.10.2). With `true` the passkey stays, and the person reads
-    /// `passkeys::NOT_FOR_SIGNING_IN`.
+    /// the page tells the password manager that the site doesn't know the passkey, if its user handle has 16 bytes as
+    /// the package's have, and the password manager may delete it (WebAuthn Level 3 §5.1.10.2). With `true` the passkey
+    /// stays, whatever its user handle, and the person reads `passkeys::NOT_FOR_SIGNING_IN`.
     ///
     /// Nobody has proven anything yet when this is asked: say only whether the passkey is one of the application's,
     /// never whose. Give such passkeys a user handle (`user.id`) of their own, never the one of the account's passkeys

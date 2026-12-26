@@ -34,13 +34,22 @@ use laravel_rust_authentication::passkeys::{
 };
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::two_factor::{self, CODE_REQUIRED};
-use laravel_rust_authentication::{MagicLink, MagicLinkMail, Methods, TwoFactor, TwoFactorNotice};
+use laravel_rust_authentication::{AuthenticationUser, MagicLink, MagicLinkMail, Methods, TwoFactor, TwoFactorNotice};
 use laravel_rust_support::sha256_hex;
 use serde_json::{Value, json};
 use signing_in::{signed_in, with_sudo};
 use webauthn_rs::prelude::{Url, Uuid, WebauthnBuilder};
 
 const TABLE: &str = "authentication_passkeys";
+
+/// The user of the documentation's examples, who answers only what every application has to.
+#[expect(
+    clippy::unused_async_trait_impl,
+    reason = "an example an application copies, whose answers may ask its database"
+)]
+mod plain {
+    include!("../docs/doctests/account.rs");
+}
 
 /// Switches passkeys on, as the settings page would; switching them on opens nothing, so it needs no sudo.
 async fn passkeys_on(app: &Application) -> laravel::Result<()> {
@@ -1224,6 +1233,30 @@ async fn a_passkey_used_elsewhere_is_named_only_after_the_challenge_and_the_limi
         .await;
     too_many.assert_status(429);
     assert!(!too_many.text().contains(NOT_FOR_SIGNING_IN), "{}", too_many.text());
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn an_application_that_says_nothing_uses_no_passkey_elsewhere(_app: Application) -> laravel::Result<()> {
+    assert!(!plain::User::uses_passkey_elsewhere(APPROVES_PAYMENTS).await?);
+
+    Ok(())
+}
+
+/// The application is asked only about passkeys the package doesn't know, so a wrong yes locks nobody out.
+#[laravel::test(app = common::create)]
+async fn a_passkey_of_an_account_signs_in_whatever_the_application_says_of_it(app: Application) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    User::named("Ada").await?;
+    let mut key = Authenticator::new(1);
+    key.credential_id = APPROVES_PAYMENTS.to_vec();
+    with_passkey(&app, "ada@example.com", &mut key).await;
+
+    let signed = sign_in_with(&app, &mut key).await;
+
+    signed.assert_ok();
+    home(&app, &signed).await.assert_ok().assert_see("signed in as Ada");
 
     Ok(())
 }

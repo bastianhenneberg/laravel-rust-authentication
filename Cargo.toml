@@ -32,10 +32,9 @@ include = [
 all-features = true
 features = ["laravel-rust/database-postgres"]
 
-# laravel::db::migrations! loads the package's and the tests' migrations, and the documentation's examples include! the
-# user they share; no `mod` line does.
+# laravel::db::migrations! loads the package's and the tests' migrations; no `mod` line does.
 [package.metadata.cargo-shear]
-ignored-paths = ["database/migrations/*.rs", "tests/migrations/*.rs", "docs/doctests/*.rs"]
+ignored-paths = ["database/migrations/*.rs", "tests/migrations/*.rs"]
 
 [dependencies]
 laravel-rust = { version = "0.5.0", default-features = false, features = ["database"] }
