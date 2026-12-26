@@ -23,6 +23,7 @@
     "This code doesn't sign you in. Check it, or ask for a new link.": "Mit diesem Code meldest du dich nicht an. Prüfe ihn oder fordere einen neuen Link an.",
     "This link to a first password doesn't work any more. Ask for a new link.": "Dieser Link zum ersten Passwort gilt nicht mehr. Bitte um einen neuen Link.",
     "This link to choose a new password doesn't work any more. Ask for a new one.": "Dieser Link zum Wählen eines neuen Passworts gilt nicht mehr. Fordere einen neuen an.",
+    "This passkey isn't for signing in. Choose another one, or sign in another way.": "Dieser Passkey ist nicht zum Anmelden. Wähl einen anderen oder melde dich anders an.",
     "This password appeared in a data breach, so attackers try it first. Use a sentence of several words instead.": "Dieses Passwort stand in einem Datenleck, deshalb probieren Angreifer es zuerst. Nimm stattdessen einen Satz aus mehreren Wörtern.",
     "This password can't be checked against data breaches right now. Try again in a moment.": "Dieses Passwort lässt sich gerade nicht gegen Datenlecks prüfen. Versuch es gleich noch einmal.",
     "This password is longer than 72 bytes, the most the password hash takes. Letters beyond plain ASCII count two to four bytes each: use fewer words.": "Dieses Passwort ist länger als 72 Bytes, mehr nimmt der Passwort-Hash nicht. Buchstaben jenseits von einfachem ASCII zählen je zwei bis vier Bytes: Nimm weniger Wörter.",

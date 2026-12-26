@@ -34,6 +34,12 @@ pub struct User {
 /// The password every test user has.
 pub const PASSWORD: &str = "a long enough password";
 
+/// The credential ID of a passkey the test application keeps itself, to approve payments with.
+pub const APPROVES_PAYMENTS: &[u8] = b"approves-payments";
+
+/// A credential ID the test application fails to look up.
+pub const LOOKUP_FAILS: &[u8] = b"lookup-fails";
+
 impl AuthenticationUser for User {
     fn email(&self) -> &str {
         &self.email
@@ -90,6 +96,14 @@ impl AuthenticationUser for User {
 
     async fn find_by_id(id: i64) -> laravel::Result<Option<Self>> {
         User::find(id).await
+    }
+
+    fn uses_passkey_elsewhere(credential_id: &[u8]) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(if credential_id == LOOKUP_FAILS {
+            Err(laravel::abort(StatusCode::INTERNAL_SERVER_ERROR))
+        } else {
+            Ok(credential_id == APPROVES_PAYMENTS)
+        })
     }
 
     async fn emails_of(ids: &[i64]) -> laravel::Result<HashMap<i64, String>> {

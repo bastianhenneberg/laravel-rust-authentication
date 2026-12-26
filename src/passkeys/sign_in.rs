@@ -14,7 +14,7 @@ use webauthn_rs::prelude::{PublicKeyCredential, Webauthn, WebauthnError};
 
 use super::ceremony::{Ceremony, ensure_sessions_hold_ceremonies};
 use super::records::{self, Stored};
-use super::{EXPIRED, FAILED, party};
+use super::{EXPIRED, FAILED, NOT_FOR_SIGNING_IN, party};
 use crate::events::PasskeyCloneSuspected;
 use crate::login::{Factor, Stay, Verified};
 use crate::mail::TwoFactorNews;
@@ -105,12 +105,14 @@ pub async fn create(session: Session) -> laravel::Result<Response> {
 /// The passkey has to be one of the account its user handle names (WebAuthn Level 3 §7.2 step 6), and the account
 /// one that may sign in. Once signed in, the answer is `200` with `redirect`, where the browser goes next, and the
 /// cookie of a known device. A passkey the application doesn't know gets `unknown_credential`, so the page can tell the
-/// browser's password manager to forget it (WebAuthn Level 3 §5.1.10).
+/// browser's password manager to forget it (WebAuthn Level 3 §5.1.10), unless the application
+/// [uses it for something else](AuthenticationUser::uses_passkey_elsewhere).
 ///
 /// # Errors
 ///
-/// `404` while passkeys are off; [`EXPIRED`] on `passkey` when no request waits; [`FAILED`] for every passkey that
-/// doesn't sign in, whatever the reason; too many tries [`THROTTLED`](crate::sessions::THROTTLED).
+/// `404` while passkeys are off; [`EXPIRED`] on `passkey` when no request waits; [`NOT_FOR_SIGNING_IN`] for a passkey
+/// the application uses for something else; [`FAILED`] for every other one that doesn't sign in, whatever the reason;
+/// too many tries [`THROTTLED`](crate::sessions::THROTTLED).
 pub async fn store<U: AuthenticationUser>(
     auth: Auth<U>,
     session: Session,
@@ -126,10 +128,15 @@ pub async fn store<U: AuthenticationUser>(
         invalid!(passkey => lang::get!(EXPIRED));
     };
     let credential = input.credential()?;
-    let Ok((handle, credential_id)) = webauthn.identify_discoverable_authentication(&credential) else {
+    let stored = records::find(credential.get_credential_id()).await?;
+    // Before the user handle is read: the application gives its other passkeys handles in a form of its own.
+    if stored.is_none() && U::uses_passkey_elsewhere(credential.get_credential_id()).await? {
+        invalid!(passkey => lang::get!(NOT_FOR_SIGNING_IN));
+    }
+    let Ok((handle, _)) = webauthn.identify_discoverable_authentication(&credential) else {
         invalid!(passkey => lang::get!(FAILED));
     };
-    let Some(stored) = records::find(credential_id).await? else {
+    let Some(stored) = stored else {
         return Ok(unknown());
     };
     // The handle the passkey carries must be its own account's: one account's passkey never signs in another.

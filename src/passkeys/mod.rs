@@ -51,6 +51,10 @@ pub(crate) use relying::rp_id;
 /// the account.
 pub const FAILED: &str = "The passkey didn't work. Try again, or sign in another way.";
 
+/// The message for signing in with a passkey the application uses for something else, as
+/// [`uses_passkey_elsewhere`](AuthenticationUser::uses_passkey_elsewhere) says.
+pub const NOT_FOR_SIGNING_IN: &str = "This passkey isn't for signing in. Choose another one, or sign in another way.";
+
 /// The message for an answer that came too late, or without its request.
 pub const EXPIRED: &str = "That took too long. Try again.";
 

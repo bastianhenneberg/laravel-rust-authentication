@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use authenticator::Authenticator;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use common::{PASSWORD, User};
+use common::{APPROVES_PAYMENTS, LOOKUP_FAILS, PASSWORD, User};
 use failing_log::break_the_security_log;
 use laravel::auth::events::{LoggedIn, UserAuthenticated};
 use laravel::db::{self, col, values};
@@ -29,7 +29,9 @@ use laravel_rust_authentication::account_lock::BUSY;
 use laravel_rust_authentication::events::{
     PasskeyAdded, PasskeyCloneSuspected, PasskeyRemoved, PasskeyRenamed, TwoFactorReset,
 };
-use laravel_rust_authentication::passkeys::{EXPIRED, FAILED, INVALID_NAME, LAST_ONE, NEED_SERVER_SESSIONS, TOO_MANY};
+use laravel_rust_authentication::passkeys::{
+    EXPIRED, FAILED, INVALID_NAME, LAST_ONE, NEED_SERVER_SESSIONS, NOT_FOR_SIGNING_IN, TOO_MANY,
+};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::two_factor::{self, CODE_REQUIRED};
 use laravel_rust_authentication::{MagicLink, MagicLinkMail, Methods, TwoFactor, TwoFactorNotice};
@@ -1145,7 +1147,98 @@ async fn a_passkey_the_application_does_not_know_is_named_for_the_password_manag
     let refused = sign_in_with(&app, &mut forgotten).await;
 
     assert_refused(&refused, "passkey", FAILED);
-    assert_eq!(refused.json()["unknown_credential"], true);
+    assert_eq!(
+        refused.text(),
+        format!(r#"{{"message":"{FAILED}","errors":{{"passkey":["{FAILED}"]}},"unknown_credential":true}}"#),
+        "the whole answer, so it tells nothing more about the credential ID"
+    );
+
+    Ok(())
+}
+
+/// Every passkey of the same RP ID is offered on the sign-in page, also one the application made for something else, with
+/// a user handle of its own.
+#[laravel::test(app = common::create)]
+async fn a_passkey_the_application_uses_elsewhere_is_never_reported_as_unknown(
+    app: Application,
+) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    let own_handle = URL_SAFE_NO_PAD.encode("payments:7");
+    let like_the_package = URL_SAFE_NO_PAD.encode(Uuid::from_u128(7).as_bytes());
+    let german = "Dieser Passkey ist nicht zum Anmelden. Wähl einen anderen oder melde dich anders an.";
+
+    for handle in [own_handle, like_the_package] {
+        for (language, message) in [("en", NOT_FOR_SIGNING_IN), ("de", german)] {
+            let mut payments = Authenticator::new(9);
+            payments.credential_id = APPROVES_PAYMENTS.to_vec();
+            payments.claim_handle(&handle);
+            let options = app.post("/login/passkey/options").json(json!({})).await;
+
+            let refused = app
+                .post("/login/passkey")
+                .with_cookies_from(&options)
+                .header("accept-language", language)
+                .json(json!({ "credential": payments.sign(&options.json()) }))
+                .await;
+
+            assert_refused(&refused, "passkey", message);
+            assert!(refused.json().get("unknown_credential").is_none(), "{}", refused.text());
+            home(&app, &refused).await.assert_unauthorized();
+        }
+    }
+
+    Ok(())
+}
+
+/// The application's own passkeys are spoken of only to a browser that waits for the answer, and only so often.
+#[laravel::test(app = common::create)]
+async fn a_passkey_used_elsewhere_is_named_only_after_the_challenge_and_the_limit(
+    app: Application,
+) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    // The budgets refill as time goes by: a slow run would get a try back before the last one.
+    app.freeze_second();
+    let mut payments = Authenticator::new(9);
+    payments.credential_id = APPROVES_PAYMENTS.to_vec();
+    payments.claim_handle(&URL_SAFE_NO_PAD.encode("payments:7"));
+    let options = app.post("/login/passkey/options").json(json!({})).await;
+    let answer = json!({ "credential": payments.sign(&options.json()) });
+
+    let without_challenge = app.post("/login/passkey").json(&answer).await;
+    assert_refused(&without_challenge, "passkey", EXPIRED);
+
+    for message in [NOT_FOR_SIGNING_IN, EXPIRED, EXPIRED, EXPIRED, EXPIRED] {
+        let refused = app
+            .post("/login/passkey")
+            .with_cookies_from(&options)
+            .json(&answer)
+            .await;
+        assert_refused(&refused, "passkey", message);
+    }
+
+    let options = app.post("/login/passkey/options").json(json!({})).await;
+    let too_many = app
+        .post("/login/passkey")
+        .with_cookies_from(&options)
+        .json(json!({ "credential": payments.sign(&options.json()) }))
+        .await;
+    too_many.assert_status(429);
+    assert!(!too_many.text().contains(NOT_FOR_SIGNING_IN), "{}", too_many.text());
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_passkey_the_application_cannot_look_up_is_not_reported_as_unknown(app: Application) -> laravel::Result<()> {
+    passkeys_on(&app).await?;
+    let mut unclear = Authenticator::new(9);
+    unclear.credential_id = LOOKUP_FAILS.to_vec();
+    unclear.claim_handle(&URL_SAFE_NO_PAD.encode(Uuid::from_u128(7).as_bytes()));
+
+    let failed = sign_in_with(&app, &mut unclear).await;
+
+    failed.assert_server_error();
+    assert!(!failed.text().contains("unknown_credential"), "{}", failed.text());
 
     Ok(())
 }

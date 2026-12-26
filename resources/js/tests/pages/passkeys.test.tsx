@@ -113,6 +113,19 @@ describe.each(['de', 'en'])('passkeys (%s)', (locale) => {
         expect(visit).not.toHaveBeenCalled();
     });
 
+    it('tells the password manager nothing of a passkey the site uses for something else', async () => {
+        const reason =
+            locale === 'de' ? 'Dieser Passkey ist nicht zum Anmelden.' : 'This passkey isn’t for signing in.';
+        server([200, OPTIONS], [422, { errors: { passkey: [reason] } }]);
+        render(<Login {...login} />, { wrapper: Ui });
+
+        await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.login.passkey') }));
+
+        expect(await screen.findByRole('alert')).toHaveProperty('textContent', reason);
+        expect(FakeCredential.signalUnknownCredential).not.toHaveBeenCalled();
+        expect(FakeCredential.signalAllAcceptedCredentials).not.toHaveBeenCalled();
+    });
+
     it('says nothing went through when the person cancels', async () => {
         server([200, OPTIONS]);
         get.mockRejectedValueOnce(new DOMException('canceled', 'NotAllowedError'));

@@ -195,6 +195,15 @@ The package relies on your application for these:
 - Answer `awaits_first_password` with no once the account has a password of its own: listen for `PasswordChanged`
   and clear the application's marker there. Otherwise the first-password link keeps working while resetting is
   switched off.
+- Answer `uses_passkey_elsewhere` if the application makes passkeys of its own for its RP ID, such as one that approves
+  payments: whether the credential ID, the raw bytes of what the browser gives in base64url, is one of them. The
+  browser offers those on the sign-in page too, and without the answer the page tells the password manager that the
+  site doesn't know the passkey, which may delete it (WebAuthn Level 3 §5.1.10.2). Give them a user handle (`user.id`)
+  of their own as well, never the one the package gives the account: the security page names the passkeys that count
+  under that one, and a password manager may delete any other. The answer tells whoever already has a credential ID
+  that the site uses it for something, before anything is signed; it never says whose it is, and nobody guesses an ID,
+  which has at least 100 random bits or is encrypted (WebAuthn Level 3 §4). While the application says no, the answer
+  is the one for any unknown passkey.
 - Let no test ask Have I Been Pwned over the network: with the `testing` feature, build the test application's
   provider with `fake_breach_service()`. Switching the check off instead would leave the way through it untested.
 - Answer `emails_of` with the addresses of the accounts asked for, in one query: everyone's log names each account by
@@ -454,7 +463,9 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   the lock on new devices: the lock holds off guessing the password, and a passkey can't be guessed. Switching passkeys
   off keeps those added as a second factor; an administrator's reset of the second factor removes them and signs the
   account out everywhere. The security page tells the browser's password manager which passkeys still count (WebAuthn
-  Signal API), and the sign-in page tells it of one the site forgot.
+  Signal API), and the sign-in page tells it of one the site forgot. A passkey the application
+  uses for something else, as `uses_passkey_elsewhere` says, isn't forgotten: the page says it isn't for signing in,
+  and the password manager hears nothing.
 - **A first password.** For an account an administrator created, `passwords::send_first_password_link` mails a link in
   the application's own mail. It takes a `ManageProof`: the administrator may look after this account, as for resetting
   a second factor, and confirmed who they are, with `ManageProof::confirmed` from their `Sudo`, or, with the

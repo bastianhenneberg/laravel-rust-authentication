@@ -434,6 +434,28 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
     /// Fails when the account can't be looked up.
     fn find_by_id(id: i64) -> impl Future<Output = laravel::Result<Option<Self>>> + Send;
 
+    /// Whether the application uses the passkey with the credential ID `credential_id`, its raw bytes, for something
+    /// other than signing in, such as approving payments; it doesn't unless given.
+    ///
+    /// Asked when someone picks a passkey on the sign-in page that the package doesn't know. To a browser, every
+    /// passkey made for the application's RP ID belongs to the same site, so it offers that one too. Without this answer
+    /// the page tells the password manager that the site doesn't know the passkey, and the password manager may delete
+    /// it (WebAuthn Level 3 §5.1.10.2). With `true` the passkey stays, and the person reads
+    /// `passkeys::NOT_FOR_SIGNING_IN`.
+    ///
+    /// Nobody has proven anything yet when this is asked: say only whether the passkey is one of the application's,
+    /// never whose. Give such passkeys a user handle (`user.id`) of their own, never the one of the account's passkeys
+    /// here: the security page tells the password manager which passkeys count under that one, and one the package
+    /// doesn't know isn't among them.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the passkey can't be looked up; the password manager is told nothing then.
+    fn uses_passkey_elsewhere(credential_id: &[u8]) -> impl Future<Output = laravel::Result<bool>> + Send {
+        let _ = credential_id;
+        async { Ok(false) }
+    }
+
     /// The addresses of the accounts with the keys `ids`, all in one query, for a list that names many accounts at
     /// once, such as everyone's security log. A key without an account is left out.
     ///
