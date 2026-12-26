@@ -4,6 +4,72 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## 0.21.0 – 2026-12-26
+
+A passkey the application uses for something other than signing in is no longer reported as unknown, and the package
+runs on laravel-rust-mcp-access 0.15.
+
+### Added
+
+- `AuthenticationUser::uses_passkey_elsewhere`: whether a credential ID belongs to a passkey the application uses for
+  something else, such as approving payments. It says no unless the application implements it.
+- `passkeys::NOT_FOR_SIGNING_IN`, what the person reads who picks such a passkey on the sign-in page, in English and
+  German.
+
+### Changed
+
+- **Breaking:** with `mcp`, `ManageProof::by_token` takes the request of laravel-rust-mcp-access 0.15, whose areas are
+  the abilities of laravel-rust-api-tokens 0.10.
+
+### Fixed
+
+- Picking a passkey on the sign-in page that the application had made for something else, under the same RP ID, told the
+  browser's password manager that the site doesn't know it, and the password manager may delete it then. It took a
+  user handle (`user.id`) of 16 bytes, as the package's own have; one of any other length was never reported. For the
+  passkeys `uses_passkey_elsewhere` names, the answer comes without `unknown_credential` and the page tells the
+  password manager nothing (WebAuthn Level 3 §5.1.10.2). Every other passkey gets the same answer as before.
+
+### Upgrading
+
+- If the application makes passkeys of its own for its RP ID, answer for them; without that nothing changes. The
+  credential ID comes as raw bytes, which the browser gives in base64url:
+
+  ```rust,ignore
+  // Before: nothing to say, and the password manager could delete the passkey.
+
+  // After
+  impl AuthenticationUser for User {
+      async fn uses_passkey_elsewhere(credential_id: &[u8]) -> laravel::Result<bool> {
+          let credential_id = URL_SAFE_NO_PAD.encode(credential_id);
+          db::table("payment_passkeys")
+              .filter(col("credential_id").eq(credential_id))
+              .exists()
+              .await
+      }
+  }
+  ```
+
+  Give these passkeys a user handle (`user.id`) of their own: one made with the handle the package gives the account
+  replaces the passkey the person signs in with (WebAuthn Level 3 §5.4).
+
+- With `mcp`, raise laravel-rust-mcp-access to 0.15 and laravel-rust-api-tokens to 0.10 in the same step, and wrap the
+  label of each area's ability in `text!`:
+
+  ```rust,ignore
+  // Before
+  use laravel_rust_api_tokens::Ability;
+
+  Ability::new("accounts", "Accounts")
+
+  // After
+  use laravel_rust_api_tokens::{Ability, text};
+
+  Ability::new("accounts", text!("Accounts"))
+  ```
+
+- With `ui`, run `laravel authentication:ui` again: the first line of every page names the version, and
+  `assert_ui_current` compares it. The routes haven't changed, so `wayfinder:generate` writes nothing new.
+
 ## 0.20.0 – 2026-12-25
 
 The package runs on laravel-rust-mcp-access 0.14, and an agent that calls without a token looks after no account.

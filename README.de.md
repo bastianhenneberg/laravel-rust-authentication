@@ -40,7 +40,7 @@ nennt, und eine eigene `DataTable`-Komponente, die die Seiten über `<Authentica
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.20", features = ["ui"] }
+laravel-rust-authentication = { version = "0.21", features = ["ui"] }
 ```
 
 ```rust

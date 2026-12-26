@@ -39,7 +39,7 @@ package how to find an account and who may manage others. For the pages (`ui`) y
 
 ```toml
 [dependencies]
-laravel-rust-authentication = { version = "0.20", features = ["ui"] }
+laravel-rust-authentication = { version = "0.21", features = ["ui"] }
 ```
 
 ```rust
