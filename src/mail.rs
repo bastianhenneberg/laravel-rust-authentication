@@ -616,37 +616,6 @@ pub(crate) fn describe(user_agent: Option<&str>) -> String {
     format!("{browser} / {system}")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::describe;
-
-    #[test]
-    fn a_user_agent_reads_as_browser_and_system() {
-        assert_eq!(
-            describe(Some(
-                "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
-            )),
-            "Firefox / Linux"
-        );
-        assert_eq!(
-            describe(Some(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 \
-                 Safari/537.36 Edg/140.0.0.0"
-            )),
-            "Edge / Windows"
-        );
-        assert_eq!(
-            describe(Some(
-                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) \
-                 Version/18.0 Mobile/15E148 Safari/604.1"
-            )),
-            "Safari / iOS"
-        );
-        assert_eq!(describe(Some("curl/8.0")), "? / ?");
-        assert_eq!(describe(None), "?");
-    }
-}
-
 /// What changed about an account's two-factor sign-in, for [`TwoFactorNotice`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -882,5 +851,36 @@ impl Mailable for StolenRememberCookie {
         };
 
         Ok(Message::new().subject(subject).text(text))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::describe;
+
+    #[test]
+    fn a_user_agent_reads_as_browser_and_system() {
+        assert_eq!(
+            describe(Some(
+                "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
+            )),
+            "Firefox / Linux"
+        );
+        assert_eq!(
+            describe(Some(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 \
+                 Safari/537.36 Edg/140.0.0.0"
+            )),
+            "Edge / Windows"
+        );
+        assert_eq!(
+            describe(Some(
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) \
+                 Version/18.0 Mobile/15E148 Safari/604.1"
+            )),
+            "Safari / iOS"
+        );
+        assert_eq!(describe(Some("curl/8.0")), "? / ?");
+        assert_eq!(describe(None), "?");
     }
 }
