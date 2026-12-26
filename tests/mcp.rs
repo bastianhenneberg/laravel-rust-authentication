@@ -10,7 +10,7 @@ use std::sync::Arc;
 use common::User;
 use laravel::model::update;
 use laravel::testing::prelude::*;
-use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
+use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER, text};
 use laravel_rust_authentication::ManageProof;
 use laravel_rust_mcp_access::{
     Access, Agent, Called, Caller, Effect, McpAccessServiceProvider, McpArea, McpEntrance, McpHolder, McpRequest,
@@ -29,8 +29,8 @@ impl McpArea for Area {
 
     fn ability(self) -> Ability {
         match self {
-            Area::Accounts => Ability::new("accounts", "Accounts"),
-            Area::Notes => Ability::new("notes", "Notes"),
+            Area::Accounts => Ability::new("accounts", text!("Accounts")),
+            Area::Notes => Ability::new("notes", text!("Notes")),
         }
     }
 }
