@@ -312,7 +312,8 @@ async fn a_guess_waits_for_a_change(
 // A wrong password arrives while a change holds its account and goes on to the row of the count. The entry in the log
 // refers to the account and waits for it, so it comes before the count: the other way round, the request would hold the
 // count while it waits for the account, and PostgreSQL would cancel one of the two. MySQL and MariaDB check the count's
-// own reference to the account before they take its row, so there both orders do; the wrong code below tells them apart.
+// own reference to the account before they take its row, so there both orders do; the wrong code below tells them
+// apart.
 #[laravel::test(app = own_database::database_server)]
 async fn a_wrong_password_waits_for_a_change_of_its_account_without_holding_the_count(
     _server: Application,

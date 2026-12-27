@@ -69,8 +69,8 @@ impl Proxy {
     }
 }
 
-/// Passes bytes both ways. The client's side notices the statement while armed. From then on the database's side passes on
-/// its reply message by message, also those preparing the statement, until the database says the statement is done
+/// Passes bytes both ways. The client's side notices the statement while armed. From then on the database's side passes
+/// on its reply message by message, also those preparing the statement, until the database says the statement is done
 /// (`CommandComplete`); at the end of that reply (`ReadyForQuery`) it closes both sockets instead.
 fn relay(client: TcpStream, database: TcpStream, cut: Arc<Cut>) {
     let cutting = Arc::new(AtomicBool::new(false));

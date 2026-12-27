@@ -20,8 +20,8 @@ pub enum Locale {
 }
 
 impl Locale {
-    /// The current language, as the application chose it with [`lang::set_locale`], or the installation's (`APP_LOCALE`):
-    /// German for every German, English for any other.
+    /// The current language, as the application chose it with [`lang::set_locale`], or the installation's
+    /// (`APP_LOCALE`): German for every German, English for any other.
     pub(crate) fn current() -> Self {
         Self::from_code(&lang::locale())
     }

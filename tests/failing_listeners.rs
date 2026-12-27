@@ -1,5 +1,5 @@
-//! The application's listeners fail or panic, and so does its mail: guesses still count, locks still close, signing out still
-//! signs out, and the answers tell a guesser nothing.
+//! The application's listeners fail or panic, and so does its mail: guesses still count, locks still close, signing out
+//! still signs out, and the answers tell a guesser nothing.
 
 #[expect(dead_code, reason = "the shared test application; this file takes only part of it")]
 mod common;
