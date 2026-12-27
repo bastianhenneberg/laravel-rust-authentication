@@ -14,7 +14,7 @@ use laravel_rust_authentication::{
     TwoFactor,
 };
 
-laravel::db::migrations!(fn migrations = "tests/migrations");
+laravel::db::migrations!(pub fn migrations = "tests/migrations");
 
 #[model]
 #[derive(Authenticatable)]

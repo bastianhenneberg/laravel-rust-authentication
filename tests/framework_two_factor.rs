@@ -1,5 +1,6 @@
 //! An application whose accounts enrolled in the framework's own second factor: it doesn't start with the package while
-//! its user type has that field, and the guide's migration moves the accounts over, their authenticator apps included.
+//! its user type has that field, a user type written by hand signs none of them in, and the guide's migration moves the
+//! accounts over, their authenticator apps included.
 
 #[expect(dead_code, reason = "the shared test application; this file takes only part of it")]
 mod common;
@@ -11,7 +12,7 @@ mod signing_in;
 use std::collections::HashMap;
 
 use common::PASSWORD;
-use laravel::auth::{Authenticatable, TwoFactorCredentials};
+use laravel::auth::{Authenticatable, Authenticate, TwoFactorCredentials, UserProvider};
 use laravel::crypt::Encrypted;
 use laravel::db::{self, col, values};
 use laravel::hash::PasswordHash;
@@ -69,24 +70,24 @@ impl<const ENROLLS: bool> AuthenticationUser for Member<ENROLLS> {
         Locale::English
     }
 
-    async fn find_by_email(_: &EmailAddress) -> laravel::Result<Option<Self>> {
-        Ok(None)
+    fn find_by_email(_: &EmailAddress) -> impl Future<Output = laravel::Result<Option<Self>>> + Send {
+        std::future::ready(Ok(None))
     }
 
-    async fn find_by_id(_: i64) -> laravel::Result<Option<Self>> {
-        Ok(None)
+    fn find_by_id(_: i64) -> impl Future<Output = laravel::Result<Option<Self>>> + Send {
+        std::future::ready(Ok(None))
     }
 
-    async fn emails_of(_: &[i64]) -> laravel::Result<HashMap<i64, String>> {
-        Ok(HashMap::new())
+    fn emails_of(_: &[i64]) -> impl Future<Output = laravel::Result<HashMap<i64, String>>> + Send {
+        std::future::ready(Ok(HashMap::new()))
     }
 
     fn hidden_accounts(&self) -> Option<db::Builder> {
         None
     }
 
-    async fn register(_: SignUp) -> laravel::Result<Self> {
-        Err(laravel::abort(403))
+    fn register(_: SignUp) -> impl Future<Output = laravel::Result<Self>> + Send {
+        std::future::ready(Err(laravel::abort(403)))
     }
 }
 
@@ -139,21 +140,20 @@ async fn enroll_with_the_framework(user: &common::User, credentials: TwoFactorCr
     Ok(())
 }
 
-/// Adds the framework's column to the users, as its guide has it.
-async fn add_the_frameworks_column() -> laravel::Result<()> {
-    let mut tx = db::begin().await?;
-    tx.schema()
-        .alter("users", |table| {
-            table.text("two_factor").nullable();
-        })
-        .await?;
-    tx.commit().await
+// In a migration, not in the tests: MySQL and MariaDB commit a test's transaction when it changes a table.
+laravel::db::migrations!(fn the_frameworks_column = "tests/framework_two_factor/migrations");
+
+/// The shared test application, its users with the framework's column.
+fn with_the_frameworks_column() -> Application {
+    common::configure()
+        .with_migrations(the_frameworks_column())
+        .with_envs([("FEATURE_STORE", "database")])
+        .create()
 }
 
-#[laravel::test(app = common::create)]
+#[laravel::test(app = with_the_frameworks_column)]
 async fn the_guides_migration_moves_an_enrolled_app(app: Application) -> laravel::Result<()> {
     app.freeze_second();
-    add_the_frameworks_column().await?;
     let ada = common::User::named("Ada").await?;
     let bob = common::User::named("Bob").await?;
     let enrolled = TwoFactorCredentials::generate()?;
@@ -168,11 +168,18 @@ async fn the_guides_migration_moves_an_enrolled_app(app: Application) -> laravel
         .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
         .await;
     waiting.assert_ok().assert_guest();
-    app.post("/two-factor-challenge")
+    let signed_in_with_the_app = app
+        .post("/two-factor-challenge")
         .with_cookies_from(&waiting)
         .json(json!({ "code": enrolled.current_code() }))
-        .await
-        .assert_authenticated();
+        .await;
+    signed_in_with_the_app.assert_authenticated();
+    let recovery_codes = &signed_in_with_the_app.json()["recovery_codes"];
+    assert_eq!(
+        recovery_codes.as_array().map(Vec::len),
+        Some(8),
+        "in place of those left behind"
+    );
     // Bob never enrolled.
     assert!(!has_second_factor(bob.id).await?);
     signed_in(&app, "bob@example.com").await.assert_authenticated();
@@ -180,9 +187,8 @@ async fn the_guides_migration_moves_an_enrolled_app(app: Application) -> laravel
     Ok(())
 }
 
-#[laravel::test(app = common::create)]
+#[laravel::test(app = with_the_frameworks_column)]
 async fn the_guides_migration_leaves_an_app_set_up_with_the_package(_app: Application) -> laravel::Result<()> {
-    add_the_frameworks_column().await?;
     let ada = common::User::named("Ada").await?;
     enroll_with_the_framework(&ada, TwoFactorCredentials::generate()?).await?;
     db::table("authentication_two_factor")
@@ -200,6 +206,175 @@ async fn the_guides_migration_leaves_an_app_set_up_with_the_package(_app: Applic
         .value("secret")
         .await?;
     assert_eq!(kept.as_deref(), Some("set up with the package"));
+
+    Ok(())
+}
+
+/// The same users, for an application that implements `Authenticatable` by hand: it hands out the framework's
+/// credentials without naming their field, so the start can't tell.
+#[model(table = "users")]
+struct ByHand {
+    id: i64,
+    name: String,
+    email: String,
+    #[serde(skip)]
+    password: PasswordHash,
+    #[serde(skip)]
+    two_factor: Option<Encrypted<TwoFactorCredentials>>,
+}
+
+impl Authenticatable for ByHand {
+    type Id = i64;
+
+    fn two_factor(&self) -> Option<&TwoFactorCredentials> {
+        self.two_factor.as_deref()
+    }
+
+    fn auth_id(&self) -> i64 {
+        self.id
+    }
+
+    fn auth_password(&self) -> Option<&PasswordHash> {
+        Some(&self.password)
+    }
+
+    fn remember_token(&self) -> Option<&str> {
+        None
+    }
+}
+
+impl AuthenticationUser for ByHand {
+    fn email(&self) -> &str {
+        &self.email
+    }
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn may_sign_in(&self) -> bool {
+        true
+    }
+
+    fn manages_accounts(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(false))
+    }
+
+    fn may_change_sign_in_settings(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(false))
+    }
+
+    fn mail_locale(&self) -> Locale {
+        Locale::English
+    }
+
+    async fn find_by_email(email: &EmailAddress) -> laravel::Result<Option<Self>> {
+        Self::query().filter(Self::email.eq(email.as_str())).first().await
+    }
+
+    async fn find_by_id(id: i64) -> laravel::Result<Option<Self>> {
+        Self::find(id).await
+    }
+
+    fn emails_of(_: &[i64]) -> impl Future<Output = laravel::Result<HashMap<i64, String>>> + Send {
+        std::future::ready(Ok(HashMap::new()))
+    }
+
+    fn hidden_accounts(&self) -> Option<db::Builder> {
+        None
+    }
+
+    fn register(_: SignUp) -> impl Future<Output = laravel::Result<Self>> + Send {
+        std::future::ready(Err(laravel::abort(403)))
+    }
+}
+
+struct UsersByHand;
+
+impl UserProvider for UsersByHand {
+    type User = ByHand;
+
+    async fn find(&self, id: &i64) -> laravel::Result<Option<ByHand>> {
+        ByHand::find(*id).await
+    }
+
+    async fn find_for_login(&self, login: &str) -> laravel::Result<Option<ByHand>> {
+        ByHand::query().filter(ByHand::email.eq(login)).first().await
+    }
+
+    fn update_password(&self, _: &ByHand, _: &PasswordHash) -> impl Future<Output = laravel::Result<()>> + Send {
+        std::future::ready(Err(laravel::abort(500)))
+    }
+
+    fn update_remember_token(&self, _: &ByHand, _: &str) -> impl Future<Output = laravel::Result<()>> + Send {
+        std::future::ready(Err(laravel::abort(500)))
+    }
+}
+
+async fn home(user: Authenticated<ByHand>) -> String {
+    format!("signed in as {}", user.name)
+}
+
+/// An application whose user type is written by hand.
+fn by_hand() -> Application {
+    Application::configure()
+        .for_testing(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"))
+        .with_migrations(common::migrations())
+        .with_migrations(the_frameworks_column())
+        .refresh_database()
+        .with_envs([
+            ("CACHE_STORE", "database"),
+            ("FEATURE_STORE", "database"),
+            ("MAIL_MAILER", "log"),
+        ])
+        .with_auth(|auth, _| {
+            auth.session::<UsersByHand>();
+        })
+        .with_services(|app| {
+            app.instance(UsersByHand);
+        })
+        .with_providers(|providers| {
+            providers.add(AuthenticationServiceProvider::<ByHand>::new().fake_breach_service());
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                laravel_rust_authentication::routes::<ByHand>(route);
+                route.get("/home", home).middleware(Authenticate);
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = by_hand)]
+async fn an_account_enrolled_with_the_framework_signs_in_neither_with_its_password_nor_its_cookie(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = common::User::named("Ada").await?;
+    let sign_in = async || {
+        app.post("/login")
+            .json(json!({ "email": "ada@example.com", "password": PASSWORD, "remember": true }))
+            .await
+    };
+    let come_back = async |cookie: &str| {
+        app.get("/home")
+            .header("accept", "application/json")
+            .cookie("authentication_remember", cookie)
+            .await
+    };
+    let signed_in = sign_in().await;
+    signed_in.assert_no_content().assert_authenticated();
+    let cookie = signed_in.cookie("authentication_remember").unwrap_or_default();
+
+    enroll_with_the_framework(&ada, TwoFactorCredentials::generate()?).await?;
+
+    sign_in().await.assert_server_error().assert_guest();
+    come_back(&cookie).await.assert_unauthorized().assert_guest();
+
+    // Once the account moved over, the browser it left comes back with the same cookie.
+    db::table("users")
+        .update(values! { two_factor: None::<String> })
+        .await?;
+    come_back(&cookie).await.assert_ok().assert_see("signed in as Ada");
 
     Ok(())
 }

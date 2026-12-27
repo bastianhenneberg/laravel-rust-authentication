@@ -176,14 +176,26 @@ laravel migrate
 laravel-rust has a second factor of its own since 0.6: a field `two_factor` on the user type, which `Auth::attempt` asks
 for. The package keeps its second factors in tables of its own and never asks for the framework's, so an account
 enrolled there would sign in with its password alone. An application whose user type has that field therefore doesn't
-start with the package. To move the enrolled accounts over:
+start with the package.
 
-1. Take the field `two_factor` off the user type, with the handlers and pages around the framework's `TwoFactor`. Leave
-   the column in the table.
-2. Add this migration, dated after the package's own. The authenticator apps go on working as they are; an account that
+**Move the accounts first, then take the field off.** Without the field the application starts, and an account that
+wasn't moved over signs in with its password alone. In this order nobody gets in that way:
+
+1. Add the migration below, dated after the package's own, and in the same release take the field `two_factor` off the
+   user type, with the handlers and pages around the framework's `TwoFactor`. Leave the column in the table.
+2. Stop the running release, so nobody enrolls with the framework any more, and run the new release's
+   `laravel migrate`.
+3. Only then let the new release take requests. Its first sign-in with the app gives an account its recovery codes: the
+   framework's have another form and stay behind. The authenticator apps go on working as they are, and an account that
    set one up with the package keeps that one.
-3. Tell their owners to make new recovery codes on the security page: the framework's have another form and stay behind.
-4. Drop the column in a later release, once everyone who had enrolled signs in with a code.
+4. Drop the column in a later release.
+
+The migration reads what laravel-rust 0.7.0 stores, a form the framework doesn't promise to keep; the package's tests
+run it against that version. Try it on a copy of the data first.
+
+A user type that implements `Authenticatable` by hand can hold the framework's credentials without naming their field
+in `TWO_FACTOR_FIELD`. The application starts then, but the package signs none of these accounts in: `POST /login`
+answers `500`, a remembered browser stays a guest, and the log says why.
 
 ```rust,no_run
 // database/migrations/2027_01_01_000000_move_two_factor_to_the_package.rs
@@ -254,6 +266,10 @@ fn base32(secret: &[u8; 20]) -> String {
 The package relies on your application for these:
 
 - Never call `Auth::login` itself: the session check ends such a session, but only on its next request.
+- Don't sign a mobile app in as the framework's guide shows, with `auth.validate` and `PersonalAccessToken::create`: the
+  password alone gives a token there, without the package's second factor, its lock on new devices or an entry in the
+  security log, and the token never expires. Let a signed-in person make the token in the browser, after
+  [`Sudo`](crate::Sudo).
 - Answer `may_sign_in` honestly, for deactivated accounts and accounts no person signs in to.
 - Store addresses in lower case, as `EmailAddress` gives them, with an international domain in ASCII: an account
   stored as `ada@exämple.com` isn't found under `ada@xn--exmple-cua.com`. Convert such addresses when moving to the
@@ -332,8 +348,9 @@ The package relies on your application for these:
   password, and work on for an account whose `may_sign_in` says no, which nothing asks for them. Where the application
   uses them, call `PersonalAccessToken::revoke_all(&user)` in the listener above and beside each `revoke_everything`.
 - Two helpers of the framework's guard don't fit with the package. A route behind the framework's `RequirePassword`
-  stays shut (`423`, or its confirmation page): the package never notes a password as confirmed there. Ask for
-  [`Sudo`](crate::Sudo) instead. And `Auth::logout_other_devices` hashes the password anew, which the package takes for
+  stays shut (`423`, or its confirmation page): the package never notes a password as confirmed there, and
+  `Auth::confirm_password`, which would open it, asks for no second factor and counts no guesses. Ask for
+  [`Sudo::current`](crate::Sudo::current) instead. And `Auth::logout_other_devices` hashes the password anew, which the package takes for
   a new password: every device is new again and no browser stays signed in, this one included, and the security log has
   no entry. Send `DELETE /devices` of the account's routes instead.
 - Change an address only after sudo, confirm the new one with a link sent to it, and tell the old one: the package

@@ -34,7 +34,7 @@ features = ["laravel-rust/database-postgres"]
 
 # laravel::db::migrations! loads the package's and the tests' migrations; no `mod` line does.
 [package.metadata.cargo-shear]
-ignored-paths = ["database/migrations/*.rs", "tests/migrations/*.rs"]
+ignored-paths = ["database/migrations/*.rs", "tests/migrations/*.rs", "tests/framework_two_factor/migrations/*.rs"]
 
 [dependencies]
 laravel-rust = { version = "0.7.0", default-features = false, features = ["database"] }

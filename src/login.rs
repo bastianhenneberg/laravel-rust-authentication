@@ -25,7 +25,7 @@ use crate::security_log::{self, Kind, Origin};
 use crate::throttle::Attempt;
 use crate::two_factor;
 pub use crate::two_factor::challenge::SecondFactor;
-use crate::{AuthenticationUser, EmailAddress, Methods};
+use crate::{AuthenticationUser, EmailAddress, Methods, startup};
 
 /// A way an account proved who it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -369,9 +369,13 @@ impl<U: AuthenticationUser> Verified<U> {
     ///
     /// # Errors
     ///
-    /// Fails when the session can't be regenerated.
+    /// Fails when the session can't be regenerated, and for an account with the framework's own second factor, which
+    /// nothing asked for.
     pub async fn login(self, auth: &Auth<U>, session: &Session) -> laravel::Result<LoggedIn<U>> {
         let user_id = self.user.auth_id();
+        if startup::enrolled_with_the_framework(&self.user) {
+            return Err(laravel::abort(StatusCode::INTERNAL_SERVER_ERROR));
+        }
         auth.login(&self.user).await?;
         session.put(Assurance::KEY, Assurance::new(user_id, self.factors));
 

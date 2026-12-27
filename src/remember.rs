@@ -25,7 +25,7 @@ use crate::events::RememberedDeviceStolen;
 use crate::mail::{SecurityContact, StolenRememberCookie};
 use crate::reported::reported;
 use crate::security_log::{self, Kind, Origin};
-use crate::{AuthenticationUser, cookies, revoke};
+use crate::{AuthenticationUser, cookies, revoke, startup};
 use laravel_rust_support::{same_hash, sha256_hex};
 
 /// Encrypted and signed like every cookie of the `web` group.
@@ -151,6 +151,10 @@ pub(crate) async fn restore<U: AuthenticationUser>(request: &Request) -> laravel
     };
     if !user.may_sign_in() || !same_hash(&row.password_key, &key_of(&user).await?) {
         delete(row.id).await?;
+        return Ok(Restored::Nobody);
+    }
+    // Before the cookie is renewed, so it signs the browser in again once the account has moved over.
+    if startup::enrolled_with_the_framework(&user) {
         return Ok(Restored::Nobody);
     }
     if crossed {

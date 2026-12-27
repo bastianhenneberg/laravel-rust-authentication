@@ -25,6 +25,22 @@ fn two_factor_problem<U: AuthenticationUser>() -> Option<String> {
     })
 }
 
+/// Whether `user` has credentials of the framework's own second factor. The start refuses a user type that names their
+/// field, as the derive does; one that implements `Authenticatable` by hand may hold them without naming it, so signing
+/// in asks once more.
+pub(crate) fn enrolled_with_the_framework<U: AuthenticationUser>(user: &U) -> bool {
+    let enrolled = user.two_factor().is_some();
+    if enrolled {
+        tracing::error!(
+            user = user.auth_id(),
+            "Nobody is signed in: the account has the framework's second factor, which laravel-rust-authentication \
+             doesn't ask for. Move it over as the guide shows under \"Accounts enrolled with the framework\"."
+        );
+    }
+
+    enrolled
+}
+
 fn session_problem(config: &Config) -> Option<String> {
     let on_a_server = !matches!(config.app.env, Environment::Local | Environment::Testing);
     (on_a_server && config.session.driver != Driver::Database).then(|| {
