@@ -23,11 +23,11 @@ feature with the pages, one switch, and the same layout, CI and README as the ot
 - Package: `cargo package --locked --features ui,laravel-rust/database-postgres` (builds the crate on its own, as
   crates.io will)
 - Dependencies: `cargo deny check`; `scripts/deny-like-ci.sh` runs it as CI does (needs Docker).
-- CI's Rust: `scripts/rust-like-ci.sh` runs the Rust, Core alone and Tests on … jobs with the Rust CI pins
-  (`.github/rust-version`), in Docker, with a PostgreSQL, MySQL and MariaDB of its own and SQLite; a newer clippy finds
-  more than an older one. Run it on a clean checkout: `cargo package` refuses uncommitted changes.
-- US spelling: `scripts/check-spelling.sh`, a step of CI's job Dependencies, and the first step of
-  `scripts/rust-like-ci.sh`.
+- CI's Rust: `scripts/rust-like-ci.sh` runs the Rust, Core alone, Without passkeys and Tests on … jobs with the Rust
+  CI pins (`.github/rust-version`), in Docker, with a PostgreSQL, MySQL and MariaDB of its own and SQLite; a newer
+  clippy finds more than an older one. Run it on a clean checkout: `cargo package` refuses uncommitted changes.
+- US spelling and unused crates: `scripts/check-spelling.sh` and `cargo shear --deny-warnings`, steps of CI's job
+  Dependencies, and the first steps of `scripts/rust-like-ci.sh`.
 - Frontend (the `ui` pages): `npm ci`, then `npm run types:check`, `npm run check` and `npm test` (Vitest, both
   languages). The props types in `resources/js/wayfinder` come from `wayfinder:generate`; after changing a page's Rust
   type, write them anew with `AUTHENTICATION_BLESS=1 cargo test --all-features --test pages`.
