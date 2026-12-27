@@ -4,6 +4,62 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## 0.22.0 – 2026-12-27
+
+The package runs on laravel-rust 0.7, checks the sessions an application lets into its `api` routes, and refuses to
+start beside the framework's own second factor, which it never asked for.
+
+### Security
+
+- An application that lets its sessions into its `api` routes with the framework's `stateful_api` had them unchecked
+  there: a session past its time, one signed in around the package, and one of an account that may no longer sign in
+  went on working on those routes, and an account that has to have a second factor got in without one. Both checks run
+  in the `api` group now. A request without a session, such as one with a token, passes them without a query.
+- An account enrolled with the framework's own second factor (a field `two_factor` on the user type, since laravel-rust
+  0.6) signed in through the package with its password alone: the package keeps its second factors itself and never
+  asks for the framework's. The application no longer starts with that field, and where a user type implements
+  `Authenticatable` by hand and holds such credentials without naming their field, neither a sign-in nor a remember
+  cookie lets the account in.
+- The mail about a stolen remember cookie and the one about a copied passkey go out also when a listener of
+  `RememberedDeviceStolen` or `PasskeyCloneSuspected` fails or the security log can't be written, and a failing listener
+  no longer takes the log entry of the stolen cookie back.
+- A listener that panics on a wrong password no longer tells a guesser which accounts exist: the answer was `500` for
+  those, and `422` for the others. The panic is reported, and the guess counts as before.
+
+### Changed
+
+- **Breaking:** laravel-rust 0.7, and with `ui` laravel-rust-wayfinder 0.6, with `mcp` laravel-rust-mcp-access 0.16.
+- **Breaking:** the application doesn't start while its user type has the framework's field `two_factor`.
+- `RememberedDeviceStolen` is no longer dispatched in the transaction of its log entry: a listener that fails is
+  reported, the entry stays, and the browser with the old cookie is sent to sign in instead of getting a `500`.
+
+### Documentation
+
+- The guide says what of the framework doesn't go with the package: its own API tokens outlive `revoke_everything` and
+  ask nothing for `may_sign_in`, `RequirePassword` never opens, and `Auth::logout_other_devices` counts as a new
+  password.
+- On PostgreSQL the column `ip_address` of the table `sessions` has to be text, not `inet`.
+
+### Upgrading
+
+- Raise laravel-rust to 0.7 and, where the application uses them, laravel-rust-wayfinder to 0.6, laravel-rust-api-tokens
+  to 0.11 and laravel-rust-mcp-access to 0.16 in the same step.
+- **If the user type has a field `two_factor`**, the application doesn't start any more. Move the enrolled
+  accounts over as the guide shows under "Accounts enrolled with the framework", and take the field off: the
+  authenticator apps go on working, and the first sign-in with one gives new recovery codes. Move the accounts before
+  the new release takes a request: without the field, an account that wasn't moved signs in with its password alone.
+- An application that signs a mobile app in as the framework's guide shows (`auth.validate`, then
+  `PersonalAccessToken::create`) goes past the package's second factor, lock and log. Let a signed-in person make the
+  token in the browser, after `Sudo`.
+- **If the application calls `stateful_api`**, a session on an `api` route can end there now, with the answer `401`, and
+  an account that has to set up a second factor gets `403` with `two_factor_setup` in the JSON. Let the single-page
+  application send the person to sign in, or to set it up, as on the pages.
+- A listener of `RememberedDeviceStolen` with `#[listener(at_dispatch)]` that fails no longer undoes the log entry.
+- No table and no route parameter of the package changes its name with the framework's plural rules of 0.6, and there is
+  no migration to run.
+- With `ui`, run `laravel authentication:ui` again: the first line of every page names the version, and
+  `assert_ui_current` compares it. The routes haven't changed, so `wayfinder:generate` writes nothing new for them.
+
 ## 0.21.0 – 2026-12-26
 
 A passkey the application uses for something other than signing in is no longer reported as unknown, and the package

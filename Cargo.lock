@@ -764,21 +764,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "crc"
-version = "3.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d"
-dependencies = [
- "crc-catalog",
-]
-
-[[package]]
-name = "crc-catalog"
-version = "2.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
-
-[[package]]
 name = "crc32fast"
 version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2374,7 +2359,7 @@ name = "laravel-rust-api-tokens"
 version = "0.11.0"
 dependencies = [
  "anyhow",
- "crc",
+ "crc32fast",
  "form_urlencoded",
  "laravel-rust",
  "laravel-rust-cache",
@@ -2385,7 +2370,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-authentication"
-version = "0.21.0"
+version = "0.22.0"
 dependencies = [
  "base64 0.23.1",
  "email_address",
@@ -2916,6 +2901,8 @@ dependencies = [
 [[package]]
 name = "laravel-rust-support"
 version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5341cbb493614e79852d707138d3865ddcbed90ccba3f87a047702bf9fa826e2"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
@@ -2942,6 +2929,8 @@ dependencies = [
 [[package]]
 name = "laravel-rust-wayfinder"
 version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2b1489cab01f7eaae36f0da7325d111ea55635c03894d11ca107de7c85e2ee2"
 dependencies = [
  "icu_normalizer",
  "inventory",
@@ -2956,6 +2945,8 @@ dependencies = [
 [[package]]
 name = "laravel-rust-wayfinder-macros"
 version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c68dc7cdacdc2e3e7ad694febbb1838ab3e808de8cef47af98f615d572b3bf9"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4567,7 +4558,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
