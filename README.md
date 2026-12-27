@@ -30,11 +30,11 @@ Tested on PostgreSQL, MySQL, MariaDB and SQLite.
 
 ## Quick start
 
-Laravel for Rust 0.5 · Rust 1.99. You need a database driver, the framework's `features` table
+Laravel for Rust 0.7 · Rust 1.99. You need a database driver, the framework's `features` table
 (`laravel::feature::table!()`), which a new application doesn't have, a URL starting with `mariadb://` for MariaDB, and
 a user model with an `i64` id (a new application's is `u64`) that implements `AuthenticationUser`, which tells the
 package how to find an account and who may manage others. For the pages (`ui`) you need Inertia with React,
-`laravel-rust-wayfinder` 0.5 with its provider, the shadcn/ui components `laravel authentication:ui` names, and a
+`laravel-rust-wayfinder` 0.6 with its provider, the shadcn/ui components `laravel authentication:ui` names, and a
 `DataTable` component of your own, handed to the pages with `<AuthenticationUi DataTable={…}>`.
 
 ```toml
@@ -69,9 +69,10 @@ account and admin routes, translations, the pages, and what only your applicatio
 
 ## Why this and not the framework's own sign-in
 
-Laravel for Rust 0.5 signs users in, throttles, remembers them and resets passwords. It has no second factor,
-passkeys, sudo or security log, and this package adds them. It builds on the framework's session guard, password
-reset and hashing, but replaces two parts on purpose:
+Laravel for Rust 0.7 signs users in, throttles, remembers them, resets passwords, and has a second factor by
+authenticator app and a password confirmation. It has no passkeys, no rule for who has to have a second factor, no list
+of devices and no security log, and this package adds them. It builds on the framework's session guard, password reset
+and hashing, but replaces four parts on purpose:
 
 - **Remembered browsers.** The framework keeps one remember token per account for all of its browsers, for 400 days by
   default. The package keeps one per browser, for 30 days from signing in, with a new secret on every use: a copied
@@ -79,14 +80,16 @@ reset and hashing, but replaces two parts on purpose:
 - **Limits on guessing.** The framework's `throttle` counts per address and IP. The package also counts per IP across
   addresses and per address across IPs, and gives a browser that signed in before budgets of its own, so a stranger
   who guesses at an address can't lock its owner out.
+- **The second factor.** The package keeps an account's app, passkeys and recovery codes together, asks for them after a
+  password and after a link from a mail alike, and spends a factor after 100 wrong codes. An application whose accounts
+  use the framework's second factor moves them over first; the guide has the migration.
+- **Sudo.** The framework's `RequirePassword` asks for the password. The package's sudo asks for the whole sign-in again,
+  the password and, for an account with a second factor, a code or a passkey.
 
 For passkeys alone, without the rest, take the community package
 [`laravel-rust-passkeys`](https://crates.io/crates/laravel-rust-passkeys). For a list of devices with a remember token
 per browser on laravel-rust 0.1, there is
 [`laravel-rust-device-sessions`](https://crates.io/crates/laravel-rust-device-sessions).
-Asking for the password again before a sensitive action is proposed for the framework in
-[laravel/rust-framework#1214](https://github.com/laravel/rust-framework/pull/1214), open on 18 December 2026; this
-package's sudo asks for the whole sign-in again, the password and, for an account with a second factor, a code.
 
 ## Status
 

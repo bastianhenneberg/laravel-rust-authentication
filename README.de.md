@@ -31,11 +31,11 @@ Getestet auf PostgreSQL, MySQL, MariaDB und SQLite.
 
 ## Schnellstart
 
-Laravel for Rust 0.5 · Rust 1.99. Du brauchst einen Datenbanktreiber, die Tabelle `features` des Frameworks
+Laravel for Rust 0.7 · Rust 1.99. Du brauchst einen Datenbanktreiber, die Tabelle `features` des Frameworks
 (`laravel::feature::table!()`), die eine neue Anwendung nicht hat, für MariaDB eine URL mit `mariadb://` und ein
 User-Model mit einer `i64`-ID (die einer neuen Anwendung ist `u64`), das `AuthenticationUser` implementiert und dem
 Paket damit sagt, wie es ein Konto findet und wer andere verwalten darf. Für die Seiten (`ui`) brauchst du Inertia mit
-React, `laravel-rust-wayfinder` 0.5 mit seinem Provider, die shadcn/ui-Komponenten, die `laravel authentication:ui`
+React, `laravel-rust-wayfinder` 0.6 mit seinem Provider, die shadcn/ui-Komponenten, die `laravel authentication:ui`
 nennt, und eine eigene `DataTable`-Komponente, die die Seiten über `<AuthenticationUi DataTable={…}>` bekommen.
 
 ```toml
@@ -71,9 +71,10 @@ beantworten kann.
 
 ## Warum dieses Paket und nicht die Anmeldung des Frameworks
 
-Laravel for Rust 0.5 meldet an, drosselt, merkt sich Benutzer und setzt Passwörter zurück. Einen zweiten Faktor,
-Passkeys, Sudo und ein Sicherheitsprotokoll hat es nicht, die bringt dieses Paket. Es baut auf dem Session-Guard,
-dem Passwort-Reset und dem Hashing des Frameworks auf, ersetzt aber zwei Teile mit Absicht:
+Laravel for Rust 0.7 meldet an, drosselt, merkt sich Benutzer, setzt Passwörter zurück und kennt einen zweiten Faktor
+per Authenticator-App und eine Passwort-Bestätigung. Passkeys, eine Regel, wer einen zweiten Faktor haben muss, eine
+Geräteliste und ein Sicherheitsprotokoll hat es nicht, die bringt dieses Paket. Es baut auf dem Session-Guard, dem
+Passwort-Reset und dem Hashing des Frameworks auf, ersetzt aber vier Teile mit Absicht:
 
 - **Gemerkte Browser.** Das Framework hält ein Remember-Token je Konto für alle seine Browser, ab Werk 400 Tage lang.
   Das Paket hält eines je Browser, 30 Tage ab der Anmeldung, und tauscht sein Geheimnis bei jeder Nutzung aus: Ein
@@ -81,15 +82,17 @@ dem Passwort-Reset und dem Hashing des Frameworks auf, ersetzt aber zwei Teile m
 - **Grenzen beim Raten.** `throttle` des Frameworks zählt je Adresse und IP. Das Paket zählt außerdem je IP über alle
   Adressen und je Adresse über alle IPs und gibt einem Browser, der schon angemeldet war, eigene Budgets. So sperrt
   ein Fremder, der bei einer Adresse rät, den Inhaber nicht aus.
+- **Der zweite Faktor.** Das Paket führt App, Passkeys und Wiederherstellungscodes eines Kontos zusammen, fragt sie nach
+  dem Passwort ebenso ab wie nach einem Link aus einer Mail und sperrt einen Faktor nach 100 falschen Codes. Eine
+  Anwendung, deren Konten den zweiten Faktor des Frameworks nutzen, zieht sie zuerst um; die Migration steht in der
+  Anleitung.
+- **Sudo.** `RequirePassword` des Frameworks fragt das Passwort ab. Sudo in diesem Paket fragt die ganze Anmeldung noch
+  einmal ab, das Passwort und bei einem Konto mit zweitem Faktor einen Code oder einen Passkey.
 
 Nur für Passkeys, ohne den Rest, nimm das Community-Paket
 [`laravel-rust-passkeys`](https://crates.io/crates/laravel-rust-passkeys). Für eine Liste der Geräte mit einem
 Remember-Token je Browser auf laravel-rust 0.1 gibt es
-[`laravel-rust-device-sessions`](https://crates.io/crates/laravel-rust-device-sessions). Das Passwort vor einer heiklen
-Aktion noch einmal abzufragen, schlägt
-[laravel/rust-framework#1214](https://github.com/laravel/rust-framework/pull/1214) für das Framework vor, offen am 18.
-Dezember 2026; Sudo in diesem Paket fragt die ganze Anmeldung noch einmal ab, das Passwort und bei einem Konto mit
-zweitem Faktor einen Code.
+[`laravel-rust-device-sessions`](https://crates.io/crates/laravel-rust-device-sessions).
 
 ## Stand
 

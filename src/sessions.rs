@@ -39,7 +39,7 @@ pub const REQUESTS_THROTTLED: &str = "Too many requests. Please try again in :se
 /// [`REQUESTS_THROTTLED`] when one second is left.
 pub const REQUESTS_THROTTLED_ONE_SECOND: &str = "Too many requests. Please try again in 1 second.";
 
-/// Where the framework keeps the page a guest was sent to the login from. Private in laravel-rust 0.3.
+/// Where the framework keeps the page a guest was sent to the login from. Private in laravel-rust 0.7.
 const INTENDED: &str = "url.intended";
 
 /// The login form.

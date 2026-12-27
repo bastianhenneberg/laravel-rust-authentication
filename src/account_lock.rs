@@ -99,7 +99,7 @@ pub(crate) async fn hold_if_there(user_id: i64) -> laravel::Result<bool> {
 
 /// Whether the database canceled the transaction for another one at the same moment: a deadlock, a serialization
 /// failure, a lock it couldn't get, or SQLite's busy database. The framework tells the same errors for
-/// `transaction_with_attempts`, in a method that isn't public in laravel-rust 0.5: once it is, it replaces this.
+/// `transaction_with_attempts`, in a method that isn't public in laravel-rust 0.7: once it is, it replaces this.
 fn is_contention(error: &laravel::Error) -> bool {
     error
         .downcast_ref::<DatabaseError>()

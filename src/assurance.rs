@@ -16,7 +16,7 @@ use crate::security_log::{self, Kind, Origin};
 use crate::{AuthenticationUser, Methods, known_password, passwords, sessions, two_factor};
 
 /// Where the framework's session guard keeps the ID of the user it signed in. The framework names it
-/// `laravel::auth::USER_ID_KEY` but doesn't export it in 0.2; a test signs a user in around the package, so a change to
+/// `laravel::auth::USER_ID_KEY` but doesn't export it in 0.7; a test signs a user in around the package, so a change to
 /// it can't go unnoticed.
 const SIGNED_IN: &str = "_auth.web.id";
 

@@ -1,6 +1,6 @@
 # Requirements
 
-- laravel-rust 0.5, laravel-rust-localization 0.8.1 or later if the application uses it (0.8.0 doesn't tell the
+- laravel-rust 0.7, laravel-rust-localization 0.8.1 or later if the application uses it (0.8.0 doesn't tell the
   framework the visitor's language, and the package's texts would stay in `APP_LOCALE`'s), Rust 1.99, PostgreSQL (or
   another database the framework supports). The tests run on PostgreSQL 18, MySQL 8.4, MariaDB 11.8 and SQLite. For
   MariaDB the connection URL starts with `mariadb://`: with `mysql://` the framework writes MySQL 8's syntax, which
@@ -8,7 +8,9 @@
 - The accounts in a table `users`, with their ID in `id` and their password hash in `password`: the package's tables
   refer to it, and a password hashed anew as it signs in is written there directly, so nothing that follows the
   account's changes, such as an audit log, takes it for a new one.
-- With `ui`: `laravel-rust-wayfinder` 0.5 in the application, for the pages' types, and `react` 19 and
+- Outside a developer's machine and tests, the framework's table `sessions`, as its guide creates it. On PostgreSQL its
+  `ip_address` has to be text, `table.string("ip_address").length(45)`: the list of devices can't read an `inet`.
+- With `ui`: `laravel-rust-wayfinder` 0.6 in the application, for the pages' types, and `react` 19 and
   `@inertiajs/react` 3.
 
 | Feature | Default | What it does |
@@ -16,7 +18,7 @@
 | `passkeys` | yes | Passkeys, through `webauthn-rs`, which brings five crates under MPL-2.0 (see [Licenses of dependencies](#licenses-of-dependencies)). Without it the package has no passkey routes, the pages show none, the settings can't switch them on, and a passkey left from a build with them counts for nothing. Its tables stay, so switching the feature off or on needs no migration and loses nothing. |
 | `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
 | `typescript` | no | `ts_rs::TS` for the types the routes answer with, prefixed `Authentication`, for an application that writes its own pages against the JSON. `ui` brings it along. |
-| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.15: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
+| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.16: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
 | `testing` | no | For the application's tests, in its `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, a Have I Been Pwned that knows no password, `testing::breach_service` and `testing::breached` for a test that needs a hit or an outage, and the security log's stored entries as `security_log::SecurityEvent`, which the application itself only reads through `security_log::visible`. What it brings serves tests only and may change in any release, outside semantic versioning. |
 
 # 1. Install
@@ -326,6 +328,14 @@ The package relies on your application for these:
 
   `PasswordChanged` comes for a password changed in the profile and for one chosen through a link, not when
   signing in hashes the same password anew.
+- The framework's own API tokens (`auth.tokens()`) are such tokens, too: they outlive `revoke_everything` and a new
+  password, and work on for an account whose `may_sign_in` says no, which nothing asks for them. Where the application
+  uses them, call `PersonalAccessToken::revoke_all(&user)` in the listener above and beside each `revoke_everything`.
+- Two helpers of the framework's guard don't fit with the package. A route behind the framework's `RequirePassword`
+  stays shut (`423`, or its confirmation page): the package never notes a password as confirmed there. Ask for
+  [`Sudo`](crate::Sudo) instead. And `Auth::logout_other_devices` hashes the password anew, which the package takes for
+  a new password: every device is new again and no browser stays signed in, this one included, and the security log has
+  no entry. Send `DELETE /devices` of the account's routes instead.
 - Change an address only after sudo, confirm the new one with a link sent to it, and tell the old one: the package
   signs in by address but doesn't change it. Log each change with `security_log::address_changed`, which names
   whoever moved someone else's account, and a new address confirmed when its link is opened, without sudo then, with
