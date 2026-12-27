@@ -7,6 +7,7 @@ mod signing_in;
 use common::{PASSWORD, User};
 use failing_log::break_the_security_log;
 use laravel::db::{self, col};
+use laravel::event::Event;
 use laravel::model::update;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -208,7 +209,8 @@ async fn a_stolen_remember_cookie_ends_every_remembered_device(app: Application)
     Ok(())
 }
 
-// The package answers an attack here, and nobody tries again: the thief is out even while the log can't be written.
+// The package answers an attack here, and nobody tries again: the thief is out and the owner hears of it even while the
+// log can't be written.
 #[laravel::test(app = with_database_sessions)]
 async fn a_stolen_remember_cookie_ends_everything_even_when_the_log_fails(app: Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
@@ -220,7 +222,10 @@ async fn a_stolen_remember_cookie_ends_everything_even_when_the_log_fails(app: A
     let mail = mail::fake();
     break_the_security_log().await?;
 
-    come_back(&app, &stolen).await.assert_server_error();
+    come_back(&app, &stolen)
+        .await
+        .assert_redirect_to("/login")
+        .assert_guest();
 
     assert_eq!(remembered_rows(ada.id).await?, 0);
     let sessions = db::table("sessions").filter(col("user_id").eq(ada.id)).count().await?;
@@ -229,9 +234,83 @@ async fn a_stolen_remember_cookie_ends_everything_even_when_the_log_fails(app: A
         .with_cookies_from(&thief)
         .await
         .assert_redirect_to("/login");
-    mail.assert_not_sent::<StolenRememberCookie>();
+    mail.assert_queued_times::<StolenRememberCookie>(1);
 
     Ok(())
+}
+
+/// The owner hears of a stolen cookie, and the log has it, whatever the application's listener does.
+async fn a_stolen_cookie_is_logged_and_mailed(app: &Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let stolen = remembered(app, "ada@example.com").await;
+    come_back(app, &stolen).await.assert_ok();
+    app.travel(2.minutes());
+    let mail = mail::fake();
+
+    come_back(app, &stolen)
+        .await
+        .assert_redirect_to("/login")
+        .assert_guest();
+
+    assert_eq!(remembered_rows(ada.id).await?, 0);
+    mail.assert_queued_times::<StolenRememberCookie>(1);
+    let logged = SecurityEvent::query()
+        .filter(SecurityEvent::kind.eq(Kind::RememberCookieStolen))
+        .count()
+        .await?;
+    assert_eq!(logged, 1);
+
+    Ok(())
+}
+
+fn failing_listener() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database")])
+        .with_events(|events, _| {
+            events.listen(async |_: Event<RememberedDeviceStolen>| -> laravel::Result<()> {
+                Err(laravel::abort_with(500, "the listener refuses"))
+            });
+        })
+        .create()
+}
+
+fn failing_listener_at_dispatch() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database")])
+        .with_events(|events, _| {
+            events.listen_at_dispatch(async |_: Event<RememberedDeviceStolen>| -> laravel::Result<()> {
+                Err(laravel::abort_with(500, "the listener refuses"))
+            });
+        })
+        .create()
+}
+
+fn panicking_listener() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database")])
+        .with_events(|events, _| {
+            events.listen(async |_: Event<RememberedDeviceStolen>| -> laravel::Result<()> {
+                panic!("the listener panics")
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = failing_listener)]
+async fn a_stolen_cookie_is_logged_and_mailed_when_a_listener_fails(app: Application) -> laravel::Result<()> {
+    a_stolen_cookie_is_logged_and_mailed(&app).await
+}
+
+#[laravel::test(app = failing_listener_at_dispatch)]
+async fn a_stolen_cookie_is_logged_and_mailed_when_a_listener_fails_at_dispatch(
+    app: Application,
+) -> laravel::Result<()> {
+    a_stolen_cookie_is_logged_and_mailed(&app).await
+}
+
+#[laravel::test(app = panicking_listener)]
+async fn a_stolen_cookie_is_logged_and_mailed_when_a_listener_panics(app: Application) -> laravel::Result<()> {
+    a_stolen_cookie_is_logged_and_mailed(&app).await
 }
 
 #[laravel::test(app = common::create)]

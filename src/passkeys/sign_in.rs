@@ -18,6 +18,7 @@ use super::{EXPIRED, FAILED, NOT_FOR_SIGNING_IN, party};
 use crate::events::PasskeyCloneSuspected;
 use crate::login::{Factor, Stay, Verified};
 use crate::mail::TwoFactorNews;
+use crate::reported::reported;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
 use crate::two_factor::{self, challenge};
@@ -203,14 +204,14 @@ pub(super) async fn checked<U: AuthenticationUser>(
         passkey = stored.id,
         "A passkey signed with a counter no higher than before: it may have been copied."
     );
-    security_log::record(user_id, Kind::PasskeyCloneSuspected, origin).await?;
-    PasskeyCloneSuspected {
+    // Each on its own: the owner has to hear of a copy even when the log can't be written or a listener fails.
+    reported(security_log::record(user_id, Kind::PasskeyCloneSuspected, origin)).await;
+    reported(two_factor::notify(user, TwoFactorNews::PasskeyCloneSuspected)).await;
+    let suspected = PasskeyCloneSuspected {
         user_id,
         passkey_id: stored.id,
-    }
-    .dispatch()
-    .await?;
-    two_factor::notify(user, TwoFactorNews::PasskeyCloneSuspected).await?;
+    };
+    reported(suspected.dispatch()).await;
     invalid!(passkey => lang::get!(FAILED))
 }
 

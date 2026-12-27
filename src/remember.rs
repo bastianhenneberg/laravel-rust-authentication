@@ -23,6 +23,7 @@ use laravel::time::Timestamp;
 use crate::device::key_of;
 use crate::events::RememberedDeviceStolen;
 use crate::mail::{SecurityContact, StolenRememberCookie};
+use crate::reported::reported;
 use crate::security_log::{self, Kind, Origin};
 use crate::{AuthenticationUser, cookies, revoke};
 use laravel_rust_support::{same_hash, sha256_hex};
@@ -222,10 +223,10 @@ async fn delete(id: i64) -> laravel::Result<()> {
 /// Ends every session and every remembered browser of the account whose old cookie came back, logs it and tells the
 /// owner.
 ///
-/// The ending is committed on its own, before the log entry and the event, which go together in a second transaction:
-/// here the package answers an attack, and nobody stands in front of it to try again. The thief has to be out even
-/// when the log can't be written; every other change keeps its log entry in its own transaction, where someone sees the
-/// error and tries again.
+/// The ending is committed on its own, before the log entry, the mail and the event, each of which runs whatever
+/// becomes of the others: here the package answers an attack, and nobody stands in front of it to try again. The thief
+/// has to be out and the owner has to hear of it even when the log can't be written or a listener fails; every other
+/// change keeps its log entry in its own transaction, where someone sees the error and tries again.
 async fn stolen<U: AuthenticationUser>(user_id: i64, origin: &Origin) -> laravel::Result<()> {
     tracing::warn!(
         user = user_id,
@@ -236,16 +237,20 @@ async fn stolen<U: AuthenticationUser>(user_id: i64, origin: &Origin) -> laravel
         forget_all(user_id).await
     })
     .await?;
-    crate::account_lock::holding_the_account(user_id, async |_| {
-        security_log::record(user_id, Kind::RememberCookieStolen, origin).await?;
-        RememberedDeviceStolen { user_id }.dispatch().await
-    })
-    .await?;
+    reported(security_log::record(user_id, Kind::RememberCookieStolen, origin)).await;
+    reported(tell_of_the_theft::<U>(user_id, origin)).await;
+    reported(RememberedDeviceStolen { user_id }.dispatch()).await;
 
+    Ok(())
+}
+
+/// Mails the owner that an old remember cookie came back.
+async fn tell_of_the_theft<U: AuthenticationUser>(user_id: i64, origin: &Origin) -> laravel::Result<()> {
     let Some(user) = U::find_by_id(user_id).await? else {
         return Ok(());
     };
     let contact = laravel::resolve::<SecurityContact>().await?;
+
     mail::to(user.email())
         .queue(StolenRememberCookie::new(
             user.mail_locale(),

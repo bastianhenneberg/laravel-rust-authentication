@@ -19,6 +19,7 @@ use common::{APPROVES_PAYMENTS, LOOKUP_FAILS, PASSWORD, User};
 use failing_log::break_the_security_log;
 use laravel::auth::events::{LoggedIn, UserAuthenticated};
 use laravel::db::{self, col, values};
+use laravel::event::Event;
 use laravel::model::update;
 use laravel::testing::prelude::*;
 use laravel::testing::{TestRequest, TestResponse};
@@ -1037,6 +1038,57 @@ async fn a_counter_going_back_is_refused_and_mailed(app: Application) -> laravel
     sign_in_with(&app, key).await.assert_ok();
 
     Ok(())
+}
+
+/// A passkey signs with a counter that went back, as a copy of it does; the owner is mailed whatever fails beside it.
+async fn a_copy_is_refused_and_mailed(
+    app: &Application,
+    before: impl AsyncFnOnce() -> laravel::Result<()>,
+) -> laravel::Result<()> {
+    passkeys_on(app).await?;
+    User::named("Ada").await?;
+    let key = &mut Authenticator::counting(1);
+    with_passkey(app, "ada@example.com", key).await;
+    sign_in_with(app, key).await.assert_ok();
+    sign_in_with(app, key).await.assert_ok();
+    let mail = mail::fake();
+    before().await?;
+
+    let mut copy = key.clone();
+    copy.counter = 1;
+    let refused = sign_in_with(app, &mut copy).await;
+
+    assert_refused(&refused, "passkey", FAILED);
+    home(app, &refused).await.assert_unauthorized();
+    mail.assert_queued_where::<TwoFactorNotice>(|queued| {
+        queued.has_to("ada@example.com") && queued.text().is_some_and(|text| text.contains("copied"))
+    });
+
+    Ok(())
+}
+
+fn failing_at_a_copy() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database")])
+        .with_events(|events, _| {
+            events.listen(async |_: Event<PasskeyCloneSuspected>| -> laravel::Result<()> {
+                Err(laravel::abort_with(500, "the listener refuses"))
+            });
+        })
+        .create()
+}
+
+#[laravel::test(app = failing_at_a_copy)]
+async fn a_copy_is_mailed_when_a_listener_fails(app: Application) -> laravel::Result<()> {
+    a_copy_is_refused_and_mailed(&app, async || Ok(())).await?;
+    assert_eq!(logged(Kind::PasskeyCloneSuspected).await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_copy_is_mailed_when_the_log_fails(app: Application) -> laravel::Result<()> {
+    a_copy_is_refused_and_mailed(&app, break_the_security_log).await
 }
 
 #[laravel::test(app = common::create)]

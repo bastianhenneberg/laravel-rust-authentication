@@ -1,4 +1,4 @@
-//! The application's listeners fail, and so does its mail: guesses still count, locks still close, signing out still
+//! The application's listeners fail or panic, and so does its mail: guesses still count, locks still close, signing out still
 //! signs out, and the answers tell a guesser nothing.
 
 #[expect(dead_code, reason = "the shared test application; this file takes only part of it")]
@@ -57,6 +57,24 @@ fn failing_at_dispatch() -> Application {
         .with_events(|events, _| {
             failing!(events.listen_at_dispatch: SignInFailed, LockedOut, SignInRefused, DeviceForgotten, SignedOut);
             failing!(events.listen_at_dispatch: SecondFactorFailed, SecondFactorSpent);
+        })
+        .create()
+}
+
+/// Registers a panicking listener for each event, with `$listen`.
+macro_rules! panicking {
+    ($events:ident.$listen:ident: $($event:ty),+ $(,)?) => {
+        $($events.$listen(async |_: Event<$event>| -> laravel::Result<()> { panic!("the listener panics") });)+
+    };
+}
+
+/// The test application whose listeners panic.
+fn panicking_listeners() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database")])
+        .with_events(|events, _| {
+            panicking!(events.listen: SignInFailed, LockedOut, SignInRefused, DeviceForgotten, SignedOut);
+            panicking!(events.listen: SecondFactorFailed, SecondFactorSpent);
         })
         .create()
 }
@@ -196,6 +214,11 @@ async fn a_wrong_password_counts_when_a_listener_fails_at_dispatch(app: Applicat
     a_wrong_password_counts(&app).await
 }
 
+#[laravel::test(app = panicking_listeners)]
+async fn a_wrong_password_counts_when_a_listener_panics(app: Application) -> laravel::Result<()> {
+    a_wrong_password_counts(&app).await
+}
+
 /// The hundredth wrong password locks new devices out and is logged as the lock.
 async fn the_hundredth_locks(app: &Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
@@ -223,6 +246,15 @@ async fn the_lock_closes_and_is_mailed_when_a_listener_fails(app: Application) -
 
 #[laravel::test(app = failing_at_dispatch)]
 async fn the_lock_closes_and_is_mailed_when_a_listener_fails_at_dispatch(app: Application) -> laravel::Result<()> {
+    let mail = mail::fake();
+    the_hundredth_locks(&app).await?;
+    mail.assert_queued_times::<NewDevicesLockedOut>(1);
+
+    Ok(())
+}
+
+#[laravel::test(app = panicking_listeners)]
+async fn the_lock_closes_and_is_mailed_when_a_listener_panics(app: Application) -> laravel::Result<()> {
     let mail = mail::fake();
     the_hundredth_locks(&app).await?;
     mail.assert_queued_times::<NewDevicesLockedOut>(1);
@@ -323,6 +355,11 @@ async fn a_second_factor_is_spent_when_a_listener_fails_at_dispatch(app: Applica
     Ok(())
 }
 
+#[laravel::test(app = panicking_listeners)]
+async fn a_second_factor_is_spent_when_a_listener_panics(app: Application) -> laravel::Result<()> {
+    the_hundredth_code_spends(&app).await
+}
+
 /// Wrong codes from a known device forget it as wrong passwords do.
 async fn wrong_codes_forget_the_device(app: &Application) -> laravel::Result<()> {
     app.freeze_second();
@@ -418,6 +455,11 @@ async fn a_refused_password_answers_the_same_when_a_listener_fails(app: Applicat
 async fn a_refused_password_answers_the_same_when_a_listener_fails_at_dispatch(
     app: Application,
 ) -> laravel::Result<()> {
+    a_refused_password_answers_as_a_wrong_one(&app).await
+}
+
+#[laravel::test(app = panicking_listeners)]
+async fn a_refused_password_answers_the_same_when_a_listener_panics(app: Application) -> laravel::Result<()> {
     a_refused_password_answers_as_a_wrong_one(&app).await
 }
 
