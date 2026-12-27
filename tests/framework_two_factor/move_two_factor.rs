@@ -3,7 +3,10 @@ use laravel::crypt;
 use laravel::db::{self, Transaction, col, values};
 use laravel::time::Timestamp;
 
-/// What the framework keeps, encrypted, in `users.two_factor`; its recovery codes stay behind.
+/// The column of the framework's second factor, named as the field on the user type.
+const COLUMN: &str = "two_factor";
+
+/// What the framework keeps, encrypted, in that column; its recovery codes stay behind.
 #[derive(serde::Deserialize)]
 struct Enrolled {
     secret: [u8; 20],
@@ -16,9 +19,9 @@ pub async fn migrate(_tx: &mut Transaction<'_>) -> laravel::Result<()> {
         .filter(col("confirmed_at").is_not_null())
         .select(["user_id"]);
     let enrolled = db::table("users")
-        .filter(col("two_factor").is_not_null())
+        .filter(col(COLUMN).is_not_null())
         .filter(col("id").is_not_in(with_the_package))
-        .select(["id", "two_factor"])
+        .select(["id", COLUMN])
         .get::<(i64, String)>()
         .await?;
 

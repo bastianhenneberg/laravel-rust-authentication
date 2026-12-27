@@ -173,16 +173,16 @@ laravel migrate
 
 ## Accounts enrolled with the framework
 
-laravel-rust has a second factor of its own since 0.6: a field `two_factor` on the user type, which `Auth::attempt` asks
-for. The package keeps its second factors in tables of its own and never asks for the framework's, so an account
-enrolled there would sign in with its password alone. An application whose user type has that field therefore doesn't
-start with the package.
+laravel-rust has a second factor of its own since 0.6: a field on the user type, `two_factor` by default, which
+`Auth::attempt` asks for. The package keeps its second factors in tables of its own and never asks for the framework's,
+so an account enrolled there would sign in with its password alone. An application whose user type has that field
+therefore doesn't start with the package.
 
 **Move the accounts first, then take the field off.** Without the field the application starts, and an account that
 wasn't moved over signs in with its password alone. In this order nobody gets in that way:
 
-1. Add the migration below, dated after the package's own, and in the same release take the field `two_factor` off the
-   user type, with the handlers and pages around the framework's `TwoFactor`. Leave the column in the table.
+1. Add the migration below, dated after the package's own, and in the same release take the field off the user
+   type, with the handlers and pages around the framework's `TwoFactor`. Leave the column in the table.
 2. Stop the running release, so nobody enrolls with the framework any more, and run the new release's
    `laravel migrate`.
 3. Only then let the new release take requests. Its first sign-in with the app gives an account its recovery codes: the
@@ -192,6 +192,10 @@ wasn't moved over signs in with its password alone. In this order nobody gets in
 
 The migration reads what laravel-rust 0.7.0 stores, a form the framework doesn't promise to keep; the package's tests
 run it against that version. Try it on a copy of the data first.
+
+The field can have another name, where the user type marks it with `#[auth(two_factor)]`. The error that keeps the
+application from starting names it. The column in `users` has the field's name, or the one its `#[column("…")]` gives:
+write that into `COLUMN`.
 
 A user type that implements `Authenticatable` by hand can hold the framework's credentials without naming their field
 in `TWO_FACTOR_FIELD`. The application starts then, but the package signs none of these accounts in: `POST /login`
@@ -203,7 +207,10 @@ use laravel::crypt;
 use laravel::db::{self, Transaction, col, values};
 use laravel::time::Timestamp;
 
-/// What the framework keeps, encrypted, in `users.two_factor`; its recovery codes stay behind.
+/// The column of the framework's second factor, named as the field on the user type.
+const COLUMN: &str = "two_factor";
+
+/// What the framework keeps, encrypted, in that column; its recovery codes stay behind.
 #[derive(serde::Deserialize)]
 struct Enrolled {
     secret: [u8; 20],
@@ -216,9 +223,9 @@ pub async fn migrate(_tx: &mut Transaction<'_>) -> laravel::Result<()> {
         .filter(col("confirmed_at").is_not_null())
         .select(["user_id"]);
     let enrolled = db::table("users")
-        .filter(col("two_factor").is_not_null())
+        .filter(col(COLUMN).is_not_null())
         .filter(col("id").is_not_in(with_the_package))
-        .select(["id", "two_factor"])
+        .select(["id", COLUMN])
         .get::<(i64, String)>()
         .await?;
 
