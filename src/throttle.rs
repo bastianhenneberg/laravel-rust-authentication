@@ -6,12 +6,11 @@
 //! stuffing); per address over every IP, so a guesser who changes addresses still runs out; and per known device, so a
 //! stranger who spends the address's or the IP's budget, even from the owner's own IP, holds up new devices only.
 
-use std::time::Duration;
-
 use laravel::lang;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::validation::InvalidInput;
+use laravel_rust_support::seconds_to_wait;
 
 use crate::EmailAddress;
 use crate::device::KnownDevice;
@@ -198,29 +197,6 @@ pub(crate) fn refuse(
 
 pub(crate) async fn take(key: &str, limit: Limit) -> laravel::Result<Option<Throttled>> {
     Ok(rate_limit::attempt(key, limit).await?.err().map(|throttled| Throttled {
-        seconds: whole_seconds(throttled.retry_after()),
+        seconds: seconds_to_wait(throttled.retry_after()),
     }))
-}
-
-/// Rounded up, as in the `Retry-After` header, and at least one, so the message never invites a try that is still
-/// refused.
-fn whole_seconds(wait: impl Into<Duration>) -> u64 {
-    let seconds = wait.into().as_millis().div_ceil(1_000);
-
-    u64::try_from(seconds).unwrap_or(u64::MAX).max(1)
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::whole_seconds;
-
-    #[test]
-    fn the_wait_is_rounded_up_so_the_next_try_is_allowed() {
-        assert_eq!(whole_seconds(Duration::from_millis(1)), 1);
-        assert_eq!(whole_seconds(Duration::from_millis(1_001)), 2);
-        assert_eq!(whole_seconds(Duration::ZERO), 1);
-        assert_eq!(whole_seconds(Duration::from_secs(60)), 60);
-    }
 }
