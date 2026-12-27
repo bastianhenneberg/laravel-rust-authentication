@@ -140,6 +140,18 @@ async fn enroll_with_the_framework(user: &common::User, credentials: TwoFactorCr
     Ok(())
 }
 
+/// Notes the current code of the account's app as used, as the framework does when it accepts one.
+async fn used_the_current_code(user: &common::User) -> laravel::Result<()> {
+    let row = db::table("users").filter(col("id").eq(user.id));
+    let encrypted: String = row.clone().value("two_factor").await?.unwrap_or_default();
+    let mut stored: serde_json::Value = laravel::crypt::decrypt(&encrypted)?;
+    stored["last_step"] = json!(laravel::now().timestamp().as_second().div_euclid(30));
+    let encrypted = laravel::crypt::encrypt(&stored)?;
+    row.update(values! { two_factor: encrypted }).await?;
+
+    Ok(())
+}
+
 // In a migration, not in the tests: MySQL and MariaDB commit a test's transaction when it changes a table.
 laravel::db::migrations!(fn the_frameworks_column = "tests/framework_two_factor/migrations");
 
@@ -158,6 +170,7 @@ async fn the_guides_migration_moves_an_enrolled_app(app: Application) -> laravel
     let bob = common::User::named("Bob").await?;
     let enrolled = TwoFactorCredentials::generate()?;
     enroll_with_the_framework(&ada, enrolled.clone()).await?;
+    used_the_current_code(&ada).await?;
     // What this is about: with the framework's enrollment alone, the password signs in.
     assert!(!has_second_factor(ada.id).await?);
 
@@ -168,11 +181,16 @@ async fn the_guides_migration_moves_an_enrolled_app(app: Application) -> laravel
         .json(json!({ "email": "ada@example.com", "password": PASSWORD }))
         .await;
     waiting.assert_ok().assert_guest();
-    let signed_in_with_the_app = app
-        .post("/two-factor-challenge")
-        .with_cookies_from(&waiting)
-        .json(json!({ "code": enrolled.current_code() }))
-        .await;
+    let answer = async || {
+        app.post("/two-factor-challenge")
+            .with_cookies_from(&waiting)
+            .json(json!({ "code": enrolled.current_code() }))
+            .await
+    };
+    // The code the framework accepted doesn't work a second time.
+    answer().await.assert_unprocessable().assert_guest();
+    app.travel(30.seconds());
+    let signed_in_with_the_app = answer().await;
     signed_in_with_the_app.assert_authenticated();
     let recovery_codes = &signed_in_with_the_app.json()["recovery_codes"];
     assert_eq!(
@@ -369,6 +387,8 @@ async fn an_account_enrolled_with_the_framework_signs_in_neither_with_its_passwo
 
     sign_in().await.assert_server_error().assert_guest();
     come_back(&cookie).await.assert_unauthorized().assert_guest();
+    // Refused before the cookie was renewed: later than requests that crossed, it still isn't taken for a stolen one.
+    app.travel(2.minutes());
 
     // Once the account moved over, the browser it left comes back with the same cookie.
     db::table("users")
