@@ -773,11 +773,12 @@ const SHADCN: [&str; 10] = [
     "switch",
 ];
 
+/// The folder `name` of this run, so that two runs at the same moment don't empty each other's.
 fn base_path(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name)
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()))
 }
 
-/// An application in a folder of its own, emptied at the start of each run.
+/// An application in a folder of its own.
 fn in_folder(name: &str) -> Application {
     let _ = fs::remove_dir_all(base_path(name));
     common::configure()

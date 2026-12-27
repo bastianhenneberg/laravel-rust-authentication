@@ -1217,8 +1217,8 @@ async fn a_passkey_the_application_does_not_know_is_named_for_the_password_manag
     Ok(())
 }
 
-/// Every passkey of the same RP ID is offered on the sign-in page, also one the application made for something else, with
-/// a user handle of its own.
+/// Every passkey of the same RP ID is offered on the sign-in page, also one the application made for something else,
+/// with a user handle of its own.
 #[laravel::test(app = common::create)]
 async fn a_passkey_the_application_uses_elsewhere_is_never_reported_as_unknown(
     app: Application,
@@ -2450,6 +2450,42 @@ async fn switching_off_after_a_deadlock(database: &str, cache: &str) -> laravel:
     database.drop_now().await
 }
 
+// The database cancels the log entry of a first passkey once, as it would for another request at the same moment, after
+// the passkey and its recovery codes are written: the second try adds them once, and the owner gets one mail.
+#[laravel::test(app = own_database::database_server)]
+async fn adding_the_first_passkey_again_after_a_deadlock_adds_it_once(_server: Application) -> laravel::Result<()> {
+    if !skipping::with_row_locks()? {
+        return Ok(());
+    }
+    let driver = db::default_connection()?.driver();
+    let (app, database) = own_database::on_own_database("passkey_add_deadlock", &[]).await?;
+    store_methods(&app, Methods::default().with_passkeys(true)).await?;
+    let ada = app.scope(async || User::named("Ada").await).await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    let mail = app.scope(async || mail::fake()).await;
+    app.scope(async || cancel_the_log_once(driver).await).await?;
+
+    let added = add(&app, &session, &mut Authenticator::new(1), "Key").await;
+
+    added.assert_created();
+    assert_eq!(added.json()["recovery_codes"].as_array().map(Vec::len), Some(8));
+    assert!(
+        app.scope(async || entries_tried(driver).await).await? > Some(1),
+        "the database never canceled the entry"
+    );
+    app.scope(async || {
+        assert_eq!(stored(&ada).await?, 1);
+        let codes = db::table("authentication_recovery_codes").filter(col("user_id").eq(ada.id));
+        assert_eq!(codes.count().await?, 8);
+        assert_eq!(logged(Kind::PasskeyAdded).await?, 1);
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    mail.assert_queued_times::<TwoFactorNotice>(1);
+
+    database.drop_now().await
+}
+
 // The same for removing the last passkey: its recovery codes go with it, which costs the account a set of its budget
 // once, however often the transaction starts.
 #[laravel::test(app = own_database::database_server)]
@@ -2895,13 +2931,8 @@ async fn a_loosened_setting_stands_with_its_log_entry_or_not_at_all(_server: App
             .await
     });
     let logged = logged.await?;
-    let canceled = if driver == db::Driver::Postgres {
-        "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM cancel_once"
-    } else {
-        "SELECT n FROM cancel_once"
-    };
-    let entries_tried = app.scope(async || db::default_connection()?.query(canceled).scalar::<i64>().await);
-    assert!(entries_tried.await? >= Some(1), "the database never canceled the entry");
+    let tried = app.scope(async || entries_tried(driver).await).await?;
+    assert!(tried >= Some(1), "the database never canceled the entry");
     if saved.status().is_success() {
         assert!(!stored.managers_need_second_factor());
         assert_eq!(logged, 1, "the rule is off without its log entry");
@@ -2912,6 +2943,17 @@ async fn a_loosened_setting_stands_with_its_log_entry_or_not_at_all(_server: App
     }
 
     database.drop_now().await
+}
+
+/// How many entries of the security log were tried since [`cancel_the_log_once`].
+async fn entries_tried(driver: db::Driver) -> laravel::Result<Option<i64>> {
+    let tried = if driver == db::Driver::Postgres {
+        "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM cancel_once"
+    } else {
+        "SELECT n FROM cancel_once"
+    };
+
+    db::default_connection()?.query(tried).scalar::<i64>().await
 }
 
 /// Makes the database cancel the next entry of the security log as a deadlock would, once; the counter is one a
