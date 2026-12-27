@@ -62,7 +62,7 @@ docker run --rm --network "$run" --user "$(id -u):$(id -g)" \
         step cargo test --all-features --locked
         DATABASE_URL=mysql://root:root@mysql:3306/laravel step cargo test --all-features --locked
         DATABASE_URL=mariadb://root:root@mariadb:3306/laravel step cargo test --all-features --locked
-        DATABASE_URL="sqlite:///tmp/authentication.sqlite?mode=rwc" step cargo test --all-features --locked -- --test-threads=1
+        DATABASE_URL="sqlite:///tmp/authentication.sqlite?mode=rwc" step cargo test --all-features --locked
         step cargo clippy --all-targets --no-default-features --locked -- -D warnings
         step cargo test --no-default-features --locked
         step cargo clippy --all-targets --no-default-features --features ui,mcp,testing --locked -- -D warnings
