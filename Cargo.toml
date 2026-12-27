@@ -37,7 +37,7 @@ features = ["laravel-rust/database-postgres"]
 ignored-paths = ["database/migrations/*.rs", "tests/migrations/*.rs"]
 
 [dependencies]
-laravel-rust = { version = "0.5.0", default-features = false, features = ["database"] }
+laravel-rust = { version = "0.7.0", default-features = false, features = ["database"] }
 # Both come with the framework already: the stored settings and the session's marker.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -59,7 +59,7 @@ unicode-normalization = "0.1"
 # What this author's packages share (MIT, laravel-rust-support, with no dependency the framework doesn't bring):
 # the SHA-256 in hex of a password hash a device cookie holds, of a registration link and of a passkey's credential
 # ID; the secrets of links, drawn without panicking; and `laravel authentication:ui` with `assert_ui_current`.
-laravel-rust-support = "0.2"
+laravel-rust-support = "0.3"
 # SHA-1 (MIT/Apache-2.0, RustCrypto, in the framework's tree already), which Have I Been Pwned's range API is built on:
 # only the first five hex characters of a password's SHA-1 leave the server. Not used to protect anything.
 sha1 = "0.11"
@@ -68,7 +68,7 @@ sha1 = "0.11"
 totp-rs = { version = "6", default-features = false, features = ["std", "otpauth", "zeroize"] }
 # With `mcp`: an MCP token that may write proves who acts, as sudo does in the browser. A package of the same
 # family (MIT); only an application that offers MCP pulls it in.
-laravel-rust-mcp-access = { version = "0.15.0", default-features = false, optional = true }
+laravel-rust-mcp-access = { version = "0.16.0", default-features = false, optional = true }
 # The QR code of the setup as an SVG path, without an image library (MIT, Project Nayuki's reference implementation).
 qrcodegen = "1.8"
 # Random bytes from the operating system (MIT/Apache-2.0, in the framework's tree already) for a TOTP secret and
@@ -93,7 +93,7 @@ tracing = "0.1"
 
 # The props of the pages as typed structs (MIT, ours, the companion of the framework's Inertia): `wayfinder:generate`
 # writes their TypeScript into the application, so a page reads exactly what its handler sends. Only with `ui`.
-laravel-rust-wayfinder = { version = "0.5.0", optional = true }
+laravel-rust-wayfinder = { version = "0.6.0", optional = true }
 # The TypeScript of the types the props use (MIT, the most used Rust-to-TypeScript crate); part of wayfinder's API.
 ts-rs = { version = "12", optional = true }
 
@@ -117,7 +117,7 @@ testing = []
 [dev-dependencies]
 # The package's own tests take the breach service from its fake, with or without the other features.
 laravel-rust-authentication = { path = ".", default-features = false, features = ["testing"] }
-laravel-rust = { version = "0.5.0", default-features = false, features = [
+laravel-rust = { version = "0.7.0", default-features = false, features = [
     "database",
     "database-postgres",
     "database-mysql",
@@ -125,7 +125,7 @@ laravel-rust = { version = "0.5.0", default-features = false, features = [
 ] }
 serde_json = "1"
 # The tokens the tests of the feature `mcp` sign in with, as an application issues them (MIT, ours).
-laravel-rust-api-tokens = "0.10.0"
+laravel-rust-api-tokens = "0.11.0"
 # A P-256 key for the tests' own authenticator, which answers as a browser's would and, for the tests that must fail,
 # as a phishing page or a copied key would (MIT/Apache-2.0, RustCrypto, in the tree already through webauthn-rs).
 p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
