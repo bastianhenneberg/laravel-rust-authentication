@@ -59,6 +59,7 @@ pub mod registration;
 mod remember;
 mod reported;
 mod revoke;
+mod route_group;
 #[cfg(feature = "ui")]
 pub mod security;
 pub mod security_log;
@@ -99,6 +100,7 @@ pub use methods::{
     PASSKEYS_UNAVAILABLE, TwoFactor,
 };
 pub use revoke::revoke_everything;
+use route_group::RouteGroup;
 pub use sudo::Sudo;
 pub use switch::pages;
 #[cfg(feature = "ui")]
@@ -170,9 +172,9 @@ impl std::fmt::Debug for Home {
 
 /// Registers the package for users of type `U`; add it in the app's `with_providers`, and mount [`routes`].
 ///
-/// It adds the check that ends sessions the package didn't sign in to the `web` group, after the session starts. Keep
-/// it there: an application that removes it lets `Auth::login` in its own code sign users in without their second
-/// factor.
+/// It adds the check that ends sessions the package didn't sign in to the `web` group, after the session starts, and to
+/// the `api` group, for an application that lets its sessions in there with the framework's `stateful_api`. Keep it in
+/// both: an application that removes it lets `Auth::login` in its own code sign users in without their second factor.
 pub struct AuthenticationServiceProvider<U: AuthenticationUser> {
     home: Home,
     two_factor_setup: TwoFactorSetup,
@@ -333,8 +335,12 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
         app.instance(ui::Links::of::<U>());
         let longest = self.longest_session;
         app.middleware().web(move |web| {
-            web.append(assurance::RequireAssurance::<U>::new(longest));
-            web.append(two_factor::RequireSecondFactor::<U>::new());
+            web.append(assurance::RequireAssurance::<U>::on(RouteGroup::Web, longest));
+            web.append(two_factor::RequireSecondFactor::<U>::on(RouteGroup::Web));
+        });
+        app.middleware().api(move |api| {
+            api.append(assurance::RequireAssurance::<U>::on(RouteGroup::Api, longest));
+            api.append(two_factor::RequireSecondFactor::<U>::on(RouteGroup::Api));
         });
     }
 

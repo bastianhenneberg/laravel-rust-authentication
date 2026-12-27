@@ -11,6 +11,7 @@ use laravel::lang;
 use laravel::prelude::*;
 
 use super::{factors, required_for};
+use crate::route_group::RouteGroup;
 use crate::{AuthenticationUser, TwoFactorSetup, sessions, sudo};
 
 /// The message for a request of an account that has to set up a second factor first.
@@ -27,20 +28,31 @@ pub const SET_UP_FIRST: &str = "Set up two-factor sign-in first.";
 /// application open with `without_middleware::<RequireSecondFactor<User>>()`, such as a page that explains why.
 /// In a debug build, the developer tools under `/_devtools/` stay open as well.
 ///
+/// It is in the `api` group, too, for an application that lets its sessions in there with the framework's
+/// `stateful_api`. There it answers `403` as JSON whatever the request asks for, and leaves a request without a
+/// session alone, such as one with a token.
+///
 /// An account that becomes a manager has to set one up from its next request on.
 #[derive(Debug)]
 pub struct RequireSecondFactor<U> {
+    group: RouteGroup,
     user: PhantomData<fn() -> U>,
 }
 
 impl<U> RequireSecondFactor<U> {
-    pub(crate) const fn new() -> Self {
-        Self { user: PhantomData }
+    pub(crate) const fn on(group: RouteGroup) -> Self {
+        Self {
+            group,
+            user: PhantomData,
+        }
     }
 }
 
 impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        if self.group.leaves_alone(&request) {
+            return Ok(next.run(request).await);
+        }
         let setup = laravel::resolve::<TwoFactorSetup>().await?.url()?;
         if is_open::<U>(&request) || setup.as_deref().is_some_and(|page| is_page(&request, page)) {
             return Ok(next.run(request).await);
@@ -59,7 +71,7 @@ impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
         // This may run before the application's own middleware sets the request to the account's language.
         lang::set_locale(user.mail_locale().code());
         let message = lang::get!(SET_UP_FIRST);
-        if request.wants_json() {
+        if self.group == RouteGroup::Api || request.wants_json() {
             return Ok((
                 StatusCode::FORBIDDEN,
                 Json(serde_json::json!({ "message": message, "two_factor_setup": true })),

@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::login::Factor;
 use crate::mail::SecurityContact;
 use crate::remember::{self, Restored};
+use crate::route_group::RouteGroup;
 use crate::security_log::{self, Kind, Origin};
 use crate::{AuthenticationUser, Methods, known_password, passwords, sessions, two_factor};
 
@@ -64,17 +65,20 @@ impl Assurance {
 ///
 /// `Auth::login` is public: application code, another package or the framework's remember cookie can sign a user in
 /// without asking for their second factor. The package's own sign-in can't skip it, which its types make sure of; this
-/// catches the rest on their next request. The service provider adds it to the `web` group, after the session starts.
+/// catches the rest on their next request. The service provider adds it to the `web` group, after the session starts,
+/// and to the `api` group, whose requests have a session once the application calls the framework's `stateful_api`.
 ///
 /// A test request signed in with `acting_as` has no session login, so it passes as it is.
 pub(crate) struct RequireAssurance<U> {
+    group: RouteGroup,
     longest: Span,
     user: PhantomData<fn() -> U>,
 }
 
 impl<U> RequireAssurance<U> {
-    pub(crate) const fn new(longest: Span) -> Self {
+    pub(crate) const fn on(group: RouteGroup, longest: Span) -> Self {
         Self {
+            group,
             longest,
             user: PhantomData,
         }
@@ -83,6 +87,9 @@ impl<U> RequireAssurance<U> {
 
 impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+        if self.group.leaves_alone(&request) {
+            return Ok(next.run(request).await);
+        }
         let (mut parts, body) = request.into_http().into_parts();
         let auth = Auth::<U>::from_request_parts(&mut parts, &()).await?;
         let session = Session::from_request_parts(&mut parts, &()).await?;

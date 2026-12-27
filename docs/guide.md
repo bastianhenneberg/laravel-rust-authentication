@@ -512,6 +512,10 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   and an address gets at most one mail a minute and five an hour. Each sign-up that got a mail waits with its own link
   and password, at most three per address, so a stranger signing up with someone's address can't spoil their link;
   confirming one drops the others. Unconfirmed sign-ups go after 7 days.
+- **Sessions on `api` routes.** For a single-page application that lets its sessions into the `api` routes with the
+  framework's `stateful_api`, they are checked there as on the pages: one that lasted too long, was signed in around
+  the package or belongs to an account that may no longer sign in ends, and an account that has to have a second factor
+  and has none gets `403` as JSON with `two_factor_setup`. A request with a token has no session and passes unchecked.
 - **Shutting an account.** Call `revoke_everything(&user)` when you deactivate or delete an account, in the same
   transaction: it ends every session, makes every device new (a lock stays) and drops a waiting reset link. A new
   password drops that link too; a password only hashed anew at sign-in changes nothing.
@@ -618,9 +622,10 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
 
 # Limitations
 
-- The session check runs in the `web` group. An application that removes it there, or signs users in with a session
-  on routes outside the group, isn't protected by it. laravel-rust 0.5 gives a service provider no way to read the
-  final middleware at startup, so this can't be checked when the application starts.
+- The session check and the one for a required second factor run in the `web` and the `api` group. An application that
+  removes them there, or signs users in with a session on routes outside both groups, isn't protected by them.
+  laravel-rust 0.7 gives a service provider no way to read the final middleware at startup, so this can't be checked
+  when the application starts.
 - A session ended from elsewhere, by `revoke_everything` or a stolen remember cookie, leaves the key of its history in
   that browser until the tab is closed: no answer goes to that browser to drop it. Its next request signs it out.
 - A passkey's challenge waits in the session and is taken out with its answer, so it works once among requests one
