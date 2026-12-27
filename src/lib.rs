@@ -175,6 +175,10 @@ impl std::fmt::Debug for Home {
 /// It adds the check that ends sessions the package didn't sign in to the `web` group, after the session starts, and to
 /// the `api` group, for an application that lets its sessions in there with the framework's `stateful_api`. Keep it in
 /// both: an application that removes it lets `Auth::login` in its own code sign users in without their second factor.
+///
+/// The application doesn't start while its user type has the framework's own two-factor field (`two_factor`): signing in
+/// asks for the second factors the package keeps, so an account enrolled there would come in with its password alone.
+/// The guide says how to move the enrolled accounts over.
 pub struct AuthenticationServiceProvider<U: AuthenticationUser> {
     home: Home,
     two_factor_setup: TwoFactorSetup,
@@ -349,7 +353,7 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
         if let Some(held) = &self.breach_fake {
             held.get_or_init(testing::no_breaches);
         }
-        let checked = match startup::problem(app.config()) {
+        let checked = match startup::problem::<U>(app.config()) {
             Some(problem) => Err(laravel::Error::msg(problem)),
             None => Ok(()),
         };

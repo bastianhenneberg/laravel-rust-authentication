@@ -3,9 +3,26 @@ use laravel::config::app::Environment;
 use laravel::config::cache::StoreConfig;
 use laravel::config::session::Driver;
 
+use crate::AuthenticationUser;
+
 /// What keeps the application from starting with the package: a reason in a sentence, or nothing.
-pub(crate) fn problem(config: &Config) -> Option<String> {
-    cache_problem(config).or_else(|| session_problem(config))
+pub(crate) fn problem<U: AuthenticationUser>(config: &Config) -> Option<String> {
+    two_factor_problem::<U>()
+        .or_else(|| cache_problem(config))
+        .or_else(|| session_problem(config))
+}
+
+/// The package's sign-in never asks for the framework's own second factor, which only `Auth::attempt` and
+/// `with_two_factor` do: an account enrolled there would come in with its password alone.
+fn two_factor_problem<U: AuthenticationUser>() -> Option<String> {
+    U::TWO_FACTOR_FIELD.map(|field| {
+        format!(
+            "The user type keeps the framework's two-factor credentials in `{field}`, which signing in through \
+             laravel-rust-authentication doesn't ask for: whoever enrolled there would sign in with the password \
+             alone. Take the field off the user type, keep its column, and move the enrolled accounts to the package, \
+             as its guide shows under \"Accounts enrolled with the framework\"."
+        )
+    })
 }
 
 fn session_problem(config: &Config) -> Option<String> {
