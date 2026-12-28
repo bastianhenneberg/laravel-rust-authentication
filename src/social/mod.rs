@@ -8,6 +8,7 @@
 //! `POST /login/social/{provider}` sends the browser there, and [`callback`] takes it back. What the browser left for
 //! is noted in its session, for ten minutes and one callback: a way out to sign in never links an account.
 
+pub mod confirm;
 mod providers;
 
 use laravel::auth::Auth;
@@ -22,6 +23,8 @@ use serde_json::Value;
 #[cfg(feature = "ui")]
 pub(crate) use providers::ProviderChoice;
 pub(crate) use providers::{Obstacle, Proven, SocialProviders};
+
+use confirm::Confirming;
 
 use crate::identities::{self, Linking, records};
 use crate::login::{self, Factor, Stay, Verified};
@@ -55,6 +58,8 @@ pub(crate) enum Purpose {
     SignIn { remember: bool },
     /// To link the account there to this one, which confirmed who it is.
     Link { user: i64 },
+    /// To confirm who this account is, which has no password.
+    Confirm { user: i64 },
 }
 
 /// A way to the provider that waits for the browser to come back.
@@ -114,7 +119,9 @@ fn parameters(provider: &str, purpose: Purpose) -> Vec<(&'static str, &'static s
         .any(|one| one == provider);
 
     match purpose {
-        Purpose::Link { .. } if known => vec![("prompt", "select_account")],
+        // Microsoft alone has people sign in again when asked to; what it answers is checked on the way back.
+        Purpose::Confirm { .. } if provider == Provider::MICROSOFT.as_str() => vec![("prompt", "login")],
+        Purpose::Link { .. } | Purpose::Confirm { .. } if known => vec![("prompt", "select_account")],
         _ => Vec::new(),
     }
 }
@@ -215,6 +222,21 @@ pub async fn callback<U: AuthenticationUser>(
                 }
                 Linking::Elsewhere => lang::get!(identities::LINKED_ELSEWHERE, provider = label),
                 Linking::TooMany => lang::get!(identities::TOO_MANY),
+            };
+            refuse(&request, &back, refused)
+        }
+        Purpose::Confirm { user: started_by } => {
+            let Some(owner) = auth.user().await?.filter(|owner| owner.auth_id() == started_by) else {
+                return refuse(&request, &login_page::<U>()?, lang::get!(EXPIRED));
+            };
+            let refused = match confirm::finish(&owner, &user, journey.started, &session).await? {
+                Confirming::Confirmed => {
+                    toast::success("authentication.toasts.access_confirmed")?;
+                    return Ok(Redirect::to(back).into_response());
+                }
+                Confirming::CodeNeeded => return Ok(Redirect::to(back).into_response()),
+                Confirming::NotYours => lang::get!(confirm::NOT_YOURS, provider = label),
+                Confirming::NotFresh => lang::get!(confirm::NOT_FRESH, provider = label),
             };
             refuse(&request, &back, refused)
         }

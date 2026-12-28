@@ -380,7 +380,9 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
 
 /// The account's own routes: sudo, its password, its security log, its devices, its second factor and its passkeys.
 ///
-/// They are `POST /confirm-password` (sudo for 15 minutes, also with a passkey at `/confirm-password/passkey`),
+/// They are `POST /confirm-password` (sudo for 15 minutes, also with a passkey at `/confirm-password/passkey`, and for
+/// an account without a password with a provider at `/confirm-password/social/{provider}` and then
+/// `/confirm-password/code`), `GET` and `POST /identities` and `DELETE /identities/{identity}` (its linked accounts),
 /// `PUT /password` (a new password, after sudo), `GET /security-log` (its entries in the security log), its devices,
 /// its second factor and its passkeys (`GET` and `POST /passkeys`, `PATCH` and `DELETE /passkeys/{passkey}`); with the
 /// `ui` feature also `GET /security`, the page with all of them.
@@ -414,6 +416,8 @@ fn account_routes_of<U: AuthenticationUser>(route: &mut Router) {
     route.put("/two-factor", two_factor::update::<U>);
     route.delete("/two-factor", two_factor::destroy::<U>);
     route.post("/two-factor/recovery-codes", two_factor::regenerate::<U>);
+    route.post("/confirm-password/social/{provider}", social::confirm::store::<U>);
+    route.post("/confirm-password/code", social::confirm::update::<U>);
     identities::account_routes::<U>(route);
     #[cfg(feature = "passkeys")]
     passkeys::account_routes::<U>(route);
@@ -477,7 +481,8 @@ pub fn settings_routes<U: AuthenticationUser>(route: &mut Router) {
 ///
 /// They are `POST /login`, `POST` and `DELETE /two-factor-challenge`, `POST /logout`, `POST /forgot-password`,
 /// `PUT /reset-password`, `POST /register`, `PUT /register/confirmation`, `POST /magic-link`,
-/// `POST /magic-link/redeem`, `POST /magic-link/code`, and for passkeys `POST /login/passkey` and
+/// `POST /magic-link/redeem`, `POST /magic-link/code`, `POST /login/social/{provider}` with
+/// `GET /auth/{provider}/callback`, and for passkeys `POST /login/passkey` and
 /// `POST /two-factor-challenge/passkey`, each with its `/options`. Mount them among the application's web routes;
 /// with the [switch](pages) off, all but `POST /logout` answer `404`. After the right password of an account with a
 /// second factor, a browser goes to `GET /two-factor-challenge`: the application's page that asks for the code.

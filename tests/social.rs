@@ -15,9 +15,12 @@ use laravel::{event, mail};
 use laravel_rust_authentication::events::{IdentityLinked, IdentityUnlinked};
 use laravel_rust_authentication::identities::{self, LAST_WAY_IN, LINKED_ELSEWHERE, TOO_MANY};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::social::confirm::{NOT_FRESH, NOT_YOURS};
 use laravel_rust_authentication::social::{CANCELLED, EXPIRED, NOT_LINKED};
 use laravel_rust_authentication::two_factor::challenge;
-use laravel_rust_authentication::{IdentityNotice, Loosening, Methods, SocialLogin, sudo};
+use laravel_rust_authentication::{
+    IdentityNotice, Loosening, Methods, PasswordChangedNotice, SocialLogin, TwoFactor, sudo,
+};
 use serde_json::json;
 use signing_in::{signed_in, with_sudo};
 
@@ -576,6 +579,225 @@ async fn an_unreadable_choice_is_off(app: Application) -> laravel::Result<()> {
     let methods = app.scope(Methods::current).await?;
     assert_eq!(methods.social_login("google"), SocialLogin::WithSecondFactor);
     assert_eq!(methods.social_login("microsoft"), SocialLogin::Off);
+
+    Ok(())
+}
+
+/// An account without a password, linked at Google and signed in with it: its session and itself.
+async fn passwordless(app: &Application) -> laravel::Result<(User, TestResponse)> {
+    let ada = User::named("Ada").await?;
+    linked(app, ada.id, "google", "1").await?;
+    without_password(&ada).await?;
+    let session = sign_in(app).await;
+    session.assert_redirect_to("/home");
+
+    Ok((ada, session))
+}
+
+/// Leaves for `provider` to confirm who `session`'s account is, and comes back.
+async fn confirm_with(app: &Application, session: &TestResponse, provider: &str) -> TestResponse {
+    let left = app
+        .post(format!("/profile/confirm-password/social/{provider}"))
+        .with_cookies_from(session)
+        .from("/profile/security")
+        .form(json!({}))
+        .await;
+    left.assert_redirect();
+
+    back_from(app, provider, &left).await
+}
+
+/// Whether `session` has sudo: a change that needs it, which changes nothing.
+async fn has_sudo(app: &Application, session: &TestResponse) -> bool {
+    let left = app
+        .post("/profile/identities")
+        .with_cookies_from(session)
+        .json(json!({ "provider": "google" }))
+        .await;
+
+    left.status().as_u16() == 200
+}
+
+#[laravel::test(app = create)]
+async fn an_account_without_a_password_confirms_with_its_provider(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let (_, session) = passwordless(&app).await?;
+    assert!(!has_sudo(&app, &session).await);
+
+    let confirmed = confirm_with(&app, &session, "google").await;
+
+    confirmed.assert_redirect_to("/profile/security");
+    assert!(has_sudo(&app, &confirmed).await);
+
+    Ok(())
+}
+
+// A stranger at an unlocked browser has an account at Google, too.
+#[laravel::test(app = create)]
+async fn another_account_at_the_provider_confirms_nothing(app: Application) -> laravel::Result<()> {
+    let own = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let (_, session) = passwordless(&app).await?;
+    let grace = User::named("Grace").await?;
+    linked(&app, grace.id, "google", "2").await?;
+    drop(own);
+
+    for stranger in ["2", "3"] {
+        let _fake = social::fake().with("google", person(stranger, "ada@example.com"));
+        let refused = confirm_with(&app, &session, "google").await;
+        refused.assert_redirect_to("/profile/security");
+        refused.assert_invalid_messages(&[("social", &NOT_YOURS.replace(":provider", "Google"))]);
+        assert!(!has_sudo(&app, &refused).await);
+    }
+
+    Ok(())
+}
+
+// The way out to sign in is no confirmation, whoever comes back from it.
+#[laravel::test(app = create)]
+async fn an_account_with_a_password_confirms_with_that(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    linked(&app, ada.id, "google", "1").await?;
+    let session = sign_in(&app).await;
+    let confirm = |provider: &str| {
+        app.post(format!("/profile/confirm-password/social/{provider}"))
+            .with_cookies_from(&session)
+            .json(json!({}))
+    };
+
+    confirm("google").await.assert_not_found();
+    without_password(&ada).await?;
+    confirm("microsoft").await.assert_not_found();
+    confirm("google").await.assert_ok();
+    app.post("/profile/confirm-password/social/google")
+        .json(json!({}))
+        .await
+        .assert_unauthorized();
+    assert!(!has_sudo(&app, &session).await);
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn an_account_with_a_second_factor_types_its_code_after_the_provider(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::Trusted).await?;
+    let ada = User::named("Ada").await?;
+    let codes = app_on(&app, "ada@example.com").await;
+    linked(&app, ada.id, "google", "1").await?;
+    without_password(&ada).await?;
+    let session = sign_in(&app).await;
+    let type_code = |session: &TestResponse, code: &str| {
+        app.post("/profile/confirm-password/code")
+            .with_cookies_from(session)
+            .json(json!({ "code": code }))
+    };
+
+    type_code(&session, &codes[0])
+        .await
+        .assert_invalid_messages(&[("code", EXPIRED)]);
+    let waiting = confirm_with(&app, &session, "google").await;
+    waiting.assert_redirect_to("/profile/security");
+    assert!(!has_sudo(&app, &waiting).await, "the provider alone isn't enough");
+    type_code(&waiting, "000000").await.assert_invalid(&["code"]);
+    let confirmed = type_code(&waiting, &codes[0]).await;
+    confirmed.assert_ok();
+    assert!(confirmed.json()["recovery_code"].is_string());
+    assert!(has_sudo(&app, &confirmed).await);
+
+    // Once, and in five minutes.
+    type_code(&confirmed, &codes[1])
+        .await
+        .assert_invalid_messages(&[("code", EXPIRED)]);
+    let waiting = confirm_with(&app, &confirmed, "google").await;
+    app.travel(6.minutes());
+    type_code(&waiting, &codes[1])
+        .await
+        .assert_invalid_messages(&[("code", EXPIRED)]);
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn microsoft_has_to_have_signed_the_person_in_again(app: Application) -> laravel::Result<()> {
+    let _google = social::fake().with("google", person("1", "ada@example.com"));
+    let both = Methods::default()
+        .with_social_login("google", SocialLogin::WithSecondFactor)
+        .with_social_login("microsoft", SocialLogin::WithSecondFactor);
+    store_methods(&app, both).await?;
+    let (ada, session) = passwordless(&app).await?;
+    linked(&app, ada.id, "microsoft", "1").await?;
+    let now = laravel::now().timestamp().as_second();
+
+    for (signed_in_at, sudo) in [(now - 3600, false), (now, true)] {
+        let claims = json!({ "auth_time": signed_in_at });
+        let _fake = social::fake().with("microsoft", person("1", "ada@example.com").raw(claims));
+        let back = confirm_with(&app, &session, "microsoft").await;
+        assert_eq!(has_sudo(&app, &back).await, sudo, "signed in at {signed_in_at}");
+        if !sudo {
+            back.assert_invalid_messages(&[("social", &NOT_FRESH.replace(":provider", "Microsoft"))]);
+        }
+    }
+
+    Ok(())
+}
+
+// Else an account that has to set up a second factor, and has no password, could never confirm to do it.
+#[laravel::test(app = create)]
+async fn an_account_that_has_to_set_up_a_second_factor_can_confirm(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let (_, session) = passwordless(&app).await?;
+    let required = Methods::default()
+        .with_social_login("google", SocialLogin::WithSecondFactor)
+        .with_two_factor(TwoFactor::Required);
+    store_methods(&app, required).await?;
+
+    let confirmed = confirm_with(&app, &session, "google").await;
+
+    confirmed.assert_redirect_to("/profile/security");
+    app.post("/profile/two-factor")
+        .with_cookies_from(&confirmed)
+        .json(json!({}))
+        .await
+        .assert_created();
+
+    Ok(())
+}
+
+// With a password the account counts as one that has it from then on, without anything else to change.
+#[laravel::test(app = create)]
+async fn a_first_password_is_set_after_confirming(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    let mails = mail::fake();
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let (ada, session) = passwordless(&app).await?;
+    let id = db::table(TABLE)
+        .filter(col("user_id").eq(ada.id))
+        .value::<i64>("id")
+        .await?
+        .unwrap_or_default();
+    let confirmed = confirm_with(&app, &session, "google").await;
+    let chosen = "another long enough password";
+
+    let changed = app
+        .put("/profile/password")
+        .with_cookies_from(&confirmed)
+        .json(json!({ "password": chosen, "password_confirmation": chosen }))
+        .await;
+    changed.assert_no_content();
+
+    mails.assert_queued_where::<PasswordChangedNotice>(|notice| {
+        notice.text().is_some_and(|text| text.contains("Still linked: Google."))
+    });
+    app.delete(format!("/profile/identities/{id}"))
+        .with_cookies_from(&changed)
+        .json(json!({}))
+        .await
+        .assert_no_content();
 
     Ok(())
 }

@@ -159,7 +159,7 @@ pub(crate) async fn is_on(user_id: i64) -> laravel::Result<bool> {
 #[validate(anyone)]
 pub struct Code {
     #[validate(required)]
-    code: String,
+    pub(crate) code: String,
 }
 
 impl std::fmt::Debug for Code {

@@ -14,7 +14,7 @@ use laravel::validation::{ValidRequest, invalid};
 use serde::{Deserialize, Serialize};
 
 use crate::passwords::{self, PasswordCheck};
-use crate::throttle::TooMany;
+use crate::throttle::{Throttled, TooMany};
 use crate::two_factor::{self, CODE_REQUIRED, Checked, WRONG_CODE};
 use crate::{AuthenticationUser, throttle};
 
@@ -77,7 +77,8 @@ impl std::fmt::Debug for Confirm {
 /// `POST /confirm-password`, among the account's routes: confirms who the signed-in account is, for 15 minutes.
 ///
 /// An account with a second factor sends a `code` with its password: from its app, or a recovery code. An account
-/// with a passkey confirms with it instead, at `POST /confirm-password/passkey`. A JSON client gets `204`, a browser
+/// with a passkey confirms with it instead, at `POST /confirm-password/passkey`, and one without a password with a
+/// provider it is linked at, at `POST /confirm-password/social/{provider}`. A JSON client gets `204`, a browser
 /// goes back. A recovery code is used up, and a new one takes its place, as when signing in: a JSON client gets `200`
 /// with `recovery_code`, a browser's next page finds it with
 /// [`new_recovery_code`](crate::two_factor::challenge::new_recovery_code).
@@ -98,12 +99,7 @@ pub async fn store<U: AuthenticationUser>(
         PasswordCheck::Right => {}
         PasswordCheck::Wrong => invalid!(password => lang::get!(WRONG_PASSWORD)),
         PasswordCheck::Throttled { seconds } => {
-            return throttle::refuse(
-                request,
-                "password",
-                throttle::Throttled { seconds },
-                TooMany::Confirmations,
-            );
+            return throttle::refuse(request, "password", Throttled { seconds }, TooMany::Confirmations);
         }
     }
     let mut new_recovery_code = None;
@@ -111,17 +107,38 @@ pub async fn store<U: AuthenticationUser>(
         let Some(code) = confirm.code.as_deref().filter(|code| !code.trim().is_empty()) else {
             invalid!(code => lang::get!(CODE_REQUIRED));
         };
-        match two_factor::check(&*user, code, request).await? {
-            Checked::App => {}
-            Checked::Recovery { replacement } => new_recovery_code = Some(replacement),
-            Checked::Wrong => invalid!(code => lang::get!(WRONG_CODE)),
-            Checked::Throttled(throttled) => {
-                return throttle::refuse(request, "code", throttled, TooMany::Confirmations);
-            }
-        }
+        new_recovery_code = match check_code(&*user, code, request).await? {
+            Ok(new_recovery_code) => new_recovery_code,
+            Err(throttled) => return throttle::refuse(request, "code", throttled, TooMany::Confirmations),
+        };
     }
 
-    confirmed(&session, user.auth_id())?;
+    answer(&session, user.auth_id(), new_recovery_code, request)
+}
+
+/// Checks `code` of `user`: the new recovery code when it was one, or how long to wait after too many. A wrong one is
+/// [`WRONG_CODE`] on `code`.
+pub(crate) async fn check_code<U: AuthenticationUser>(
+    user: &U,
+    code: &str,
+    request: &Request,
+) -> laravel::Result<Result<Option<String>, Throttled>> {
+    match two_factor::check(user, code, request).await? {
+        Checked::App => Ok(Ok(None)),
+        Checked::Recovery { replacement } => Ok(Ok(Some(replacement))),
+        Checked::Wrong => invalid!(code => lang::get!(WRONG_CODE)),
+        Checked::Throttled(throttled) => Ok(Err(throttled)),
+    }
+}
+
+/// Notes the confirmation of `user_id` in `session` and answers it, with the recovery code that replaced the one used.
+pub(crate) fn answer(
+    session: &Session,
+    user_id: i64,
+    new_recovery_code: Option<String>,
+    request: &Request,
+) -> laravel::Result<Response> {
+    confirmed(session, user_id)?;
 
     if request.wants_json() {
         return Ok(match new_recovery_code {
@@ -130,7 +147,7 @@ pub async fn store<U: AuthenticationUser>(
         });
     }
     if let Some(code) = new_recovery_code {
-        two_factor::challenge::flash_recovery_code(&session, &code)?;
+        two_factor::challenge::flash_recovery_code(session, &code)?;
     }
 
     crate::toast::success("authentication.toasts.access_confirmed")?;

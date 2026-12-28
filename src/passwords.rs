@@ -27,7 +27,7 @@ use crate::sudo::{self, Sudo};
 use crate::throttle::TooMany;
 use crate::{
     AuthenticationUser, EmailAddress, ManageProof, Methods, SecurityContact, account_lock, device, identities,
-    throttle, toast,
+    own_password, throttle, toast,
 };
 
 /// How long a reset link waits at least before a new one replaces it.
@@ -300,8 +300,11 @@ pub async fn update<U: AuthenticationUser>(
     let mailed = passwords
         .validate(email, &chosen.token)
         .await?
-        .filter(AuthenticationUser::may_sign_in)
-        .filter(|owner| resetting || owner.awaits_first_password());
+        .filter(AuthenticationUser::may_sign_in);
+    let mailed = match mailed {
+        Some(owner) if resetting || !own_password::is_set(&owner).await? => Some(owner),
+        _ => None,
+    };
     let (owner, made_at_console) = if let Some(owner) = mailed {
         (owner, None)
     } else {
@@ -416,12 +419,12 @@ pub enum FirstPasswordLink {
         /// Seconds until a new link may go out.
         seconds: u64,
     },
-    /// None went out: the account doesn't [await its first password](AuthenticationUser::awaits_first_password), or
-    /// may not sign in.
+    /// None went out: the account has a password its owner chose, or may not sign in.
     NotAwaited,
 }
 
-/// Mails the proof's target, an account an administrator created, a link to choose its first password.
+/// Mails the proof's target a link to choose its first password: an account an administrator created, which
+/// [awaits it](AuthenticationUser::awaits_first_password), or one made with a provider, which has none.
 ///
 /// The mail is the one `mail` makes from the account and the link. The [`ManageProof`] says that the administrator
 /// may look after the account and confirmed who they are. The link opens the page of a reset link, also while
@@ -455,7 +458,7 @@ where
     M: Mailable + 'static,
 {
     let user = proof.target();
-    if !user.awaits_first_password() || !user.may_sign_in() {
+    if !user.may_sign_in() || own_password::is_set(user).await? {
         return Ok(FirstPasswordLink::NotAwaited);
     }
     let email = user.email();

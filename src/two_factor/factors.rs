@@ -3,13 +3,10 @@
 use std::collections::HashMap;
 
 use laravel::db::{self, col};
-#[cfg(feature = "passkeys")]
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
 use super::TABLE;
-#[cfg(not(feature = "passkeys"))]
-use super::is_on;
 #[cfg(feature = "passkeys")]
 use crate::passkeys;
 use crate::{AuthenticationUser, Methods, TwoFactor};
@@ -25,15 +22,24 @@ pub async fn has_second_factor(user_id: i64) -> laravel::Result<bool> {
 }
 
 /// The second factors of an account: whether its authenticator app is on, and how many passkeys it has.
-#[derive(Clone, Copy, Debug)]
+///
+/// The confirmation on a page also asks whether the account has a password, so it comes along without a query of its
+/// own.
+#[derive(Clone, Debug)]
 pub(crate) struct Factors {
     pub(crate) app: bool,
     pub(crate) passkeys: u64,
+    /// The digest of a password nobody knows, if the account got one, for [`own_password::is_known`].
+    #[cfg_attr(
+        not(feature = "ui"),
+        expect(dead_code, reason = "only the confirmation on a page asks")
+    )]
+    pub(crate) unknown_password: Option<String>,
 }
 
 impl Factors {
     /// Whether the account has a second factor at all.
-    pub(crate) const fn any(self) -> bool {
+    pub(crate) const fn any(&self) -> bool {
         self.app || self.passkeys > 0
     }
 }
@@ -48,7 +54,8 @@ pub(crate) async fn factors(user_id: i64) -> laravel::Result<Factors> {
         "SELECT
             (SELECT count(*) FROM authentication_two_factor
                 WHERE user_id = {user_id} AND confirmed_at IS NOT NULL) AS app,
-            (SELECT count(*) FROM authentication_passkeys WHERE user_id = {user_id}) AS passkeys"
+            (SELECT count(*) FROM authentication_passkeys WHERE user_id = {user_id}) AS passkeys,
+            (SELECT unknown_password_digest FROM authentication_accounts WHERE user_id = {user_id}) AS unknown_password"
     )
     .select_one()
     .await?
@@ -59,6 +66,7 @@ pub(crate) async fn factors(user_id: i64) -> laravel::Result<Factors> {
     Ok(Factors {
         app: app > 0,
         passkeys: u64::try_from(passkeys).unwrap_or_default(),
+        unknown_password: row.try_get("unknown_password")?,
     })
 }
 
@@ -67,9 +75,21 @@ pub(crate) async fn factors(user_id: i64) -> laravel::Result<Factors> {
 #[cfg(not(feature = "passkeys"))]
 #[laravel::once]
 pub(crate) async fn factors(user_id: i64) -> laravel::Result<Factors> {
+    let row = db::query!(
+        "SELECT
+            (SELECT count(*) FROM authentication_two_factor
+                WHERE user_id = {user_id} AND confirmed_at IS NOT NULL) AS app,
+            (SELECT unknown_password_digest FROM authentication_accounts WHERE user_id = {user_id}) AS unknown_password"
+    )
+    .select_one()
+    .await?
+    .or_abort(500)?;
+    let app: i64 = row.try_get("app")?;
+
     Ok(Factors {
-        app: is_on(user_id).await?,
+        app: app > 0,
         passkeys: 0,
+        unknown_password: row.try_get("unknown_password")?,
     })
 }
 

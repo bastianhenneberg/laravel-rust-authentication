@@ -56,5 +56,7 @@
     ":provider didn't answer as expected. Please try again.": ":provider hat nicht wie erwartet geantwortet. Versuche es noch einmal.",
     "Signing in with :provider needs its client ID and secret: set :prefix_CLIENT_ID and :prefix_CLIENT_SECRET.": "Die Anmeldung mit :provider braucht Client-ID und Geheimnis: Setze :prefix_CLIENT_ID und :prefix_CLIENT_SECRET.",
     "Signing in with :provider needs SESSION_SAME_SITE=lax: a strict cookie doesn't come back from it.": "Die Anmeldung mit :provider braucht SESSION_SAME_SITE=lax: Ein strenges Cookie kommt von dort nicht mit zurück.",
-    "This application has no provider called :provider.": "Diese Anwendung hat keinen Anbieter namens :provider."
+    "This application has no provider called :provider.": "Diese Anwendung hat keinen Anbieter namens :provider.",
+    "This :provider account isn't linked to your account. Choose the one that is.": "Dieses :provider-Konto ist nicht mit deinem Konto verknüpft. Wähle das verknüpfte.",
+    ":provider didn't ask you to sign in again. Please try again and sign in there.": ":provider hat dich nicht neu angemeldet. Versuche es noch einmal und melde dich dort an."
 }

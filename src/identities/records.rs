@@ -45,7 +45,7 @@ pub(crate) async fn provider_of(user_id: i64, id: i64) -> laravel::Result<Option
 }
 
 /// The providers of the account's links but `left_out`.
-pub(super) async fn providers_but(user_id: i64, left_out: Option<i64>) -> laravel::Result<Vec<String>> {
+pub(crate) async fn providers_but(user_id: i64, left_out: Option<i64>) -> laravel::Result<Vec<String>> {
     db::table(TABLE)
         .filter(col("user_id").eq(user_id))
         .when_some(left_out, |links, id| links.filter(col("id").ne(id)))

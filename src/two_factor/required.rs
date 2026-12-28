@@ -108,6 +108,9 @@ fn is_open<U: AuthenticationUser>(request: &Request) -> bool {
         || request.route_is(super::store::<U>)
         || request.route_is(super::update::<U>)
         || request.route_is(sudo::store::<U>)
+        || request.route_is(crate::social::confirm::store::<U>)
+        || request.route_is(crate::social::confirm::update::<U>)
+        || request.route_is(crate::social::callback::<U>)
         || request.route_is(sessions::destroy::<U>);
     #[cfg(feature = "passkeys")]
     let open = open

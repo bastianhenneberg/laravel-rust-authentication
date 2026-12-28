@@ -10,7 +10,7 @@ use crate::passkey_entry::PasskeyEntry;
 #[cfg(feature = "passkeys")]
 use crate::passkeys;
 use crate::two_factor::{self, Status, challenge};
-use crate::{AuthenticationUser, Methods, TwoFactor, passwords, security_log, sudo};
+use crate::{AuthenticationUser, Methods, TwoFactor, own_password, passwords, security_log, social, sudo};
 
 /// Where a page asks the browser for a passkey: `options` gives what the browser needs, `verify` takes its answer.
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -40,6 +40,18 @@ pub struct Confirmation {
     needs_code: bool,
     /// Where one of the account's passkeys confirms it instead, if it has any.
     passkey: Option<PasskeyLinks>,
+    /// The providers that confirm it, for an account without a password; `null` for one that has a password.
+    providers: Option<Vec<ProviderLink>>,
+    /// Where the code goes that is asked for now, once one of the providers confirmed the account.
+    code: Option<String>,
+}
+
+/// A provider to sign in with, or to confirm who one is: a `POST` to `action` leads there.
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "AuthenticationProviderLink")]
+pub struct ProviderLink {
+    pub(crate) name: String,
+    pub(crate) action: String,
 }
 
 impl Confirmation {
@@ -64,11 +76,23 @@ impl Confirmation {
         #[cfg(not(feature = "passkeys"))]
         let passkey = None;
 
+        let has_password = own_password::is_known(user, factors.unknown_password.as_deref());
+        let providers = if has_password {
+            None
+        } else {
+            Some(social::confirm::links(user).await?)
+        };
+        let code = (!has_password && social::confirm::waits_for_code(session, user.auth_id()))
+            .then(|| laravel::url::route(social::confirm::update::<U>, ()))
+            .transpose()?;
+
         Ok(Self {
             action: laravel::url::route(sudo::store::<U>, ())?,
             confirmed: sudo::Sudo::current(session, user).is_some(),
             needs_code: factors.any(),
             passkey,
+            providers,
+            code,
         })
     }
 }

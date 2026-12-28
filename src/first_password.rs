@@ -19,7 +19,7 @@ use laravel::validation::InvalidInput;
 use crate::events::FirstPasswordLinkShown;
 use crate::passwords::INVALID_LINK;
 use crate::security_log::{self, Kind, Origin};
-use crate::{AuthenticationUser, EmailAddress, account_lock};
+use crate::{AuthenticationUser, EmailAddress, account_lock, own_password};
 use laravel_rust_support::sha256_hex;
 
 const TABLE: &str = "authentication_first_password_links";
@@ -47,7 +47,7 @@ impl fmt::Debug for ConsoleLink {
 
 /// Makes `user` a link to its first password in place of any it had, if it awaits one and may sign in.
 pub(crate) async fn make<U: AuthenticationUser>(user: &U, page: &str) -> laravel::Result<Option<ConsoleLink>> {
-    if !user.awaits_first_password() || !user.may_sign_in() {
+    if !user.may_sign_in() || own_password::is_set(user).await? {
         return Ok(None);
     }
 
@@ -123,9 +123,12 @@ impl OpenLink {
 
         let owner = U::find_by_email(&address)
             .await?
-            .filter(|owner| owner.auth_id() == user_id && owner.may_sign_in() && owner.awaits_first_password());
+            .filter(|owner| owner.auth_id() == user_id && owner.may_sign_in());
+        let Some(owner) = owner else {
+            return Ok(None);
+        };
 
-        Ok(owner.map(|owner| (Self { id, user_id }, owner)))
+        Ok((!own_password::is_set(&owner).await?).then_some((Self { id, user_id }, owner)))
     }
 
     /// Spends the link and sets `password` with a reset token made for it; in a transaction, so of two requests with

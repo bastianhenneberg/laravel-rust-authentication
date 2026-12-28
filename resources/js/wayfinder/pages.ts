@@ -21,7 +21,15 @@ needs_code: boolean,
 /**
  * Where one of the account's passkeys confirms it instead, if it has any.
  */
-passkey: AuthenticationPasskeyLinks | null, };
+passkey: AuthenticationPasskeyLinks | null, 
+/**
+ * The providers that confirm it, for an account without a password; `null` for one that has a password.
+ */
+providers: Array<AuthenticationProviderLink> | null, 
+/**
+ * Where the code goes that is asked for now, once one of the providers confirmed the account.
+ */
+code: string | null, };
 
 /**
  * The account's devices: `GET /devices`.
@@ -190,6 +198,11 @@ export type AuthenticationProviderChoice = { provider: string, name: string,
  * from it.
  */
 available: boolean, };
+
+/**
+ * A provider to sign in with, or to confirm who one is: a `POST` to `action` leads there.
+ */
+export type AuthenticationProviderLink = { name: string, action: string, };
 
 /**
  * A browser that stays signed in.
