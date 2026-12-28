@@ -6,10 +6,11 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input';
 import { type PageProps } from '@/wayfinder/pages';
 
+import { ProviderButtons } from '../../../vendor/authentication/components/ProviderButtons';
 import { GuestFrame } from '../../../vendor/authentication/frame';
 import { useTranslation } from '../../../vendor/authentication/i18n';
 
-export default function Register({ action, login }: PageProps<'vendor/authentication/Register'>) {
+export default function Register({ action, login, providers }: PageProps<'vendor/authentication/Register'>) {
     const { t } = useTranslation();
     const form = useForm({ name: '', email: '', password: '', password_confirmation: '' });
 
@@ -81,6 +82,13 @@ export default function Register({ action, login }: PageProps<'vendor/authentica
                     {t('authentication.register.submit')}
                 </Button>
             </form>
+
+            {providers.length > 0 && (
+                <div className="grid gap-3">
+                    <p className="text-center text-sm text-muted-foreground">{t('authentication.login.or')}</p>
+                    <ProviderButtons providers={providers} label="authentication.login.provider" className="w-full" />
+                </div>
+            )}
 
             <p className="text-center text-sm text-muted-foreground">
                 {t('authentication.register.have_account')}{' '}

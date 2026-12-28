@@ -1,16 +1,18 @@
-//! The account's security page, with the `ui` feature: its password, its second factor and its devices, each in a
-//! section of its own, and the link to its log.
+//! The account's security page, with the `ui` feature: its password, its second factor, its linked accounts and its
+//! devices, each in a section of its own, and the link to its log.
 
 use laravel::prelude::*;
 use laravel_rust_wayfinder::Page;
 use serde::Serialize;
 
 use crate::devices::{self, Devices};
+use crate::identities::{self, IdentityEntry};
 use crate::passkey_entry::PasskeyEntry;
 #[cfg(feature = "passkeys")]
 use crate::passkeys;
+use crate::social::{self, SocialProviders};
 use crate::two_factor::{self, Status, challenge};
-use crate::{AuthenticationUser, Methods, TwoFactor, own_password, passwords, security_log, social, sudo};
+use crate::{AuthenticationUser, Methods, TwoFactor, own_password, passwords, security_log, sudo};
 
 /// Where a page asks the browser for a passkey: `options` gives what the browser needs, `verify` takes its answer.
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -138,6 +140,27 @@ struct PasskeySection {
     signal: Option<PasskeySignal>,
 }
 
+/// The section on accounts at providers.
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "AuthenticationIdentitySection")]
+struct IdentitySection {
+    identities: Vec<IdentityEntry>,
+    /// Where `POST` with a `provider` leaves to link an account there, and `DELETE` at `{action}/{id}` unlinks one.
+    action: String,
+    /// The providers to link an account at.
+    providers: Vec<LinkableProvider>,
+    /// Whether another one may be linked now: a provider is on, and the account has fewer than 10.
+    can_add: bool,
+}
+
+/// A provider to link an account at.
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(rename = "AuthenticationLinkableProvider")]
+struct LinkableProvider {
+    provider: String,
+    name: String,
+}
+
 /// The account as the browser's password manager knows it.
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(rename = "AuthenticationPasskeySignal")]
@@ -160,6 +183,8 @@ struct SecurityPage {
     two_factor: Option<TwoFactorSection>,
     /// While the installation offers them, or the account has any.
     passkeys: Option<PasskeySection>,
+    /// While the installation offers a provider, or the account has any linked.
+    identities: Option<IdentitySection>,
     /// The recovery code that replaced the one used to confirm, shown this once.
     new_recovery_code: Option<String>,
     devices: Devices,
@@ -219,6 +244,7 @@ pub async fn show<U: AuthenticationUser>(
         confirmation: Confirmation::of(&*user, &session).await?,
         two_factor,
         passkeys,
+        identities: identity_section(&*user).await?,
         new_recovery_code: challenge::new_recovery_code(&session),
         devices: devices::of(&*user, &session, &request).await?,
         end_other_devices: laravel::url::route(devices::destroy_others::<U>, ())?,
@@ -226,6 +252,30 @@ pub async fn show<U: AuthenticationUser>(
     };
 
     Ok(crate::ui::of_the_account(page.render()))
+}
+
+/// The section on the accounts linked to `user`, while the installation offers a provider or the account has any.
+async fn identity_section<U: AuthenticationUser>(user: &U) -> laravel::Result<Option<IdentitySection>> {
+    let identities = identities::of(user).await?;
+    let providers: Vec<LinkableProvider> = laravel::resolve::<SocialProviders>()
+        .await?
+        .offered(&Methods::in_effect().await?)
+        .into_iter()
+        .map(|(provider, name)| LinkableProvider {
+            provider: provider.to_owned(),
+            name: name.to_owned(),
+        })
+        .collect();
+    if providers.is_empty() && identities.is_empty() {
+        return Ok(None);
+    }
+
+    Ok(Some(IdentitySection {
+        can_add: !providers.is_empty() && identities.len() < identities::MOST,
+        action: laravel::url::route(identities::store::<U>, ())?,
+        identities,
+        providers,
+    }))
 }
 
 /// What the page knows of the account's authenticator app, read once for both sections.

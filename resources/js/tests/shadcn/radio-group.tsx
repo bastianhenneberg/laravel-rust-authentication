@@ -21,7 +21,7 @@ export function RadioGroup({
     );
 }
 
-export function RadioGroupItem({ value, id }: { value: string; id?: string }) {
+export function RadioGroupItem({ value, id, disabled }: { value: string; id?: string; disabled?: boolean }) {
     const group = useContext(Group);
 
     return (
@@ -30,6 +30,7 @@ export function RadioGroupItem({ value, id }: { value: string; id?: string }) {
             id={id}
             value={value}
             checked={group?.value === value}
+            disabled={disabled}
             onChange={() => group?.onValueChange(value)}
         />
     );

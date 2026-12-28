@@ -9,26 +9,31 @@ import { type PageProps } from '@/wayfinder/pages';
 
 import { ConfirmAccess } from '../../../vendor/authentication/components/ConfirmAccess';
 import { Devices } from '../../../vendor/authentication/components/Devices';
+import { Identities } from '../../../vendor/authentication/components/Identities';
 import { Passkeys } from '../../../vendor/authentication/components/Passkeys';
 import { RecoveryCodes } from '../../../vendor/authentication/components/RecoveryCodes';
 import { TwoFactor } from '../../../vendor/authentication/components/TwoFactor';
 import { FormSection, PageHeader } from '../../../vendor/authentication/frame';
 import { useTranslation } from '../../../vendor/authentication/i18n';
 
-// The account's security: its password, its second factor, its passkeys and its browsers, each changed only after confirming who
-// one is, and the link to its log.
+// The account's security: its password, its second factor, its passkeys, its linked accounts and its browsers, each changed
+// only after confirming who one is, and the link to its log.
 export default function Security({
     password,
     confirmation,
     two_factor,
     passkeys,
+    identities,
     new_recovery_code,
     devices,
     end_other_devices,
     security_log,
 }: PageProps<'vendor/authentication/Security'>) {
     const { t } = useTranslation();
-    const { url } = usePage();
+    const { url, props } = usePage<{ errors: Record<string, string | undefined> }>();
+    const hasPassword = confirmation.providers === null;
+    // Coming back from a provider without having confirmed says why on the same field, beside its buttons.
+    const linking = confirmation.confirmed || hasPassword;
     const title = t('authentication.security.title');
     const form = useForm({ password: '', password_confirmation: '' });
 
@@ -58,7 +63,9 @@ export default function Security({
 
             <FormSection
                 title={t('authentication.password.title')}
-                description={t('authentication.password.description')}
+                description={t(
+                    hasPassword ? 'authentication.password.description' : 'authentication.password.description_none',
+                )}
             >
                 <form onSubmit={changePassword} className="grid gap-4">
                     <Field data-invalid={form.errors.password ? true : undefined}>
@@ -100,6 +107,14 @@ export default function Security({
             {two_factor && <TwoFactor section={two_factor} confirmed={confirmation.confirmed} />}
 
             {passkeys && <Passkeys section={passkeys} confirmed={confirmation.confirmed} />}
+
+            {identities && (
+                <Identities
+                    section={identities}
+                    confirmed={confirmation.confirmed}
+                    errors={[props.errors.identity, linking ? props.errors.social : undefined]}
+                />
+            )}
 
             <Devices devices={devices} endOthers={end_other_devices} confirmed={confirmation.confirmed} />
 

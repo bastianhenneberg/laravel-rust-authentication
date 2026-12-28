@@ -45,6 +45,9 @@ const KINDS: Record<AuthenticationEventKind, MessageKey> = {
     passkey_renamed: 'authentication.kinds.passkey_renamed',
     passkey_removed: 'authentication.kinds.passkey_removed',
     passkey_clone_suspected: 'authentication.kinds.passkey_clone_suspected',
+    identity_linked: 'authentication.kinds.identity_linked',
+    identity_unlinked: 'authentication.kinds.identity_unlinked',
+    identity_used: 'authentication.kinds.identity_used',
 };
 
 // The entries of the security log, newest first, 25 to a page, in the application's table.

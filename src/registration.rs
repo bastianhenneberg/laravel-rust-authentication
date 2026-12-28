@@ -96,6 +96,8 @@ struct RegisterPage {
     action: String,
     /// The login page.
     login: String,
+    /// The providers to sign up with, while the settings allow any.
+    providers: Vec<crate::security::ProviderLink>,
 }
 
 /// The page the link in the mail opens. It reads the token from the fragment and sends it in the body, with the
@@ -122,6 +124,7 @@ pub async fn create(links: Inject<crate::ui::Links>) -> laravel::Result<laravel:
     Ok(RegisterPage {
         action: links.register()?,
         login: links.login()?,
+        providers: crate::social::sign_in_links(&Methods::in_effect().await?).await?,
     }
     .render())
 }

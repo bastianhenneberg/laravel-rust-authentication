@@ -28,6 +28,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
                 register={null}
                 magic_link={null}
                 passkey={null}
+                providers={[]}
             />,
             {
                 wrapper: Ui,
@@ -64,6 +65,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
                 register="/register"
                 magic_link="/magic-link"
                 passkey={null}
+                providers={[]}
             />,
             {
                 wrapper: Ui,
@@ -87,6 +89,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
                 register={null}
                 magic_link={null}
                 passkey={null}
+                providers={[]}
             />,
             {
                 wrapper: Ui,
@@ -106,6 +109,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
                 register={null}
                 magic_link={null}
                 passkey={null}
+                providers={[]}
             />,
             {
                 wrapper: Ui,
@@ -144,7 +148,7 @@ describe.each(['de', 'en'])('the pages for guests (%s)', (locale) => {
     });
 
     it('signs up with a name, an address and a password typed twice', async () => {
-        render(<Register action="/register" login="/login" />, { wrapper: Ui });
+        render(<Register action="/register" login="/login" providers={[]} />, { wrapper: Ui });
 
         await userEvent.type(screen.getByLabelText(text(locale, 'authentication.register.name')), 'Ada');
         await userEvent.type(screen.getByLabelText(text(locale, 'authentication.register.email')), 'ada@example.com');

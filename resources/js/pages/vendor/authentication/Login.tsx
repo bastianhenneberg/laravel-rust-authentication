@@ -1,4 +1,4 @@
-import { Link, router, useForm } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -8,6 +8,7 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { type PageProps } from '@/wayfinder/pages';
 
+import { ProviderButtons } from '../../../vendor/authentication/components/ProviderButtons';
 import { GuestFrame } from '../../../vendor/authentication/frame';
 import { useTranslation } from '../../../vendor/authentication/i18n';
 import { autofillWorks, PasskeyError, passkeysWork, whyNot, withPasskey } from '../../../vendor/authentication/passkey';
@@ -20,8 +21,12 @@ export default function Login({
     register,
     magic_link,
     passkey,
+    providers,
 }: PageProps<'vendor/authentication/Login'>) {
     const { t } = useTranslation();
+    // A provider sends the browser back to this page as a new one, with what went wrong in the page's errors.
+    const { errors } = usePage<{ errors: Record<string, string | undefined> }>().props;
+    const byPasskey = passkey && passkeysWork();
     const form = useForm({ email: '', password: '', remember: false });
     const remember = useRef(form.data.remember);
     remember.current = form.data.remember;
@@ -101,6 +106,11 @@ export default function Login({
                     <AlertDescription>{t('authentication.login.known_password')}</AlertDescription>
                 </Alert>
             )}
+            {errors.social && (
+                <Alert variant="destructive">
+                    <AlertDescription>{errors.social}</AlertDescription>
+                </Alert>
+            )}
             <form onSubmit={submit} className="grid gap-6">
                 <Field data-invalid={form.errors.email ? true : undefined}>
                     <FieldLabel htmlFor="email">{t('authentication.login.email')}</FieldLabel>
@@ -154,23 +164,31 @@ export default function Login({
                 </Button>
             </form>
 
-            {passkey && passkeysWork() && (
+            {(byPasskey || providers.length > 0) && (
                 <div className="grid gap-3">
                     <p className="text-center text-sm text-muted-foreground">{t('authentication.login.or')}</p>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        className="w-full"
-                        disabled={asking}
-                        onClick={() => void signInWithPasskey()}
-                    >
-                        {t('authentication.login.passkey')}
-                    </Button>
+                    {byPasskey && (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="w-full"
+                            disabled={asking}
+                            onClick={() => void signInWithPasskey()}
+                        >
+                            {t('authentication.login.passkey')}
+                        </Button>
+                    )}
                     {passkeyError && (
                         <p role="alert" className="text-center text-sm text-destructive">
                             {passkeyError}
                         </p>
                     )}
+                    <ProviderButtons
+                        providers={providers}
+                        label="authentication.login.provider"
+                        data={{ remember: form.data.remember }}
+                        className="w-full"
+                    />
                 </div>
             )}
 

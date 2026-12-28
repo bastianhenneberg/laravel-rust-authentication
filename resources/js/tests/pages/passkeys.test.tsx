@@ -79,6 +79,7 @@ const login: PageProps<'vendor/authentication/Login'> = {
     register: null,
     magic_link: null,
     passkey: { options: '/login/passkey/options', verify: '/login/passkey' },
+    providers: [],
 };
 
 describe.each(['de', 'en'])('passkeys (%s)', (locale) => {
@@ -247,6 +248,8 @@ describe.each(['de', 'en'])('passkeys (%s)', (locale) => {
                         options: '/profile/confirm-password/passkey/options',
                         verify: '/profile/confirm-password/passkey',
                     },
+                    providers: null,
+                    code: null,
                 }}
             />,
             { wrapper: Ui },
@@ -361,6 +364,7 @@ describe.each(['de', 'en'])('the passkeys of the account (%s)', (locale) => {
                     magic_link_minutes: 10,
                     new_device_mail: true,
                     passkeys: false,
+                    social: {},
                 }}
                 action="/super-admin/authentication"
                 confirmation={{
@@ -368,10 +372,13 @@ describe.each(['de', 'en'])('the passkeys of the account (%s)', (locale) => {
                     confirmed: true,
                     needs_code: false,
                     passkey: null,
+                    providers: null,
+                    code: null,
                 }}
                 mail_works
                 passkeys_built
                 passkeys_available={false}
+                social_providers={[]}
             />,
             { wrapper: Ui },
         );
@@ -395,6 +402,7 @@ describe.each(['de', 'en'])('the passkeys of the account (%s)', (locale) => {
             magic_link: 'off' as const,
             magic_link_minutes: 10,
             new_device_mail: true,
+            social: {},
         };
         render(
             <Settings
@@ -405,10 +413,13 @@ describe.each(['de', 'en'])('the passkeys of the account (%s)', (locale) => {
                     confirmed: true,
                     needs_code: false,
                     passkey: null,
+                    providers: null,
+                    code: null,
                 }}
                 mail_works
                 passkeys_built={false}
                 passkeys_available={false}
+                social_providers={[]}
             />,
             { wrapper: Ui },
         );

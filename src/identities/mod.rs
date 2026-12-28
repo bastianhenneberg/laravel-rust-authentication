@@ -106,8 +106,8 @@ pub(crate) fn account_routes<U: AuthenticationUser>(route: &mut Router) {
 
 /// The accounts linked to `user`, oldest first.
 ///
-/// Also for a tool of the application that no browser uses, such as one for MCP. A new one is linked only in the browser, on the account's security page, as its owner signs in to the provider
-/// there.
+/// Also for a tool of the application that no browser uses, such as one for MCP. A new one is linked only in the
+/// browser, on the account's security page, as its owner signs in to the provider there.
 ///
 /// # Errors
 ///

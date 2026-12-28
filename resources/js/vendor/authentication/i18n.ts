@@ -266,6 +266,60 @@ const en = {
     'authentication.settings.magic_link_opens':
         'Links for every account, and more than 10 minutes, ask for your password and go into your security log.',
     'authentication.settings.magic_link_mail_missing': 'Links go out only once mail works.',
+    'authentication.login.provider': 'Continue with :provider',
+    'authentication.register_social.title': 'Create an account?',
+    'authentication.register_social.description': 'Your :provider account isn’t linked to an account here yet.',
+    'authentication.register_social.email_hint': 'The address :provider confirmed. Your account here gets it.',
+    'authentication.register_social.submit': 'Create the account',
+    'authentication.register_social.have_account':
+        'Already have an account here? Sign in, then link :provider under Security.',
+    'authentication.register_social.login': 'Back to sign in',
+    'authentication.confirm.description_provider':
+        'Changes on this page ask you to sign in at a linked provider again first. It counts for 15 minutes.',
+    'authentication.confirm.description_provider_with_code':
+        'Changes on this page ask you to sign in at a linked provider again first, and then for a code from your app. It counts for 15 minutes.',
+    'authentication.confirm.description_provider_or_passkey':
+        'Changes on this page ask you to confirm first: with a passkey, or at a linked provider and with a code. It counts for 15 minutes.',
+    'authentication.confirm.description_only_passkey':
+        'Changes on this page ask you to confirm first with a passkey. It counts for 15 minutes.',
+    'authentication.confirm.description_no_way':
+        'This account has no password, and none of its providers signs in here now. Sign out and choose a password with “Forgot your password?”, or ask whoever looks after this application.',
+    'authentication.confirm.description_code_left':
+        'Your provider confirmed you. Now enter a code from your app, or a recovery code.',
+    'authentication.confirm.provider': 'Confirm with :provider',
+    'authentication.confirm.confirmed_without_password': 'Confirmed. Changes ask for nothing more for 15 minutes.',
+    'authentication.password.description_none':
+        'This account has no password. With one you can sign in without a provider, too. Setting it signs you out of every other browser.',
+    'authentication.identities.title': 'Linked accounts',
+    'authentication.identities.description':
+        'Accounts elsewhere that sign in to this one. Linking and unlinking go into your security log, and you get a mail.',
+    'authentication.identities.none': 'No account linked yet.',
+    'authentication.identities.link': 'Link :provider',
+    'authentication.identities.unlink': 'Unlink',
+    'authentication.identities.unlink_named': 'Unlink :provider :account',
+    'authentication.identities.linked': 'Linked :when',
+    'authentication.identities.used': 'Last used :when',
+    'authentication.identities.never_used': 'Not used yet',
+    'authentication.identities.switched_off': 'Switched off',
+    'authentication.identities.full':
+        'This account has 10 linked accounts, the most it may have. Unlink one to link another.',
+    'authentication.identities.off': 'Linking accounts is switched off.',
+    'authentication.kinds.identity_linked': 'Account at a provider linked',
+    'authentication.kinds.identity_unlinked': 'Account at a provider unlinked',
+    'authentication.kinds.identity_used': 'Signed in with a linked account',
+    'authentication.settings.social': 'Accounts elsewhere',
+    'authentication.settings.social_hint':
+        'Whether people sign in with an account at a provider, once they linked it to theirs here. While anyone may sign up, someone new gets an account that way, too.',
+    'authentication.settings.social_off': 'Nobody signs in with it',
+    'authentication.settings.social_with_second_factor':
+        'It takes the password’s place; an account’s second factor is still asked for',
+    'authentication.settings.social_trusted': 'It is trusted: an account’s second factor isn’t asked for',
+    'authentication.settings.social_unavailable':
+        'It can’t work here: its client ID or secret is missing, or the session cookie is set to strict.',
+    'authentication.settings.social_opens':
+        'Switching one on and trusting it ask for your password and go into your security log.',
+    'authentication.settings.social_none':
+        'No provider has a client ID and secret yet. Once the server has them, it shows up here.',
 } as const;
 
 /** A text of the package, such as `authentication.login.title`. */
@@ -539,6 +593,62 @@ const de: Record<MessageKey, string> = {
     'authentication.settings.magic_link_opens':
         'Links für jedes Konto und mehr als 10 Minuten fragen nach deinem Passwort und kommen in dein Sicherheitsprotokoll.',
     'authentication.settings.magic_link_mail_missing': 'Links gehen erst raus, wenn Mails funktionieren.',
+    'authentication.login.provider': 'Weiter mit :provider',
+    'authentication.register_social.title': 'Konto anlegen?',
+    'authentication.register_social.description': 'Dein :provider-Konto ist hier noch mit keinem Konto verknüpft.',
+    'authentication.register_social.email_hint':
+        'Die Adresse, die :provider bestätigt hat. Dein Konto hier bekommt sie.',
+    'authentication.register_social.submit': 'Konto anlegen',
+    'authentication.register_social.have_account':
+        'Schon ein Konto hier? Melde dich an und verknüpfe :provider dann unter Sicherheit.',
+    'authentication.register_social.login': 'Zurück zur Anmeldung',
+    'authentication.confirm.description_provider':
+        'Vor Änderungen auf dieser Seite meldest du dich noch einmal bei einem verknüpften Anbieter an. Das gilt 15 Minuten.',
+    'authentication.confirm.description_provider_with_code':
+        'Vor Änderungen auf dieser Seite meldest du dich noch einmal bei einem verknüpften Anbieter an und gibst dann einen Code aus deiner App ein. Das gilt 15 Minuten.',
+    'authentication.confirm.description_provider_or_passkey':
+        'Änderungen auf dieser Seite fragen zuerst nach einer Bestätigung: mit einem Passkey oder bei einem verknüpften Anbieter und mit Code. Sie gilt 15 Minuten.',
+    'authentication.confirm.description_only_passkey':
+        'Änderungen auf dieser Seite fragen zuerst nach einer Bestätigung mit einem Passkey. Sie gilt 15 Minuten.',
+    'authentication.confirm.description_no_way':
+        'Dieses Konto hat kein Passwort, und keiner seiner Anbieter meldet hier gerade an. Melde dich ab und wähle über „Passwort vergessen?“ ein Passwort, oder wende dich an die Verwaltung dieser Anwendung.',
+    'authentication.confirm.description_code_left':
+        'Dein Anbieter hat dich bestätigt. Gib jetzt einen Code aus deiner App oder einen Ersatzcode ein.',
+    'authentication.confirm.provider': 'Mit :provider bestätigen',
+    'authentication.confirm.confirmed_without_password':
+        'Bestätigt. 15 Minuten lang fragen Änderungen nicht noch einmal nach.',
+    'authentication.password.description_none':
+        'Dieses Konto hat kein Passwort. Mit einem meldest du dich auch ohne Anbieter an. Es festzulegen meldet dich in allen anderen Browsern ab.',
+    'authentication.identities.title': 'Verknüpfte Konten',
+    'authentication.identities.description':
+        'Konten anderswo, mit denen du dich hier anmeldest. Verknüpfen und Trennen kommen in dein Sicherheitsprotokoll, und du bekommst eine Mail.',
+    'authentication.identities.none': 'Noch kein Konto verknüpft.',
+    'authentication.identities.link': ':provider verknüpfen',
+    'authentication.identities.unlink': 'Trennen',
+    'authentication.identities.unlink_named': ':provider :account trennen',
+    'authentication.identities.linked': 'Verknüpft :when',
+    'authentication.identities.used': 'Zuletzt verwendet :when',
+    'authentication.identities.never_used': 'Noch nicht verwendet',
+    'authentication.identities.switched_off': 'Abgeschaltet',
+    'authentication.identities.full':
+        'Dieses Konto hat 10 verknüpfte Konten, mehr gehen nicht. Trenne eins, um ein neues zu verknüpfen.',
+    'authentication.identities.off': 'Konten zu verknüpfen ist abgeschaltet.',
+    'authentication.kinds.identity_linked': 'Konto bei einem Anbieter verknüpft',
+    'authentication.kinds.identity_unlinked': 'Konto bei einem Anbieter getrennt',
+    'authentication.kinds.identity_used': 'Mit einem verknüpften Konto angemeldet',
+    'authentication.settings.social': 'Konten anderswo',
+    'authentication.settings.social_hint':
+        'Ob man sich mit einem Konto bei einem Anbieter anmeldet, sobald man es mit seinem hier verknüpft hat. Solange sich jeder registrieren darf, bekommt auch jemand Neues so ein Konto.',
+    'authentication.settings.social_off': 'Niemand meldet sich damit an',
+    'authentication.settings.social_with_second_factor':
+        'Es ersetzt das Passwort; der zweite Faktor eines Kontos wird weiter abgefragt',
+    'authentication.settings.social_trusted': 'Ihm wird vertraut: Der zweite Faktor eines Kontos wird nicht abgefragt',
+    'authentication.settings.social_unavailable':
+        'Hier geht es nicht: Client-ID oder Geheimnis fehlen, oder das Sitzungs-Cookie steht auf strict.',
+    'authentication.settings.social_opens':
+        'Einen Anbieter einzuschalten und ihm zu vertrauen fragt nach deinem Passwort und kommt in dein Sicherheitsprotokoll.',
+    'authentication.settings.social_none':
+        'Noch hat kein Anbieter Client-ID und Geheimnis. Sobald der Server sie hat, steht er hier.',
 };
 
 export const messages: Record<string, Record<MessageKey, string>> = { en, de };

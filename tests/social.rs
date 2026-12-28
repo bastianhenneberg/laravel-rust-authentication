@@ -936,3 +936,139 @@ async fn an_account_without_a_password_gets_a_link_to_its_first(app: Application
 
     Ok(())
 }
+
+// A tool without a browser has no sudo: it may close a provider, and never open one.
+#[laravel::test(app = create)]
+async fn nothing_switches_a_provider_on_without_sudo(app: Application) -> laravel::Result<()> {
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    app.scope(async || {
+        let methods = Methods::current().await?;
+        for opened in [
+            methods.clone().with_social_login("google", SocialLogin::Trusted),
+            methods
+                .clone()
+                .with_social_login("microsoft", SocialLogin::WithSecondFactor),
+        ] {
+            assert!(opened.save_without_sudo().await.is_err());
+        }
+        methods
+            .clone()
+            .with_social_login("google", SocialLogin::Off)
+            .save_without_sudo()
+            .await?;
+        assert_eq!(Methods::current().await?.social_login("google"), SocialLogin::Off);
+
+        Ok(())
+    })
+    .await
+}
+
+/// The queries `page` costs, without the cache's own.
+#[cfg(feature = "ui")]
+async fn queries_of(app: &Application, page: &str, session: Option<&TestResponse>) -> (TestResponse, Vec<String>) {
+    use std::sync::{Arc, Mutex};
+
+    let queries = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&queries);
+    db::listen(move |query| {
+        if !query.sql.contains("cache") && !query.sql.contains("expiration") {
+            recorded.lock().unwrap().push(query.sql.clone());
+        }
+    });
+    let mut visit = app.get(page).header("accept", "text/html");
+    if let Some(session) = session {
+        visit = visit.with_cookies_from(session);
+    }
+    let shown = visit.await;
+    let queries = std::mem::take(&mut *queries.lock().unwrap());
+
+    (shown, queries)
+}
+
+#[cfg(feature = "ui")]
+#[laravel::test(app = create)]
+async fn the_pages_for_guests_name_the_providers_at_no_cost(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    app.scope(Methods::current).await?;
+    // The application's first request also checks how it is set up.
+    app.get("/login").await.assert_ok();
+    let (page, before) = queries_of(&app, "/login", None).await;
+    page.assert_inertia().equals("providers", json!([]));
+    registration_open(&app).await?;
+
+    let google = json!([{ "name": "Google", "action": "/login/social/google" }]);
+    for page in ["/login", "/register"] {
+        let (shown, after) = queries_of(&app, page, None).await;
+        let providers = shown.assert_inertia().page().props["providers"].clone();
+        assert_eq!(providers[0]["name"], google[0]["name"], "{page}");
+        assert!(
+            providers[0]["action"]
+                .as_str()
+                .is_some_and(|url| url.ends_with("/login/social/google"))
+        );
+        assert_eq!(after.len(), before.len(), "{page}: {after:#?}");
+    }
+
+    app.get("/register/social").await.assert_redirect_to("/login");
+    let waiting = sign_in(&app).await;
+    app.get("/register/social")
+        .with_cookies_from(&waiting)
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/RegisterSocial")
+        .equals("provider", "Google")
+        .equals("email", "ada@example.com")
+        .equals("name", "Ada at the provider");
+    offer(&app, "google", SocialLogin::Trusted).await?;
+    app.get("/register/social")
+        .with_cookies_from(&waiting)
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[cfg(feature = "ui")]
+#[laravel::test(app = create)]
+async fn the_security_page_lists_the_linked_accounts_for_a_query_or_two(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    let ada = User::named("Ada").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+    let (page, _) = queries_of(&app, "/profile/security", Some(&session)).await;
+    page.assert_inertia()
+        .equals("identities", json!(null))
+        .equals("confirmation.providers", json!(null));
+
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    linked(&app, ada.id, "google", "1").await?;
+    linked(&app, ada.id, "github", "1").await?;
+    let about_links = |queries: &[String]| {
+        queries
+            .iter()
+            .filter(|sql| sql.contains("authentication_identities"))
+            .count()
+    };
+    let (page, queries) = queries_of(&app, "/profile/security", Some(&session)).await;
+    page.assert_inertia()
+        .has_count("identities.identities", 2)
+        .equals("identities.identities.0.provider_name", "Google")
+        .equals("identities.identities.0.signs_in", true)
+        .equals("identities.identities.1.signs_in", false)
+        .equals(
+            "identities.providers",
+            json!([{ "provider": "google", "name": "Google" }]),
+        )
+        .equals("identities.can_add", true);
+    assert_eq!(about_links(&queries), 1, "{queries:#?}");
+
+    without_password(&ada).await?;
+    let session = sign_in(&app).await;
+    let (page, queries) = queries_of(&app, "/profile/security", Some(&session)).await;
+    page.assert_inertia()
+        .has_count("confirmation.providers", 1)
+        .equals("confirmation.providers.0.name", "Google")
+        .equals("confirmation.code", json!(null));
+    assert_eq!(about_links(&queries), 2, "{queries:#?}");
+
+    Ok(())
+}

@@ -82,6 +82,8 @@ struct LoginPage {
     magic_link: Option<String>,
     /// Where a passkey signs in without an address, while the settings allow it.
     passkey: Option<crate::security::PasskeyLinks>,
+    /// The providers to sign in with, while the settings allow any; `POST` takes `remember` along.
+    providers: Vec<crate::security::ProviderLink>,
 }
 
 /// `GET /login`, with the `ui` feature: the login page, where `Authenticate` sends guests once the application
@@ -111,6 +113,7 @@ pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> larave
             .then(|| links.magic_link())
             .transpose()?,
         passkey,
+        providers: crate::social::sign_in_links(&methods).await?,
     }
     .render()
     // A session ended elsewhere, by a theft or an administrator, left the key to the account's pages in this

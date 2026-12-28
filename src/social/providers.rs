@@ -66,6 +66,20 @@ impl SocialProviders {
         }
     }
 
+    /// The providers people sign in with under `methods`, with what people call them, in the order of that.
+    #[cfg(feature = "ui")]
+    pub(crate) fn offered(&self, methods: &Methods) -> Vec<(&str, &str)> {
+        let mut offered: Vec<(&str, &str)> = self
+            .0
+            .iter()
+            .filter(|(provider, _)| crate::identities::offers(methods, provider))
+            .map(|(provider, label)| (provider.as_str(), label.as_str()))
+            .collect();
+        offered.sort_by_key(|(_, label)| *label);
+
+        offered
+    }
+
     /// The providers the settings page offers: those with a client ID and secret, and those `methods` has on without.
     #[cfg(feature = "ui")]
     pub(crate) fn choices(&self, methods: &Methods) -> Vec<ProviderChoice> {

@@ -29,6 +29,8 @@ use confirm::Confirming;
 
 use crate::identities::{self, Linking, records};
 use crate::login::{self, Factor, Stay, Verified};
+#[cfg(feature = "ui")]
+use crate::security::ProviderLink;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::{self, TooMany};
 use crate::two_factor::{self, challenge::SecondFactor};
@@ -127,6 +129,22 @@ fn parameters(provider: &str, purpose: Purpose) -> Vec<(&'static str, &'static s
     }
 }
 
+/// The providers a page lets people sign in with, each with where a `POST` leaves for it.
+#[cfg(feature = "ui")]
+pub(crate) async fn sign_in_links(methods: &Methods) -> laravel::Result<Vec<ProviderLink>> {
+    laravel::resolve::<SocialProviders>()
+        .await?
+        .offered(methods)
+        .into_iter()
+        .map(|(provider, name)| {
+            Ok(ProviderLink {
+                name: name.to_owned(),
+                action: laravel::url::route(store, provider)?,
+            })
+        })
+        .collect()
+}
+
 /// How long the browser is to stay signed in once the provider sent it back.
 #[derive(Debug)]
 #[laravel::input]
@@ -165,9 +183,10 @@ pub async fn store(
 
 /// `GET /auth/{provider}/callback`: where the provider sends the browser back to.
 ///
-/// It finishes what the browser left for. Someone new goes on to [`sign_up`] while registration is open. Signing in goes on to the account's second factor as after the password,
-/// unless the settings [trust](SocialLogin::Trusted) the provider; linking goes back to the page it started on. What
-/// goes wrong is said on that page, on `social`, for a browser never goes back to the provider for it.
+/// It finishes what the browser left for. Signing in goes on to the account's second factor as after the password,
+/// unless the settings [trust](SocialLogin::Trusted) the provider, and to [`sign_up`] for someone new while
+/// registration is open; linking and confirming go back to the page they started on. What goes wrong is said on that
+/// page, on `social`, for a browser never goes back to the provider for it.
 ///
 /// # Errors
 ///

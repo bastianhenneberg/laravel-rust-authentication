@@ -8,7 +8,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
-import { type AuthenticationMagicLink, type AuthenticationTwoFactor, type PageProps } from '@/wayfinder/pages';
+import {
+    type AuthenticationMagicLink,
+    type AuthenticationSocialLogin,
+    type AuthenticationTwoFactor,
+    type PageProps,
+} from '@/wayfinder/pages';
 
 import { ConfirmAccess } from '../../../../vendor/authentication/components/ConfirmAccess';
 import { FormSection, PageHeader } from '../../../../vendor/authentication/frame';
@@ -24,6 +29,12 @@ const MAGIC_LINK: Record<AuthenticationMagicLink, MessageKey> = {
     off: 'authentication.settings.magic_link_off',
     with_second_factor: 'authentication.settings.magic_link_with_second_factor',
     everyone: 'authentication.settings.magic_link_everyone',
+};
+
+const SOCIAL: Record<AuthenticationSocialLogin, MessageKey> = {
+    off: 'authentication.settings.social_off',
+    with_second_factor: 'authentication.settings.social_with_second_factor',
+    trusted: 'authentication.settings.social_trusted',
 };
 
 type Switched =
@@ -42,6 +53,7 @@ export default function Settings({
     mail_works,
     passkeys_built,
     passkeys_available,
+    social_providers,
 }: PageProps<'vendor/authentication/admin/Settings'>) {
     const { t } = useTranslation();
     // Opening something without the confirmation comes back with a message on the password, a field this form lacks:
@@ -176,6 +188,49 @@ export default function Settings({
                     {!mail_works && (
                         <FieldDescription>{t('authentication.settings.magic_link_mail_missing')}</FieldDescription>
                     )}
+                </FormSection>
+
+                <FormSection
+                    title={t('authentication.settings.social')}
+                    description={t('authentication.settings.social_hint')}
+                >
+                    {social_providers.map(({ provider, name, available }) => (
+                        <div key={provider} className="grid gap-3">
+                            <span className="text-sm font-medium">{name}</span>
+                            <RadioGroup
+                                value={form.data.social[provider] ?? 'off'}
+                                onValueChange={(value) =>
+                                    form.setData('social', {
+                                        ...form.data.social,
+                                        [provider]: value as AuthenticationSocialLogin,
+                                    })
+                                }
+                                aria-label={name}
+                            >
+                                {(Object.keys(SOCIAL) as AuthenticationSocialLogin[]).map((value) => (
+                                    <div key={value} className="flex items-center gap-2">
+                                        <RadioGroupItem
+                                            value={value}
+                                            id={`social_${provider}_${value}`}
+                                            disabled={!available && value !== 'off'}
+                                        />
+                                        <Label htmlFor={`social_${provider}_${value}`}>{t(SOCIAL[value])}</Label>
+                                    </div>
+                                ))}
+                            </RadioGroup>
+                            {!available && (
+                                <FieldDescription>{t('authentication.settings.social_unavailable')}</FieldDescription>
+                            )}
+                        </div>
+                    ))}
+                    <FieldError>{props.errors.social}</FieldError>
+                    <FieldDescription>
+                        {t(
+                            social_providers.length > 0
+                                ? 'authentication.settings.social_opens'
+                                : 'authentication.settings.social_none',
+                        )}
+                    </FieldDescription>
                 </FormSection>
 
                 <FormSection
