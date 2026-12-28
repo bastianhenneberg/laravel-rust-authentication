@@ -211,6 +211,8 @@ pub async fn callback<U: AuthenticationUser>(
         Ok(user) => user,
         Err(social::Error::Denied) => return refuse(&request, &back, lang::get!(CANCELED, provider = label)),
         Err(social::Error::InvalidState) => return refuse(&request, &back, lang::get!(EXPIRED)),
+        // Anyone can write an error into the address of a way back nobody started: it isn't logged.
+        Err(social::Error::Provider(_)) if journey.is_none() => return refuse(&request, &back, lang::get!(EXPIRED)),
         Err(error @ social::Error::Provider(_)) => {
             tracing::warn!(%provider, %error, "A provider's answer to a sign-in can't be used.");
             return refuse(&request, &back, lang::get!(PROVIDER_FAILED, provider = label));

@@ -282,6 +282,18 @@ async fn thirty_people_of_one_network_leave_for_a_provider_in_a_minute(app: Appl
     Ok(())
 }
 
+// Whoever types the address of the way back writes nothing into the log with it.
+#[laravel::test(app = create)]
+async fn an_error_nobody_left_for_is_only_an_expired_way_back(app: Application) -> laravel::Result<()> {
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+
+    app.get("/auth/google/callback?error=server_error&error_description=made+up")
+        .await
+        .assert_invalid_messages(&[("social", EXPIRED)]);
+
+    Ok(())
+}
+
 #[laravel::test(app = create)]
 async fn an_account_that_may_not_sign_in_gets_the_same_answer(app: Application) -> laravel::Result<()> {
     let _fake = social::fake().with("google", person("1", "ada@example.com"));
