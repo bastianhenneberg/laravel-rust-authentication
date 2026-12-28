@@ -20,10 +20,10 @@ env:
 
 # Actions are pinned to commit SHAs; Dependabot (.github/dependabot.yml) proposes updates.
 #
-# The Rust and Core alone jobs check with the Rust in .github/rust-version, held still so a new clippy
-# can't turn main red overnight. rust-version.yml proposes the newest stable each week, the Rust (stable)
-# job shows beforehand what it would find, and scripts/rust-like-ci.sh runs these jobs' steps locally with
-# the same version. The MSRV job checks rust-version from Cargo.toml.
+# The Rust, Default features and Core alone jobs check with the Rust in .github/rust-version, held still
+# so a new clippy can't turn main red overnight. rust-version.yml proposes the newest stable each week,
+# the Rust (stable) job shows beforehand what it would find, and scripts/rust-like-ci.sh runs these jobs'
+# steps locally with the same version. The MSRV job checks rust-version from Cargo.toml.
 jobs:
     rust:
         name: Rust
@@ -107,6 +107,38 @@ jobs:
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
             - name: Test
               run: cargo test --all-features --locked
+
+    # The features an application gets that names none: passkeys without the pages. No other job builds this set.
+    default-features:
+        name: Default features
+        runs-on: ubuntu-latest
+        # The tests run against Postgres, each on a copy of its own.
+        services:
+            postgres:
+                image: postgres:18-alpine
+                env:
+                    POSTGRES_PASSWORD: postgres
+                    POSTGRES_DB: laravel
+                ports: ['5432:5432']
+                options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+        env:
+            DATABASE_URL: postgres://postgres:postgres@localhost:5432/laravel
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Rust version
+              run: echo "RUST_VERSION=$(cat .github/rust-version)" >> "$GITHUB_ENV"
+            - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+              with:
+                  toolchain: ${{ env.RUST_VERSION }}
+                  components: clippy
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+            - name: Lint
+              run: cargo clippy --all-targets --locked -- -D warnings
+            - name: Test
+              run: cargo test --locked
+            # `cargo publish` builds the packaged crate like this, without the feature `testing` the tests bring along.
+            - name: Package
+              run: cargo package --locked --features laravel-rust/database-postgres
 
     # The crate without its `ui` feature: the core alone, as an application without Inertia gets it.
     core:

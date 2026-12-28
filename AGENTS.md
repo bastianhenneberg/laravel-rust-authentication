@@ -13,10 +13,10 @@ feature with the pages, one switch, and the same layout, CI and README as the ot
 
 ## Commands
 
-- Lint: `cargo clippy --all-targets --all-features --locked -- -D warnings`, and the core alone with
-  `--no-default-features`
-- Test: `cargo test --all-features --locked` and `cargo test --no-default-features --locked`. The tests need
-  PostgreSQL at `DATABASE_URL`, each test on its own copy of the database.
+- Lint: `cargo clippy --all-targets --all-features --locked -- -D warnings`, the same without a feature flag for the
+  default features, and the core alone with `--no-default-features`
+- Test: `cargo test --all-features --locked`, `cargo test --locked` and `cargo test --no-default-features --locked`.
+  The tests need PostgreSQL at `DATABASE_URL`, each test on its own copy of the database.
 - Format: `cargo fmt --all`
 - Docs: `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --features laravel-rust/database-postgres
   --locked` (the package picks no database driver; an application does)

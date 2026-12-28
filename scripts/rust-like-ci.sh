@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Runs the spelling check, cargo-shear and the steps of CI's Rust, Core alone and Without passkeys jobs with the Rust
-# they use, .github/rust-version, in Docker, against a Postgres 18 of its own as CI's service, and the tests again on
-# MySQL 8.4, MariaDB 11.8 and SQLite as its Tests on … jobs. The local toolchain may be another one, and a newer clippy
-# finds what an older one doesn't. `scripts/rust-like-ci.sh 1.102.0` tries another version, as before raising
-# .github/rust-version. Run it on a clean checkout: `cargo package` refuses uncommitted changes. The Rust comes from
-# rustup on the image rust:1, and the image with it is kept: Docker Hub may get the image of a release only days after
-# it.
+# Runs the spelling check, cargo-shear and the steps of CI's Rust, Default features, Core alone and Without passkeys
+# jobs with the Rust they use, .github/rust-version, in Docker, against a Postgres 18 of its own as CI's service, and
+# the tests again on MySQL 8.4, MariaDB 11.8 and SQLite as its Tests on … jobs. The local toolchain may be another one,
+# and a newer clippy finds what an older one doesn't. `scripts/rust-like-ci.sh 1.102.0` tries another version, as before
+# raising .github/rust-version. Run it on a clean checkout: `cargo package` refuses uncommitted changes. The Rust comes
+# from rustup on the image rust:1, and the image with it is kept: Docker Hub may get the image of a release only days
+# after it.
 #
 # Downloads and builds are kept in ~/.cache/laravel-rust-authentication-ci/<version>, owned by you; delete the folder
 # to free the space. The databases and their network are removed at the end.
@@ -63,6 +63,9 @@ docker run --rm --network "$run" --user "$(id -u):$(id -g)" \
         DATABASE_URL=mysql://root:root@mysql:3306/laravel step cargo test --all-features --locked
         DATABASE_URL=mariadb://root:root@mariadb:3306/laravel step cargo test --all-features --locked
         DATABASE_URL="sqlite:///tmp/authentication.sqlite?mode=rwc" step cargo test --all-features --locked
+        step cargo clippy --all-targets --locked -- -D warnings
+        step cargo test --locked
+        step cargo package --locked --features laravel-rust/database-postgres
         step cargo clippy --all-targets --no-default-features --locked -- -D warnings
         step cargo test --no-default-features --locked
         step cargo clippy --all-targets --no-default-features --features ui,mcp,testing --locked -- -D warnings
