@@ -1022,7 +1022,7 @@ async fn the_pages_for_guests_name_the_providers_at_no_cost(app: Application) ->
         .component("vendor/authentication/RegisterSocial")
         .equals("provider", "Google")
         .equals("email", "ada@example.com")
-        .equals("name", "Ada at the provider");
+        .equals("suggested_name", "Ada at the provider");
     offer(&app, "google", SocialLogin::Trusted).await?;
     app.get("/register/social")
         .with_cookies_from(&waiting)

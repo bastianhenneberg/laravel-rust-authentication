@@ -384,8 +384,8 @@ export type VendorAuthenticationRegisterSocial = {
     provider: string;
     /** The address the account gets, as the provider checked it. */
     email: string;
-    /** The name the provider gave, to change. */
-    name: string;
+    /** The name the provider gave, to change. Not `name`, which applications share with every page as their own. */
+    suggested_name: string;
     /** Where the form makes the account. */
     action: string;
     /** The login page. */

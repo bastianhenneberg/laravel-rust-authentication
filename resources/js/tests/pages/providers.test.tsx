@@ -125,7 +125,7 @@ describe.each(['de', 'en'])('signing in with a provider (%s)', (locale) => {
             <RegisterSocial
                 provider="Google"
                 email="ada@example.com"
-                name="Ada"
+                suggested_name="Ada"
                 action="/register/social"
                 login="/login"
             />,

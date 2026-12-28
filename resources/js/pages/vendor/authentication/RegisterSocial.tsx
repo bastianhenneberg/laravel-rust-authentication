@@ -14,12 +14,12 @@ import { useTranslation } from '../../../vendor/authentication/i18n';
 export default function RegisterSocial({
     provider,
     email,
-    name,
+    suggested_name,
     action,
     login,
 }: PageProps<'vendor/authentication/RegisterSocial'>) {
     const { t } = useTranslation();
-    const form = useForm({ name });
+    const form = useForm({ name: suggested_name });
 
     function submit(event: FormEvent) {
         event.preventDefault();

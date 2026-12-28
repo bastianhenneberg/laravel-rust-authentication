@@ -110,8 +110,8 @@ struct RegisterSocialPage {
     provider: String,
     /// The address the account gets, as the provider checked it.
     email: String,
-    /// The name the provider gave, to change.
-    name: String,
+    /// The name the provider gave, to change. Not `name`, which applications share with every page as their own.
+    suggested_name: String,
     /// Where the form makes the account.
     action: String,
     /// The login page.
@@ -124,7 +124,7 @@ async fn asked(waiting: Waiting, action: String, login: String) -> laravel::Resu
     Ok(RegisterSocialPage {
         provider: providers.label(&waiting.proven.provider).to_owned(),
         email: waiting.email.as_str().to_owned(),
-        name: waiting.name,
+        suggested_name: waiting.name,
         action,
         login,
     })
@@ -150,7 +150,7 @@ pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> larave
 }
 
 /// `GET /register/social/waiting`, without the `ui` feature: what the application's own page at `/register/social`
-/// shows, as JSON with `provider`, `email`, `name`, `action` and `login`.
+/// shows, as JSON with `provider`, `email`, `suggested_name`, `action` and `login`.
 ///
 /// # Errors
 ///

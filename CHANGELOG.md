@@ -41,6 +41,8 @@ their account there. Nothing changes for an application that leaves the provider
 - A `const` built with the `with_…` methods becomes a function.
 - With `ui`, run `laravel authentication:ui` and `laravel wayfinder:generate`. A page of the application's own that
   renders `ConfirmAccess` gets the new fields from `Confirmation::of`.
+- `vendor/authentication/RegisterSocial` is a page for someone not signed in yet: where the application lists the pages
+  that go without its own layout, add it.
 - Without `ui`, serve `/register/social` before switching a provider on while registration is open.
 - An audit log that lists the settings should name the new key `social`.
 - To offer a provider, set its client ID and secret, such as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, enter
