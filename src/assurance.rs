@@ -206,7 +206,8 @@ impl Ended {
 fn signs_in<U: AuthenticationUser>(request: &Request) -> bool {
     let signs_in = request.route_is(sessions::store::<U>)
         || request.route_is(two_factor::challenge::store::<U>)
-        || request.route_is(crate::social::callback::<U>);
+        || request.route_is(crate::social::callback::<U>)
+        || request.route_is(crate::social::sign_up::store::<U>);
     #[cfg(feature = "passkeys")]
     let signs_in = signs_in
         || request.route_is(crate::passkeys::sign_in::store::<U>)

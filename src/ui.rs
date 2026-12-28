@@ -17,7 +17,7 @@ use crate::account::said;
 use crate::passkeys;
 #[cfg(feature = "passkeys")]
 use crate::security::PasskeyLinks;
-use crate::{AuthenticationUser, magic_link, passwords, registration, sessions, two_factor};
+use crate::{AuthenticationUser, magic_link, passwords, registration, sessions, social, two_factor};
 
 /// A page of the account: kept encrypted in the browser's history, so the back button after signing out shows none of
 /// it, and kept in no cache (OWASP ASVS 14.3.2). Its props can hold a secret, such as recovery codes.
@@ -33,6 +33,7 @@ pub struct Links {
     forgot_password: Link,
     reset_password: Link,
     register: Link,
+    register_social: Link,
     confirm_registration: Link,
     challenge: Link,
     magic_link: Link,
@@ -56,6 +57,7 @@ impl Links {
             forgot_password: || laravel::url::route(passwords::store::<U>, ()),
             reset_password: || laravel::url::route(passwords::update::<U>, ()),
             register: || laravel::url::route(registration::store::<U>, ()),
+            register_social: || laravel::url::route(social::sign_up::store::<U>, ()),
             confirm_registration: || laravel::url::route(registration::update::<U>, ()),
             challenge: || laravel::url::route(two_factor::challenge::store::<U>, ()),
             magic_link: || laravel::url::route(magic_link::store::<U>, ()),
@@ -92,6 +94,10 @@ impl Links {
 
     pub(crate) fn register(&self) -> laravel::Result<String> {
         (self.register)()
+    }
+
+    pub(crate) fn register_social(&self) -> laravel::Result<String> {
+        (self.register_social)()
     }
 
     pub(crate) fn confirm_registration(&self) -> laravel::Result<String> {

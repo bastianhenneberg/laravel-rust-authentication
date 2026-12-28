@@ -1,12 +1,34 @@
 //! Whether an account has a password its owner knows. One made with a provider gets the hash of a random password
 //! nobody knows, so an application's `users.password` stays required; a digest of that hash tells it from a real one.
 
-use laravel::db::{self, col};
+use laravel::db::{self, col, values};
+use laravel::hash::{self, Password, PasswordHash};
+use laravel::time::Timestamp;
 
 use crate::{AuthenticationUser, device};
 use laravel_rust_support::same_hash;
 
 const TABLE: &str = "authentication_accounts";
+
+/// The hash of a password nobody knows, for an account that signs in without one.
+pub(crate) async fn unknown() -> laravel::Result<PasswordHash> {
+    hash::make(&Password::from(laravel_rust_support::random_token(64)?)).await
+}
+
+/// Notes that nobody knows the password `user` has now, until it gets another one.
+pub(crate) async fn note_unknown<U: AuthenticationUser>(user: &U) -> laravel::Result<()> {
+    let now = Timestamp::from(laravel::now());
+    let digest = device::digest(user);
+    db::table(TABLE)
+        .upsert(
+            values! { user_id: user.auth_id(), unknown_password_digest: &digest, created_at: now, updated_at: now },
+            ["user_id"],
+            values! { unknown_password_digest: &digest, updated_at: now },
+        )
+        .await?;
+
+    Ok(())
+}
 
 /// Whether `user` has a password its owner knows.
 pub(crate) async fn is_set<U: AuthenticationUser>(user: &U) -> laravel::Result<bool> {

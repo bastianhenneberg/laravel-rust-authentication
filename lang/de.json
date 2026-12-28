@@ -58,5 +58,6 @@
     "Signing in with :provider needs SESSION_SAME_SITE=lax: a strict cookie doesn't come back from it.": "Die Anmeldung mit :provider braucht SESSION_SAME_SITE=lax: Ein strenges Cookie kommt von dort nicht mit zurück.",
     "This application has no provider called :provider.": "Diese Anwendung hat keinen Anbieter namens :provider.",
     "This :provider account isn't linked to your account. Choose the one that is.": "Dieses :provider-Konto ist nicht mit deinem Konto verknüpft. Wähle das verknüpfte.",
-    ":provider didn't ask you to sign in again. Please try again and sign in there.": ":provider hat dich nicht neu angemeldet. Versuche es noch einmal und melde dich dort an."
+    ":provider didn't ask you to sign in again. Please try again and sign in there.": ":provider hat dich nicht neu angemeldet. Versuche es noch einmal und melde dich dort an.",
+    "There is an account with this address or provider by now. Sign in with it.": "Inzwischen gibt es ein Konto mit dieser Adresse oder diesem Anbieter. Melde dich damit an."
 }

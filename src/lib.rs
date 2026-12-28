@@ -482,7 +482,7 @@ pub fn settings_routes<U: AuthenticationUser>(route: &mut Router) {
 /// They are `POST /login`, `POST` and `DELETE /two-factor-challenge`, `POST /logout`, `POST /forgot-password`,
 /// `PUT /reset-password`, `POST /register`, `PUT /register/confirmation`, `POST /magic-link`,
 /// `POST /magic-link/redeem`, `POST /magic-link/code`, `POST /login/social/{provider}` with
-/// `GET /auth/{provider}/callback`, and for passkeys `POST /login/passkey` and
+/// `GET /auth/{provider}/callback`, `POST /register/social`, and for passkeys `POST /login/passkey` and
 /// `POST /two-factor-challenge/passkey`, each with its `/options`. Mount them among the application's web routes;
 /// with the [switch](pages) off, all but `POST /logout` answer `404`. After the right password of an account with a
 /// second factor, a browser goes to `GET /two-factor-challenge`: the application's page that asks for the code.
@@ -517,6 +517,9 @@ pub fn routes<U: AuthenticationUser>(route: &mut Router) {
             route.post("/magic-link/code", magic_link::code::update::<U>);
             route.post("/login/social/{provider}", social::store);
             route.get("/auth/{provider}/callback", social::callback::<U>);
+            route.post("/register/social", social::sign_up::store::<U>);
+            #[cfg(not(feature = "ui"))]
+            route.get("/register/social/waiting", social::sign_up::show::<U>);
             #[cfg(feature = "passkeys")]
             passkeys::sign_in::routes::<U>(route);
             #[cfg(feature = "ui")]
@@ -525,6 +528,7 @@ pub fn routes<U: AuthenticationUser>(route: &mut Router) {
                 route.get("/forgot-password", passwords::create);
                 route.get("/reset-password", passwords::edit);
                 route.get("/register", registration::create);
+                route.get("/register/social", social::sign_up::create);
                 route.get("/register/confirmation", registration::edit);
                 route.get("/two-factor-challenge", two_factor::challenge::create);
                 route.get("/new-recovery-code", two_factor::challenge::new_code);

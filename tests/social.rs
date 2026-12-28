@@ -16,6 +16,7 @@ use laravel_rust_authentication::events::{IdentityLinked, IdentityUnlinked};
 use laravel_rust_authentication::identities::{self, LAST_WAY_IN, LINKED_ELSEWHERE, TOO_MANY};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::social::confirm::{NOT_FRESH, NOT_YOURS};
+use laravel_rust_authentication::social::sign_up::TAKEN;
 use laravel_rust_authentication::social::{CANCELLED, EXPIRED, NOT_LINKED};
 use laravel_rust_authentication::two_factor::challenge;
 use laravel_rust_authentication::{
@@ -798,6 +799,140 @@ async fn a_first_password_is_set_after_confirming(app: Application) -> laravel::
         .json(json!({}))
         .await
         .assert_no_content();
+
+    Ok(())
+}
+
+/// Google and an open registration.
+async fn registration_open(app: &Application) -> laravel::Result<()> {
+    let methods = Methods::default()
+        .with_registration(true)
+        .with_social_login("google", SocialLogin::WithSecondFactor);
+
+    store_methods(app, methods).await
+}
+
+async fn create_account(app: &Application, waiting: &TestResponse, name: &str) -> TestResponse {
+    app.post("/register/social")
+        .with_cookies_from(waiting)
+        .json(json!({ "name": name }))
+        .await
+}
+
+#[laravel::test(app = create)]
+async fn someone_new_gets_an_account_after_saying_so(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    let mails = mail::fake();
+    registration_open(&app).await?;
+
+    let waiting = sign_in(&app).await;
+
+    waiting.assert_redirect_to("/register/social");
+    assert_eq!(User::query().count().await?, 0, "nothing is made without their word");
+    create_account(&app, &waiting, "").await.assert_invalid(&["name"]);
+    create_account(&app, &waiting, "A\u{202e}da")
+        .await
+        .assert_invalid(&["name"]);
+    let signed_in = create_account(&app, &waiting, "Ada Lovelace").await;
+    signed_in.assert_no_content();
+    app.get("/home")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_see("signed in as Ada Lovelace");
+
+    let ada = User::query().first().await?.expect("the account is there");
+    assert_eq!(ada.email, "ada@example.com");
+    assert_eq!(
+        kinds(ada.id).await?,
+        [Kind::Registered, Kind::IdentityLinked, Kind::SignedIn]
+    );
+    mails.assert_queued_where::<IdentityNotice>(|notice| notice.has_to("ada@example.com"));
+    // It has no password: its only link is its last way in.
+    let id = db::table(TABLE).value::<i64>("id").await?.unwrap_or_default();
+    let confirmed = confirm_with(&app, &signed_in, "google").await;
+    app.delete(format!("/profile/identities/{id}"))
+        .with_cookies_from(&confirmed)
+        .json(json!({}))
+        .await
+        .assert_invalid_messages(&[("identity", LAST_WAY_IN)]);
+    // And signs in with it from now on.
+    sign_in(&app).await.assert_redirect_to("/home");
+
+    Ok(())
+}
+
+// Whoever has an account with the address learns no more than anyone else.
+#[laravel::test(app = create)]
+async fn nobody_new_gets_an_account_that_may_not_have_one(app: Application) -> laravel::Result<()> {
+    let not_linked = NOT_LINKED.replace(":provider", "Google");
+    User::named("Ada").await?;
+
+    registration_open(&app).await?;
+    for nobody in [
+        person("1", "ada@example.com"),
+        Person::fake("1").name("Grace").unverified_email("grace@example.com"),
+        Person::fake("1").name("Grace"),
+    ] {
+        let _fake = social::fake().with("google", nobody);
+        let answer = sign_in(&app).await;
+        answer.assert_redirect_to("/login");
+        answer.assert_invalid_messages(&[("social", &not_linked)]);
+        create_account(&app, &answer, "Grace")
+            .await
+            .assert_invalid_messages(&[("name", EXPIRED)]);
+    }
+
+    let _fake = social::fake().with("google", person("1", "grace@example.com"));
+    offer(&app, "google", SocialLogin::Trusted).await?;
+    sign_in(&app).await.assert_redirect_to("/login");
+    app.post("/register/social")
+        .json(json!({ "name": "Grace" }))
+        .await
+        .assert_not_found();
+    assert_eq!(User::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn the_page_for_a_new_account_answers_for_ten_minutes_and_only_while_it_may(
+    app: Application,
+) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    registration_open(&app).await?;
+
+    let waiting = sign_in(&app).await;
+    app.travel(11.minutes());
+    create_account(&app, &waiting, "Ada")
+        .await
+        .assert_invalid_messages(&[("name", EXPIRED)]);
+
+    let waiting = sign_in(&app).await;
+    store_methods(&app, Methods::default().with_registration(true)).await?;
+    create_account(&app, &waiting, "Ada").await.assert_not_found();
+
+    registration_open(&app).await?;
+    let waiting = sign_in(&app).await;
+    User::named("Ada").await?;
+    create_account(&app, &waiting, "Ada")
+        .await
+        .assert_invalid_messages(&[("name", TAKEN)]);
+    assert_eq!(User::query().count().await?, 1);
+    assert_eq!(db::table(TABLE).count().await?, 0);
+
+    Ok(())
+}
+
+// Once the provider is switched off, "Forgot password" still leads in, and so does an administrator's link.
+#[laravel::test(app = create)]
+async fn an_account_without_a_password_gets_a_link_to_its_first(app: Application) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    let made = |app: &Application| app.command("authentication:first-password-link ada@example.com");
+    made(&app).await.assert_exit_code(1);
+
+    without_password(&ada).await?;
+
+    made(&app).await.assert_successful();
 
     Ok(())
 }

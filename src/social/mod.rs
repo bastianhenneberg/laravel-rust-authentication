@@ -10,6 +10,7 @@
 
 pub mod confirm;
 mod providers;
+pub mod sign_up;
 
 use laravel::auth::Auth;
 use laravel::auth::social::{self, Provider, User};
@@ -164,7 +165,7 @@ pub async fn store(
 
 /// `GET /auth/{provider}/callback`: where the provider sends the browser back to.
 ///
-/// It finishes what the browser left for. Signing in goes on to the account's second factor as after the password,
+/// It finishes what the browser left for. Someone new goes on to [`sign_up`] while registration is open. Signing in goes on to the account's second factor as after the password,
 /// unless the settings [trust](SocialLogin::Trusted) the provider; linking goes back to the page it started on. What
 /// goes wrong is said on that page, on `social`, for a browser never goes back to the provider for it.
 ///
@@ -205,8 +206,12 @@ pub async fn callback<U: AuthenticationUser>(
         Purpose::SignIn { remember } => {
             let stay = Stay::from_checkbox(remember);
             match sign_in::<U>(&user, stay, &auth, &session, &home, &request).await? {
-                Some(answer) => Ok(answer),
-                None => refuse(&request, &login_page::<U>()?, lang::get!(NOT_LINKED, provider = label)),
+                SignedIn::Answered(answer) => Ok(answer),
+                SignedIn::Unknown => match sign_up::offer::<U>(&user, stay, &session).await? {
+                    Some(page) => Ok(Redirect::to(page).into_response()),
+                    None => refuse(&request, &login_page::<U>()?, lang::get!(NOT_LINKED, provider = label)),
+                },
+                SignedIn::Refused => refuse(&request, &login_page::<U>()?, lang::get!(NOT_LINKED, provider = label)),
             }
         }
         Purpose::Link { user: started_by } => {
@@ -243,8 +248,17 @@ pub async fn callback<U: AuthenticationUser>(
     }
 }
 
-/// Signs in the account that `user` at the provider is linked to, or asks for its second factor; `None` when there is
-/// none that may sign in.
+/// How coming back to sign in ended.
+enum SignedIn {
+    /// The account is signed in, or asked for its second factor.
+    Answered(Response),
+    /// The account at the provider isn't linked to any here.
+    Unknown,
+    /// It is linked to one that may not sign in.
+    Refused,
+}
+
+/// Signs in the account that `user` at the provider is linked to, or asks for its second factor.
 async fn sign_in<U: AuthenticationUser>(
     user: &User,
     stay: Stay,
@@ -252,21 +266,21 @@ async fn sign_in<U: AuthenticationUser>(
     session: &Session,
     home: &Home,
     request: &Request,
-) -> laravel::Result<Option<Response>> {
+) -> laravel::Result<SignedIn> {
     let proven = Proven::of(user);
     let Some(identity) = records::find(&proven).await? else {
-        return Ok(None);
+        return Ok(SignedIn::Unknown);
     };
     let Some(owner) = U::find_by_id(identity.user_id).await? else {
-        return Ok(None);
+        return Ok(SignedIn::Refused);
     };
     let origin = Origin::of(request);
     if !owner.may_sign_in() {
         login::refused(&owner, &origin).await?;
-        return Ok(None);
+        return Ok(SignedIn::Refused);
     }
     if !records::used(identity.id, &proven).await? {
-        return Ok(None);
+        return Ok(SignedIn::Refused);
     }
     security_log::record(identity.user_id, Kind::IdentityUsed, &origin).await?;
 
@@ -277,7 +291,9 @@ async fn sign_in<U: AuthenticationUser>(
             .after_identity(identity.id)
             .ask(session, stay)?;
 
-        return Ok(Some(Redirect::to(two_factor::challenge::page()?).into_response()));
+        return Ok(SignedIn::Answered(
+            Redirect::to(two_factor::challenge::page()?).into_response(),
+        ));
     }
 
     // The provider proved who it is, as a link by mail or a passkey does: the lock on new devices holds up guessing of
@@ -287,7 +303,7 @@ async fn sign_in<U: AuthenticationUser>(
 
     sessions::signed_in(verified, auth, session, home, request, None)
         .await
-        .map(Some)
+        .map(SignedIn::Answered)
 }
 
 /// Whether the provider says how it signed the person in, in the claim `amr`, and names no second factor in it: `mfa`

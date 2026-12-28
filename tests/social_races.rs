@@ -15,6 +15,7 @@ use laravel::testing::prelude::*;
 use laravel::testing::{TestRequest, TestResponse};
 use laravel::time::Timestamp;
 use laravel_rust_authentication::identities::{LAST_WAY_IN, LINKED_ELSEWHERE};
+use laravel_rust_authentication::social::sign_up::TAKEN;
 use laravel_rust_authentication::{Methods, SocialLogin};
 use laravel_rust_support::sha256_hex;
 use own_database::OwnDatabase;
@@ -44,6 +45,22 @@ async fn with_ada(database: &str) -> laravel::Result<(Application, OwnDatabase, 
     let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
 
     Ok((app, database, ada, session))
+}
+
+/// Opens registration beside signing in with Google.
+async fn open_registration(app: &Application) -> laravel::Result<()> {
+    app.scope(async || {
+        let methods = Methods::default()
+            .with_registration(true)
+            .with_social_login("google", SocialLogin::WithSecondFactor);
+        db::table("features")
+            .filter(col("name").eq("authentication_methods"))
+            .update(values! { value: serde_json::to_string(&methods)? })
+            .await
+    })
+    .await?;
+
+    Ok(())
 }
 
 /// Links the account `subject` at Google to `user_id`, and gives the link's key.
@@ -225,6 +242,80 @@ async fn an_account_at_a_provider_linked_elsewhere_at_the_same_moment_is_refused
         .scope(async || db::table(TABLE).pluck::<i64>("user_id").await)
         .await?;
     assert_eq!(owners, [grace.id], "Ada {} got none", ada.id);
+
+    database.drop_now().await
+}
+
+// Two browsers with the same new person: each reads that the address is free, and one account comes of it.
+#[laravel::test(app = own_database::database_server)]
+async fn of_two_sign_ups_with_one_account_at_a_provider_one_is_made(_server: Application) -> laravel::Result<()> {
+    let (app, database, ..) = with_ada("social_two_sign_ups").await?;
+    let _fake = app
+        .scope(async || social::fake().with("google", Person::fake("9").verified_email("grace@example.com")))
+        .await;
+    open_registration(&app).await?;
+    let waiting = async || {
+        let left = app.post("/login/social/google").form(json!({})).await;
+        let waiting = app.get("/auth/google/callback").with_cookies_from(&left).await;
+        waiting.assert_redirect_to("/register/social");
+        waiting
+    };
+    let (one, other) = (waiting().await, waiting().await);
+    let sign_up = |waiting: &TestResponse| {
+        app.post("/register/social")
+            .with_cookies_from(waiting)
+            .json(json!({ "name": "Grace" }))
+    };
+    let made = AtomicBool::new(false);
+
+    // An account with the address that isn't there to be read yet, so both sign-ups wait at the unique index.
+    let elsewhere = app.scope(async || {
+        db::transaction(async |_| {
+            User::named("Grace").await?;
+            made.store(true, Ordering::SeqCst);
+            own_database::wait_for_lock_waits(2).await
+        })
+        .await
+    });
+    let once_made = async |request: TestRequest| {
+        until(&made).await;
+        request.await
+    };
+    let (elsewhere, one, other) = laravel::task::join!(elsewhere, once_made(sign_up(&one)), once_made(sign_up(&other)));
+    elsewhere?;
+
+    for answer in [one, other] {
+        answer.assert_invalid_messages(&[("name", TAKEN)]);
+    }
+    let accounts = app.scope(async || User::query().count().await).await?;
+    assert_eq!(accounts, 2, "Ada and the one Grace");
+    assert_eq!(app.scope(async || db::table(TABLE).count().await).await?, 0);
+
+    database.drop_now().await
+}
+
+#[laravel::test(app = own_database::database_server)]
+async fn of_two_sign_ups_at_once_one_signs_in(_server: Application) -> laravel::Result<()> {
+    let (app, database, ..) = with_ada("social_sign_ups_at_once").await?;
+    let _fake = app
+        .scope(async || social::fake().with("google", Person::fake("9").verified_email("grace@example.com")))
+        .await;
+    open_registration(&app).await?;
+    let sign_up = async || {
+        let left = app.post("/login/social/google").form(json!({})).await;
+        let waiting = app.get("/auth/google/callback").with_cookies_from(&left).await;
+        app.post("/register/social")
+            .with_cookies_from(&waiting)
+            .json(json!({ "name": "Grace" }))
+            .await
+    };
+
+    let (one, other) = laravel::task::join!(sign_up(), sign_up());
+
+    let mut statuses = [one.status().as_u16(), other.status().as_u16()];
+    statuses.sort_unstable();
+    assert!(matches!(statuses, [204, 422]), "{statuses:?}");
+    assert_eq!(app.scope(async || db::table(TABLE).count().await).await?, 1);
 
     database.drop_now().await
 }

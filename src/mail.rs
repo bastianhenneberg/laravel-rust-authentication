@@ -886,6 +886,8 @@ pub enum IdentityNews {
     Linked,
     /// It was unlinked.
     Unlinked,
+    /// The account was made with it.
+    Registered,
 }
 
 /// An account at a provider such as Google was linked to the account, or unlinked: the owner hears of both (NIST
@@ -929,6 +931,24 @@ impl Mailable for IdentityNotice {
                      with it, too.\n\n\
                      If it wasn't you, unlink it under Security in your profile, choose a new password and let someone \
                      know:"
+                ),
+            ),
+            (IdentityNews::Registered, Locale::German) => (
+                format!("Konto mit {provider} angelegt"),
+                format!(
+                    "Mit einem {provider}-Konto wurde gerade ein Konto mit deiner Adresse angelegt. Du meldest dich \
+                     mit {provider} an. Ein Passwort kannst du unter Sicherheit in deinem Profil festlegen.\n\n\
+                     Warst du das nicht, wähle über „Passwort vergessen“ ein Passwort, trenne das {provider}-Konto \
+                     unter Sicherheit und melde dich:"
+                ),
+            ),
+            (IdentityNews::Registered, Locale::English) => (
+                format!("Account created with {provider}"),
+                format!(
+                    "An account with your address was just created with a {provider} account. You sign in with \
+                     {provider}. You can choose a password under Security in your profile.\n\n\
+                     If it wasn't you, choose a password with \"Forgot password\", unlink the {provider} account under \
+                     Security and let someone know:"
                 ),
             ),
             (IdentityNews::Unlinked, Locale::German) => (

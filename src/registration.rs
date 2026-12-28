@@ -245,7 +245,7 @@ pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmati
         if taken == 0 || U::find_by_email(&email).await?.is_some() {
             invalid!(password => lang::get!(NOT_CONFIRMED));
         }
-        db::table(TABLE).filter(col("email").eq(&address)).delete().await?;
+        drop_waiting(&email).await?;
         let user = U::register(SignUp {
             name,
             email,
@@ -332,6 +332,16 @@ async fn keep(
     Ok(())
 }
 
-async fn open() -> laravel::Result<()> {
+/// Drops the sign-ups that wait for `email`, which gets its account now.
+pub(crate) async fn drop_waiting(email: &EmailAddress) -> laravel::Result<()> {
+    db::table(TABLE)
+        .filter(col("email").eq(email.as_str()))
+        .delete()
+        .await?;
+
+    Ok(())
+}
+
+pub(crate) async fn open() -> laravel::Result<()> {
     laravel::abort_unless(Methods::in_effect().await?.registration(), 404)
 }
