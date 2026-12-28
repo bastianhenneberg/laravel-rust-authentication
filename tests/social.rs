@@ -266,6 +266,22 @@ async fn the_same_key_in_another_microsoft_tenant_signs_nobody_in(app: Applicati
     Ok(())
 }
 
+// An office sends many people's sign-ins from one address.
+#[laravel::test(app = create)]
+async fn thirty_people_of_one_network_leave_for_a_provider_in_a_minute(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let leave = || app.post("/login/social/google").json(json!({}));
+
+    for _ in 0..30 {
+        leave().await.assert_ok();
+    }
+    leave().await.assert_too_many_requests();
+
+    Ok(())
+}
+
 #[laravel::test(app = create)]
 async fn an_account_that_may_not_sign_in_gets_the_same_answer(app: Application) -> laravel::Result<()> {
     let _fake = social::fake().with("google", person("1", "ada@example.com"));
@@ -890,6 +906,22 @@ async fn someone_new_gets_an_account_after_saying_so(app: Application) -> larave
         .assert_invalid_messages(&[("identity", LAST_WAY_IN)]);
     // And signs in with it from now on.
     sign_in(&app).await.assert_redirect_to("/home");
+
+    Ok(())
+}
+
+// An office sends many people's sign-ups from one address.
+#[laravel::test(app = create)]
+async fn seven_people_of_one_network_sign_up_in_a_minute(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    registration_open(&app).await?;
+
+    for number in 1..=7 {
+        let newcomer = person(&number.to_string(), &format!("ada{number}@example.com"));
+        let _fake = social::fake().with("google", newcomer);
+        let waiting = sign_in(&app).await;
+        create_account(&app, &waiting, "Ada").await.assert_no_content();
+    }
 
     Ok(())
 }

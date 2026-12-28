@@ -171,6 +171,14 @@ pub(crate) async fn client(request: &Request, what: &str, subject: &str) -> lara
         return Ok(Some(throttled));
     }
 
+    network(request, what).await
+}
+
+/// Counts a request of `what` from the client of `request` that names nobody yet: 30 a minute, as an office or a shared
+/// network sends many people's requests from one.
+pub(crate) async fn network(request: &Request, what: &str) -> laravel::Result<Option<Throttled>> {
+    let client = request.ip_network();
+
     take(&format!("authentication:{what}:{client}"), CLIENT_ALL_PER_MINUTE).await
 }
 

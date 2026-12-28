@@ -171,7 +171,7 @@ pub async fn store(
 ) -> laravel::Result<Response> {
     ensure_offered(&provider).await?;
     let request = sign_in.request();
-    if let Some(throttled) = throttle::client(request, "social-login", "").await? {
+    if let Some(throttled) = throttle::network(request, "social-login").await? {
         return throttle::refuse(request, "social", throttled, TooMany::SignIns);
     }
 

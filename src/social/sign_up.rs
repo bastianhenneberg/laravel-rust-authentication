@@ -197,12 +197,12 @@ pub async fn store<U: AuthenticationUser>(
 ) -> laravel::Result<Response> {
     registration::open().await?;
     let request = input.request();
-    if let Some(throttled) = throttle::client(request, "register", "").await? {
-        return throttle::refuse(request, "name", throttled, TooMany::Requests);
-    }
     let Some(waiting) = Waiting::of(&session) else {
         invalid!(name => lang::get!(EXPIRED));
     };
+    if let Some(throttled) = throttle::client(request, "register", waiting.email.as_str()).await? {
+        return throttle::refuse(request, "name", throttled, TooMany::Requests);
+    }
     ensure_offered(&waiting.proven.provider).await?;
     let origin = Origin::of(request);
 
