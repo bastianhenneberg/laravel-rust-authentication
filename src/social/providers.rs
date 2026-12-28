@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use laravel::auth::social::User;
+use laravel::auth::social::{Provider, User};
 use laravel::cookie::SameSite;
 #[cfg(feature = "ui")]
 use serde::Serialize;
+use serde_json::Value;
 
 use laravel_rust_support::sha256_hex;
 
@@ -135,22 +136,34 @@ impl Proven {
 
         Self {
             provider: provider.to_owned(),
-            subject_hash: subject_hash(provider, &user.id),
+            subject_hash: subject_hash(user),
             shown_as: shown_as.map(shown),
         }
     }
 }
 
-/// The key of a person at `provider`, as SHA-256: only the provider and its key for the person tell them apart, never
+/// The key of a person at a provider, as SHA-256: only the provider and its key for the person tell them apart, never
 /// an address (`OpenID` Connect Core §5.7, OWASP ASVS 6.8.1).
+fn subject_hash(user: &User) -> String {
+    sha256_hex(serde_json::json!([user.provider, issuer(user), user.id]).to_string())
+}
+
+/// Who gave out the person's key, where one provider stands for several that each give out their own.
 ///
 /// GitHub counts the accounts of every server from one, so an account of a company's own server never stands for the
-/// one with the same number on github.com.
-fn subject_hash(provider: &str, subject: &str) -> String {
-    let server = laravel::config().social.github_url.trim_end_matches('/').to_owned();
-    let server = (provider == "github" && server != GITHUB).then_some(server);
+/// one with the same number on github.com. Each Microsoft tenant is an issuer of its own, and Microsoft names the
+/// tenant and the object ID together as the key of a person.
+fn issuer(user: &User) -> Option<String> {
+    if user.provider == Provider::GITHUB {
+        let config = laravel::config();
+        let server = config.social.github_url.trim_end_matches('/');
+        return (server != GITHUB).then(|| server.to_owned());
+    }
+    if user.provider == Provider::MICROSOFT {
+        return user.raw.get("tid").and_then(Value::as_str).map(str::to_owned);
+    }
 
-    sha256_hex(serde_json::json!([provider, server, subject]).to_string())
+    None
 }
 
 /// What a provider says about an account, fit to be stored and shown: without control characters, 255 at most.

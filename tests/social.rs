@@ -237,6 +237,35 @@ async fn the_same_key_at_another_provider_signs_nobody_in(app: Application) -> l
     Ok(())
 }
 
+// Each Microsoft tenant gives out its own keys: the same one of another tenant is another person.
+#[laravel::test(app = create)]
+async fn the_same_key_in_another_microsoft_tenant_signs_nobody_in(app: Application) -> laravel::Result<()> {
+    offer(&app, "microsoft", SocialLogin::WithSecondFactor).await?;
+    User::named("Ada").await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    let of_tenant = |tenant: &str| person("1", "ada@example.com").raw(json!({ "tid": tenant, "oid": "1" }));
+
+    let own = social::fake().with("microsoft", of_tenant("a"));
+    let left = app
+        .post("/profile/identities")
+        .with_cookies_from(&session)
+        .from("/profile/security")
+        .form(json!({ "provider": "microsoft" }))
+        .await;
+    back_from(&app, "microsoft", &left)
+        .await
+        .assert_redirect_to("/profile/security");
+    drop(own);
+
+    for (tenant, page) in [("b", "/login"), ("a", "/home")] {
+        let _fake = social::fake().with("microsoft", of_tenant(tenant));
+        let left = app.post("/login/social/microsoft").form(json!({})).await;
+        back_from(&app, "microsoft", &left).await.assert_redirect_to(page);
+    }
+
+    Ok(())
+}
+
 #[laravel::test(app = create)]
 async fn an_account_that_may_not_sign_in_gets_the_same_answer(app: Application) -> laravel::Result<()> {
     let _fake = social::fake().with("google", person("1", "ada@example.com"));
