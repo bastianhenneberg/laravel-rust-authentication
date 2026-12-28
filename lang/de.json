@@ -51,7 +51,7 @@
     "At most 10 accounts can be linked. Unlink one first.": "Höchstens 10 Konten lassen sich verknüpfen. Trenne zuerst eines.",
     "This is the last way to sign in to this account. Set a password first.": "Das ist der letzte Weg, sich bei diesem Konto anzumelden. Lege zuerst ein Passwort fest.",
     "This :provider account isn't linked to an account here. Sign in another way and link it under Security.": "Dieses :provider-Konto ist hier mit keinem Konto verknüpft. Melde dich anders an und verknüpfe es unter Sicherheit.",
-    "You cancelled at :provider. Nothing was changed.": "Du hast bei :provider abgebrochen. Es wurde nichts geändert.",
+    "You canceled at :provider. Nothing was changed.": "Du hast bei :provider abgebrochen. Es wurde nichts geändert.",
     "That took too long, or was started in another browser. Please try again.": "Das hat zu lange gedauert oder wurde in einem anderen Browser begonnen. Versuche es noch einmal.",
     ":provider didn't answer as expected. Please try again.": ":provider hat nicht wie erwartet geantwortet. Versuche es noch einmal.",
     "Signing in with :provider needs its client ID and secret: set :prefix_CLIENT_ID and :prefix_CLIENT_SECRET.": "Die Anmeldung mit :provider braucht Client-ID und Geheimnis: Setze :prefix_CLIENT_ID und :prefix_CLIENT_SECRET.",

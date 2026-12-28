@@ -1,7 +1,7 @@
 # Laravel Rust Authentication
 
 Anmeldung für Anwendungen mit [Laravel for Rust](https://github.com/laravel/rust-framework): Passwörter, ein zweiter
-Faktor, Passkeys und Links per Mail, mit Seiten oder als JSON.
+Faktor, Passkeys, Links per Mail und Anbieter wie Google, mit Seiten oder als JSON.
 
 Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und befürwortet es nicht.
 
@@ -18,6 +18,8 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und be
   Registrierung bestätigt die Adresse, bevor ein Konto entsteht.
 - **Ein zweiter Faktor**: eine Authenticator-App mit Ersatzcodes oder Passkeys (WebAuthn), die auch allein anmelden.
 - **Anmelde-Links und Codes per Mail**, für die Konten, die die Installation zulässt.
+- **Anmelden mit Google, GitHub, Microsoft** oder einem eigenen Anbieter, jeder in den Einstellungen einzuschalten. Ein
+  Konto verknüpft sein angemeldeter Inhaber, nie eine gleiche Adresse, und sein zweiter Faktor wird weiter abgefragt.
 - **Sudo**: die Anmeldung noch einmal, das Passwort und, wo es einen gibt, ein Code, bevor sich ändert, was das Konto
   schützt.
 - **Gemerkte Browser**, ein Cookie je Browser; ein kopiertes Cookie meldet das Konto überall ab.
@@ -87,7 +89,9 @@ Passwort-Reset und dem Hashing des Frameworks auf, ersetzt aber vier Teile mit A
   Anwendung, deren Konten den zweiten Faktor des Frameworks nutzen, zieht sie zuerst um; die Migration steht in der
   Anleitung.
 - **Sudo.** `RequirePassword` des Frameworks fragt das Passwort ab. Sudo in diesem Paket fragt die ganze Anmeldung noch
-  einmal ab, das Passwort und bei einem Konto mit zweitem Faktor einen Code oder einen Passkey.
+  einmal ab, das Passwort und bei einem Konto mit zweitem Faktor einen Code oder einen Passkey. Ein Konto ohne Passwort
+  meldet sich noch einmal bei seinem Anbieter an; Google und GitHub lassen es dort womöglich ohne Nachfrage durch. Die
+  Anleitung nennt das als Abweichung.
 
 Nur für Passkeys, ohne den Rest, nimm das Community-Paket
 [`laravel-rust-passkeys`](https://crates.io/crates/laravel-rust-passkeys). Für eine Liste der Geräte mit einem

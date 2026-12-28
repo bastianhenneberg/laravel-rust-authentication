@@ -4,6 +4,48 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## 0.23.0 – 2026-12-28
+
+People sign in with a provider such as Google, GitHub or Microsoft, once the super admin switches it on and they linked
+their account there. Nothing changes for an application that leaves the providers off.
+
+### Added
+
+- Signing in with a provider, on top of the framework's `laravel::auth::social`: `POST /login/social/{provider}` and
+  `GET /auth/{provider}/callback`. Only a linked account signs in, never one with an equal address, and its second
+  factor is asked for unless the settings trust the provider. The setting is `Methods::with_social_login` with
+  `SocialLogin`, off for every provider until it is switched on.
+- Linked accounts: `GET` and `POST /identities` and `DELETE /identities/{identity}` among `account_routes`,
+  `identities::of`, and with the `mcp` feature `identities::unlink_by_token`. Linking and unlinking need sudo, are
+  logged, mail the owner and dispatch `IdentityLinked` and `IdentityUnlinked`. The last way to sign in stays.
+- Signing up with a provider while registration is open, after a page that asks: `GET` and `POST /register/social`.
+- An account without a password confirms who it is at its provider, with `POST /confirm-password/social/{provider}` and
+  `POST /confirm-password/code`. The guide names what this deviates from.
+- `AuthenticationServiceProvider::social_provider` names a provider of the application's own.
+- With `ui`, the page `RegisterSocial`, the buttons on the login and the sign-up, the linked accounts on the security
+  page, and a choice for each provider in the settings.
+
+### Changed
+
+- **Breaking:** `Methods` is no longer `Copy`, as it holds a choice for each provider, and its `with_…` methods are no
+  longer `const`.
+- A link to a first password also goes to an account that signed up with a provider and has no password.
+- The last passkey of an account that has no other way to sign in can't be removed.
+- The mail about a new password names the providers whose accounts are still linked.
+- The JSON of `Methods`, and of the event `SettingsChanged`, has a new key `social`.
+
+### Upgrading
+
+- Run `laravel migrate`: a table `authentication_identities` and a column on `authentication_accounts` are new.
+- Where the application used a `Methods` after handing it on, write `methods.clone()`; the compiler shows each place.
+- A `const` built with the `with_…` methods becomes a function.
+- With `ui`, run `laravel authentication:ui` and `laravel wayfinder:generate`. A page of the application's own that
+  renders `ConfirmAccess` gets the new fields from `Confirmation::of`.
+- Without `ui`, serve `/register/social` before switching a provider on while registration is open.
+- An audit log that lists the settings should name the new key `social`.
+- To offer a provider, set its client ID and secret, such as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, enter
+  `{APP_URL}/auth/google/callback` at the provider, and switch it on in the settings.
+
 ## 0.22.0 – 2026-12-27
 
 The package runs on laravel-rust 0.7, checks the sessions an application lets into its `api` routes, and refuses to

@@ -42,7 +42,7 @@ pub const NOT_LINKED: &str =
     "This :provider account isn't linked to an account here. Sign in another way and link it under Security.";
 
 /// The message for whoever pressed "cancel" at the provider.
-pub const CANCELLED: &str = "You cancelled at :provider. Nothing was changed.";
+pub const CANCELED: &str = "You canceled at :provider. Nothing was changed.";
 
 /// The message for a way back from the provider that this browser didn't start, or started over ten minutes ago.
 pub const EXPIRED: &str = "That took too long, or was started in another browser. Please try again.";
@@ -209,7 +209,7 @@ pub async fn callback<U: AuthenticationUser>(
     // Asked even without a journey, so the framework's own note of it is used up as well.
     let user = match social::user(provider.clone()).await {
         Ok(user) => user,
-        Err(social::Error::Denied) => return refuse(&request, &back, lang::get!(CANCELLED, provider = label)),
+        Err(social::Error::Denied) => return refuse(&request, &back, lang::get!(CANCELED, provider = label)),
         Err(social::Error::InvalidState) => return refuse(&request, &back, lang::get!(EXPIRED)),
         Err(error @ social::Error::Provider(_)) => {
             tracing::warn!(%provider, %error, "A provider's answer to a sign-in can't be used.");

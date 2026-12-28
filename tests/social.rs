@@ -17,7 +17,7 @@ use laravel_rust_authentication::identities::{self, LAST_WAY_IN, LINKED_ELSEWHER
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::social::confirm::{NOT_FRESH, NOT_YOURS};
 use laravel_rust_authentication::social::sign_up::TAKEN;
-use laravel_rust_authentication::social::{CANCELLED, EXPIRED, NOT_LINKED};
+use laravel_rust_authentication::social::{CANCELED, EXPIRED, NOT_LINKED};
 use laravel_rust_authentication::two_factor::challenge;
 use laravel_rust_authentication::{
     IdentityNotice, Loosening, Methods, PasswordChangedNotice, SocialLogin, TwoFactor, sudo,
@@ -260,7 +260,7 @@ async fn whoever_cancels_or_never_left_learns_it_on_the_login(app: Application) 
     let denied = social::fake().denied("google");
     let answer = sign_in(&app).await;
     answer.assert_redirect_to("/login");
-    answer.assert_invalid_messages(&[("social", &CANCELLED.replace(":provider", "Google"))]);
+    answer.assert_invalid_messages(&[("social", &CANCELED.replace(":provider", "Google"))]);
     drop(denied);
 
     let _fake = social::fake().with("google", person("1", "ada@example.com"));
@@ -671,6 +671,10 @@ async fn an_account_with_a_password_confirms_with_that(app: Application) -> lara
 
     confirm("google").await.assert_not_found();
     without_password(&ada).await?;
+    let both = Methods::default()
+        .with_social_login("google", SocialLogin::WithSecondFactor)
+        .with_social_login("microsoft", SocialLogin::WithSecondFactor);
+    store_methods(&app, both).await?;
     confirm("microsoft").await.assert_not_found();
     confirm("google").await.assert_ok();
     app.post("/profile/confirm-password/social/google")
@@ -1069,6 +1073,194 @@ async fn the_security_page_lists_the_linked_accounts_for_a_query_or_two(app: App
         .equals("confirmation.providers.0.name", "Google")
         .equals("confirmation.code", json!(null));
     assert_eq!(about_links(&queries), 2, "{queries:#?}");
+
+    Ok(())
+}
+
+// Whoever signs in meanwhile in the same browser didn't ask to be confirmed.
+#[laravel::test(app = create)]
+async fn a_confirmation_started_by_another_account_confirms_nobody(app: Application) -> laravel::Result<()> {
+    let fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let (_, session) = passwordless(&app).await?;
+    let grace = User::named("Grace").await?;
+    linked(&app, grace.id, "google", "2").await?;
+    let left = app
+        .post("/profile/confirm-password/social/google")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await;
+    left.assert_ok();
+    let signed_in = app
+        .post("/login")
+        .with_cookies_from(&left)
+        .json(json!({ "email": "grace@example.com", "password": PASSWORD }))
+        .await;
+    drop(fake);
+    let _fake = social::fake().with("google", person("2", "grace@example.com"));
+
+    let back = back_from(&app, "google", &signed_in).await;
+
+    back.assert_redirect_to("/login");
+    back.assert_invalid_messages(&[("social", EXPIRED)]);
+    assert!(!has_sudo(&app, &back).await);
+
+    Ok(())
+}
+
+// Else the account the browser remembers would be signed in, and logged, on the way to signing in to another one.
+#[laravel::test(app = create)]
+async fn a_remembered_browser_that_signs_in_with_a_provider_is_not_signed_in_twice(
+    app: Application,
+) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "grace@example.com"));
+    registration_open(&app).await?;
+    let ada = User::named("Ada").await?;
+    let remembered = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD, "remember": true }))
+        .await;
+    let left = app.post("/login/social/google").form(json!({})).await;
+
+    let waiting = app
+        .get("/auth/google/callback")
+        .with_cookies_from(&remembered)
+        .with_cookies_from(&left)
+        .await;
+    waiting.assert_redirect_to("/register/social");
+    app.post("/register/social")
+        .with_cookies_from(&remembered)
+        .with_cookies_from(&waiting)
+        .json(json!({ "name": "Grace" }))
+        .await
+        .assert_no_content();
+
+    assert_eq!(kinds(ada.id).await?, [Kind::SignedIn]);
+
+    Ok(())
+}
+
+fn with_a_github_of_its_own() -> Application {
+    common::configure()
+        .with_envs([
+            ("FEATURE_STORE", "database"),
+            ("GITHUB_URL", "https://git.example.com/"),
+            ("GITHUB_CLIENT_ID", "github-id"),
+            ("GITHUB_CLIENT_SECRET", "github-secret"),
+        ])
+        .create()
+}
+
+// Every GitHub server counts its accounts from one: number 1 there is someone else than number 1 on github.com.
+#[laravel::test(app = with_a_github_of_its_own)]
+async fn a_number_at_another_github_server_signs_nobody_in(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("github", person("1", "ada@example.com"));
+    offer(&app, "github", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    linked(&app, ada.id, "github", "1").await?;
+
+    let left = app.post("/login/social/github").form(json!({})).await;
+    back_from(&app, "github", &left).await.assert_redirect_to("/login");
+
+    Ok(())
+}
+
+fn with_strict_cookies() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database"), ("SESSION_SAME_SITE", "strict")])
+        .with_envs(CREDENTIALS)
+        .create()
+}
+
+// The browser would come back without the session it left with, and nobody would ever get in.
+#[laravel::test(app = with_strict_cookies)]
+async fn no_provider_is_offered_while_the_sessions_cookie_is_strict(app: Application) -> laravel::Result<()> {
+    offer(&app, "google", SocialLogin::Trusted).await?;
+
+    app.post("/login/social/google")
+        .json(json!({}))
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+fn with_sessions_in_the_database() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database"), ("SESSION_DRIVER", "database")])
+        .with_envs(CREDENTIALS)
+        .create()
+}
+
+// Whoever signed in with the account that is unlinked is out, in every browser but this one.
+#[laravel::test(app = with_sessions_in_the_database)]
+async fn unlinking_ends_what_the_linked_account_opened(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    let id = linked(&app, ada.id, "google", "1").await?;
+    let left = app.post("/login/social/google").form(json!({ "remember": true })).await;
+    let elsewhere = back_from(&app, "google", &left).await;
+    elsewhere.assert_redirect_to("/home");
+    let here = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    let devices = async || {
+        let listed = app.get("/profile/devices").with_cookies_from(&here).await;
+        let count = |list: &str| listed.json()[list].as_array().map(Vec::len);
+        (count("sessions"), count("remembered"))
+    };
+    assert_eq!(devices().await, (Some(2), Some(1)));
+
+    app.delete(format!("/profile/identities/{id}"))
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    assert_eq!(devices().await, (Some(1), Some(0)));
+    app.get("/home")
+        .with_cookies_from(&elsewhere)
+        .await
+        .assert_dont_see("signed in as Ada");
+
+    Ok(())
+}
+
+/// Where a browser that posts to `path` is sent, without a provider's stand-in.
+async fn way_to(app: &Application, path: &str, session: &TestResponse, input: serde_json::Value) -> String {
+    let left = app.post(path).with_cookies_from(session).json(input).await;
+    left.assert_ok();
+
+    left.json()["redirect"].as_str().unwrap_or_default().to_owned()
+}
+
+// Nobody links whichever account the browser happens to be signed in to, and Microsoft asks for the sign-in again.
+#[laravel::test(app = create)]
+async fn the_providers_are_asked_for_the_account_or_a_new_sign_in(app: Application) -> laravel::Result<()> {
+    let both = Methods::default()
+        .with_social_login("google", SocialLogin::WithSecondFactor)
+        .with_social_login("microsoft", SocialLogin::WithSecondFactor);
+    store_methods(&app, both).await?;
+    let ada = User::named("Ada").await?;
+    linked(&app, ada.id, "google", "1").await?;
+    linked(&app, ada.id, "microsoft", "1").await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+
+    let sign_in = way_to(&app, "/login/social/google", &session, json!({})).await;
+    assert!(sign_in.starts_with("https://accounts.google.com/") && !sign_in.contains("prompt="));
+    let link = way_to(
+        &app,
+        "/profile/identities",
+        &session,
+        json!({ "provider": "microsoft" }),
+    )
+    .await;
+    assert!(link.contains("prompt=select_account"), "{link}");
+
+    without_password(&ada).await?;
+    let google = way_to(&app, "/profile/confirm-password/social/google", &session, json!({})).await;
+    assert!(google.contains("prompt=select_account"), "{google}");
+    let microsoft = way_to(&app, "/profile/confirm-password/social/microsoft", &session, json!({})).await;
+    assert!(microsoft.contains("prompt=login"), "{microsoft}");
 
     Ok(())
 }

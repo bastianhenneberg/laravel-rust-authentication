@@ -1,7 +1,7 @@
 # Laravel Rust Authentication
 
 Sign-in for [Laravel for Rust](https://github.com/laravel/rust-framework) applications: passwords, a second factor,
-passkeys and links by mail, with pages or as JSON.
+passkeys, links by mail and providers such as Google, with pages or as JSON.
 
 This is a community package. It is not made, maintained or endorsed by Laravel.
 
@@ -18,6 +18,8 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
   confirms the address before an account exists.
 - **A second factor**: an authenticator app with recovery codes, or passkeys (WebAuthn), which also sign in alone.
 - **Sign-in links and codes by mail**, for accounts the installation allows.
+- **Signing in with Google, GitHub, Microsoft** or a provider of your own, each switched on in the settings. An account
+  is linked by its signed-in owner, never by an equal address, and its second factor is still asked for.
 - **Sudo**: the sign-in asked again, the password and, where there is one, a code, before a change to what protects
   the account.
 - **Remembered browsers**, one cookie per browser; a copied cookie signs the account out everywhere.
@@ -84,7 +86,8 @@ and hashing, but replaces four parts on purpose:
   password and after a link from a mail alike, and spends a factor after 100 wrong codes. An application whose accounts
   use the framework's second factor moves them over first; the guide has the migration.
 - **Sudo.** The framework's `RequirePassword` asks for the password. The package's sudo asks for the whole sign-in again,
-  the password and, for an account with a second factor, a code or a passkey.
+  the password and, for an account with a second factor, a code or a passkey. An account without a password signs in at
+  its provider again; Google and GitHub may let it through there without asking, which the guide names as a deviation.
 
 For passkeys alone, without the rest, take the community package
 [`laravel-rust-passkeys`](https://crates.io/crates/laravel-rust-passkeys). For a list of devices with a remember token

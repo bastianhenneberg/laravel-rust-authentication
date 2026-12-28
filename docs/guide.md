@@ -18,7 +18,7 @@
 | `passkeys` | yes | Passkeys, through `webauthn-rs`, which brings five crates under MPL-2.0 (see [Licenses of dependencies](#licenses-of-dependencies)). Without it the package has no passkey routes, the pages show none, the settings can't switch them on, and a passkey left from a build with them counts for nothing. Its tables stay, so switching the feature off or on needs no migration and loses nothing. |
 | `ui` | no | The pages for signing in, the account's security and the settings, rendered with Inertia, and `laravel authentication:ui`. Without it the same routes answer JSON. |
 | `typescript` | no | `ts_rs::TS` for the types the routes answer with, prefixed `Authentication`, for an application that writes its own pages against the JSON. `ui` brings it along. |
-| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.16: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. |
+| `mcp` | no | `ManageProof::by_token`, for an application that offers MCP with `laravel-rust-mcp-access` 0.16: a manager's token that may write sends a link to a first password, as their sudo does in the browser. Loosening a sign-in setting stays in the browser. And `identities::unlink_by_token`: such a token unlinks one of its owner's own accounts at a provider. |
 | `testing` | no | For the application's tests, in its `[dev-dependencies]`: `AuthenticationServiceProvider::fake_breach_service`, a Have I Been Pwned that knows no password, `testing::breach_service` and `testing::breached` for a test that needs a hit or an outage, and the security log's stored entries as `security_log::SecurityEvent`, which the application itself only reads through `security_log::visible`. What it brings serves tests only and may change in any release, outside semantic versioning. |
 
 # 1. Install
@@ -561,6 +561,35 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   answer, so that entry can't be lost. What no binding stops is someone who asks for a link to another's address and
   gets them to read out the code: the mail says to type it only on the application's host, where one just asked, and to
   tell it to no one, and a second factor still follows. Wrong codes, the stop and signing in with a code are logged.
+- **Signing in with a provider**, such as Google, GitHub or Microsoft, on top of the framework's
+  `laravel::auth::social`, which keeps the way there and back safe (`state`, PKCE, `nonce`). Every provider is off
+  until the super admin switches it on, and only one with a client ID and secret can be: `GOOGLE_CLIENT_ID` and
+  `GOOGLE_CLIENT_SECRET`, and so on, with `{APP_URL}/auth/google/callback` as the address to come back to. It needs
+  `SESSION_SAME_SITE=lax`, the default: a strict cookie stays out on the way back. Name a provider of your own with
+  `social_provider("acme", "Acme")` on the service provider, besides registering it with the framework.
+  - `POST /login/social/{provider}` sends the browser there, and `GET /auth/{provider}/callback` takes it back. It
+    signs in only the account that linked the one there, found by the provider's own key for the person, which is
+    stored as a hash. An equal address opens nothing: a provider may check addresses badly, and an address may change
+    hands (`OpenID` Connect Core §5.7, OWASP ASVS 6.8.1). Whoever has no linked account gets the same answer whether the
+    address has an account here or not.
+  - The provider takes the password's place. With `SocialLogin::WithSecondFactor` the account's second factor is asked
+    for after it; with `SocialLogin::Trusted` it isn't, unless the provider says in `amr` how the person signed in and
+    names no second factor (OWASP ASVS 6.8.4, RFC 8176). Switching a provider on and trusting it need sudo and are
+    logged.
+  - Among `account_routes`, `GET /identities` lists the linked accounts, `POST /identities` links one after sudo (NIST
+    SP 800-63C-4 §3.8.1), at most 10, and `DELETE /identities/{identity}` unlinks one after sudo, which signs out
+    every other browser. The last way to sign in stays: the only linked account of someone without a password, and
+    their only passkey. Both are logged, dispatch `IdentityLinked` and `IdentityUnlinked`, and mail the owner. A new
+    password leaves the linked accounts, and its mail names them. With the `mcp` feature,
+    `identities::unlink_by_token` lets a tool unlink the caller's own; linking stays in the browser.
+  - While registration is open, someone new whose address the provider checked, and no account has, comes to
+    `/register/social`, which asks whether they want an account; `POST /register/social` makes it. It has no password
+    until it chooses one: `users.password` holds the hash of a random one nobody knows. Without the `ui` feature,
+    serve the page yourself with what `GET /register/social/waiting` gives.
+  - An account without a password confirms who it is at a provider it is linked at, with `POST
+    /confirm-password/social/{provider}`, and types its code at `POST /confirm-password/code` when it has a second
+    factor. Microsoft is asked for a new sign-in and the time it names is checked; see [Standards and
+    deviations](#standards-and-deviations) for the others.
 - **Passkeys** (WebAuthn Level 3), with the `passkeys` feature (on by default), while the settings switch them on and
   `APP_URL` is HTTPS with a domain name, or localhost while developing. An account adds one in its security page after
   sudo, with a name of its choosing, at most 20; renames it any time and removes it after sudo, which signs out its
@@ -582,13 +611,13 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   else, as `uses_passkey_elsewhere` says, isn't forgotten: the page says it isn't for signing in, and the password
   manager hears nothing.
 - **A first password.** For an account an administrator created, `passwords::send_first_password_link` mails a link in
-  the application's own mail. It takes a `ManageProof`: the administrator may look after this account, as for resetting
-  a second factor, and confirmed who they are, with `ManageProof::confirmed` from their `Sudo`, or, with the
-  `mcp` feature, with `ManageProof::by_token` from an MCP call whose token is their own and may write in the
-  area. An agent that calls through an entrance has no token and gets no proof, whoever it acts as. The log notes who
-  sent it and the token. It is a reset link to the same page, and it works while resetting is switched off, for an
-  account whose `awaits_first_password` says yes. It shares the window of reset links: one per account in 15 minutes,
-  and the answer says how long to wait.
+  the application's own mail. It takes a `ManageProof`: the administrator may look after this account, as for
+  resetting a second factor, and confirmed who they are, with `ManageProof::confirmed` from their `Sudo`, or, with the
+  `mcp` feature, with `ManageProof::by_token` from an MCP call whose token is their own and may write in the area. An
+  agent that calls through an entrance has no token and gets no proof, whoever it acts as. The log notes who sent it
+  and the token. It is a reset link to the same page, and it works while resetting is switched off, for an account
+  whose `awaits_first_password` says yes, or that signed up with a provider and has no password. It shares the window
+  of reset links: one per account in 15 minutes, and the answer says how long to wait.
 - **A first password from the console**, for the first account of a new installation, when there is no administrator
   yet to send a link, or when mail doesn't go out. `passwords::first_password_link_at_console` makes the link for an
   application's own command, such as one that creates the account; it takes the command's `Console`, so no request can
@@ -741,6 +770,10 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   when the application starts.
 - A session ended from elsewhere, by `revoke_everything` or a stolen remember cookie, leaves the key of its history in
   that browser until the tab is closed: no answer goes to that browser to drop it. Its next request signs it out.
+- An account unlinked, or a provider switched off, in the instant between the last look at the link and the new session
+  still signs that one browser in; the list of devices shows it. Any sign-in after that is refused.
+- Whoever takes over someone's account at a provider signs in here with it, as with their mailbox. A second factor that
+  is asked for after the provider keeps them out.
 - A passkey's challenge waits in the session and is taken out with its answer, so it works once among requests one
   after another. Two answers to it at the same moment can both find it; the stored counter, which only goes up in one
   update, still lets only one of them through for a passkey that counts. One that counts nothing, as synced passkeys
@@ -766,8 +799,14 @@ multi-factor authentication) only with `TwoFactor::Required`, or for those who m
 | NIST SP 800-63B-4 §3.1.3.1, ASVS 6.3.6 (level 3): mail is no factor | Only while the super admin lets sign-in links sign in everyone (default: only accounts with a second factor) | As strong as a reset link; choosing it needs sudo and is logged |
 | WebAuthn Level 3 §7.1 step 21: attestation checked | `none`, no vendor list | Synced passkeys of the big password managers carry none; NIST SP 800-63B-4 §3.2.4 asks for it only in federal enterprise systems, and Appendix B lets syncable ones do without |
 | ASVS 6.5.5: out-of-band codes at most 10 minutes | Only while more than 10 minutes are chosen for sign-in links (default 10, at most 15) | Mail can be slow; choosing it needs sudo and is logged |
+| ASVS 6.8.2 (level 2): the signature of an assertion always checked | The framework reads the ID token of Google and Microsoft from their token endpoint, over TLS, without checking its signature | `OpenID` Connect Core §3.1.3.7 allows it for a token that comes straight from the issuer |
+| ASVS 7.5.1 (level 2): full authentication again before changing what protects the account | An account without a password confirms at its provider, which may let it through without asking again: Google and GitHub have no request for a new sign-in, only for choosing the account. A code follows when the account has a second factor. Microsoft is asked for a new sign-in, and an `auth_time` from before is refused; one that names none is taken at its word | Without it, such an account could change nothing, not even set a password |
 
 # Data sent elsewhere
+
+Signing in with a provider sends the browser there, with the application's client ID and address; the provider learns
+that the person uses the application, and gives back their key there, name, address and picture. The package keeps a
+hash of the key and the address, to show the owner which account is linked. Nothing goes out while no provider is on.
 
 To check a new password against data breaches, the server asks Have I Been Pwned's range API
 (`api.pwnedpasswords.com`) for the first five hex characters of the password's SHA-1, with `Add-Padding: true` and a
