@@ -39,9 +39,7 @@ use crate::{AuthenticationUser, Methods, account_lock, remember, revoke, toast};
 pub use ceremony::NEED_SERVER_SESSIONS;
 pub(crate) use ceremony::sessions_hold_ceremonies;
 use ceremony::{Ceremony, ensure_sessions_hold_ceremonies};
-#[cfg(feature = "ui")]
-pub(crate) use records::count;
-pub(crate) use records::{added, held};
+pub(crate) use records::{added, count, held};
 #[cfg(feature = "ui")]
 pub(crate) use records::{encoded, handle_of};
 pub(crate) use relying::party;
