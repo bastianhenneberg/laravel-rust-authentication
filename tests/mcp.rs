@@ -324,13 +324,14 @@ async fn a_token_unlinks_only_its_owners_accounts_and_never_the_last_way_in(app:
     };
 
     let for_notes = token(&ada, vec![Area::Notes]).await?;
+    let refusal = unlink(("authorization", for_notes.as_str()), "/mcp", own).await;
     for id in [own, others, 0] {
         let refused = unlink(("authorization", for_notes.as_str()), "/mcp", id).await;
         let agent = unlink(("x-agent", "Ada"), "/agents/mcp", id).await;
         assert_eq!(refused["isError"], json!(true), "{refused}");
-        assert_eq!(refused["content"], agent["content"], "{id}");
+        assert_eq!(refused["content"], refusal["content"], "{id}");
+        assert_eq!(agent["content"], refusal["content"], "{id}");
     }
-    let refusal = unlink(("authorization", for_notes.as_str()), "/mcp", own).await;
 
     let both = token(&ada, vec![Area::Notes, Area::Accounts]).await?;
     let caller = ("authorization", both.as_str());

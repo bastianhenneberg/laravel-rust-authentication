@@ -562,7 +562,7 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   gets them to read out the code: the mail says to type it only on the application's host, where one just asked, and to
   tell it to no one, and a second factor still follows. Wrong codes, the stop and signing in with a code are logged.
 - **Signing in with a provider**, such as Google, GitHub or Microsoft, on top of the framework's
-  `laravel::auth::social`, which keeps the way there and back safe (`state`, PKCE, `nonce`). Every provider is off
+  `laravel::auth::social`, which keeps the way there and back safe (`state` and PKCE). Every provider is off
   until the super admin switches it on, and only one with a client ID and secret can be: `GOOGLE_CLIENT_ID` and
   `GOOGLE_CLIENT_SECRET`, and so on, with `{APP_URL}/auth/google/callback` as the address to come back to. It needs
   `SESSION_SAME_SITE=lax`, the default: a strict cookie stays out on the way back. Name a provider of your own with
@@ -571,7 +571,8 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
     signs in only the account that linked the one there, found by the provider's own key for the person, which is
     stored as a hash. An equal address opens nothing: a provider may check addresses badly, and an address may change
     hands (`OpenID` Connect Core §5.7, OWASP ASVS 6.8.1). Whoever has no linked account gets the same answer whether the
-    address has an account here or not.
+    address has an account here or not; only while registration is open does someone whose address the provider
+    checked learn whether it is free here.
   - The provider takes the password's place. With `SocialLogin::WithSecondFactor` the account's second factor is asked
     for after it; with `SocialLogin::Trusted` it isn't, unless the provider says in `amr` how the person signed in and
     names no second factor (OWASP ASVS 6.8.4, RFC 8176). Switching a provider on and trusting it need sudo and are
@@ -588,7 +589,9 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
     serve the page yourself with what `GET /register/social/waiting` gives.
   - An account without a password confirms who it is at a provider it is linked at, with `POST
     /confirm-password/social/{provider}`, and types its code at `POST /confirm-password/code` when it has a second
-    factor. Microsoft is asked for a new sign-in and the time it names is checked; see [Standards and
+    factor. Microsoft is asked for a new sign-in and the time it names is checked. It names one only once the
+    application's registration there has the optional claim `auth_time` for ID tokens: add it, or whoever sits at the
+    browser can take the request for a new sign-in out of the address unnoticed; see [Standards and
     deviations](#standards-and-deviations) for the others.
 - **Passkeys** (WebAuthn Level 3), with the `passkeys` feature (on by default), while the settings switch them on and
   `APP_URL` is HTTPS with a domain name, or localhost while developing. An account adds one in its security page after
