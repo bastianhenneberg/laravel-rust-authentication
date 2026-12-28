@@ -1,0 +1,581 @@
+//! Signing in with a provider: which of them the settings offer, whose account a sign-in opens, linking and unlinking,
+//! and that nobody is let in by an equal address, without their second factor, or loses the last way in.
+
+#[expect(dead_code, reason = "the shared test application; this file takes only part of it")]
+mod common;
+mod signing_in;
+
+use common::{PASSWORD, User};
+use laravel::auth::social::{self, SocialFake, User as Person};
+use laravel::db::{self, col, values};
+use laravel::model::update;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use laravel::{event, mail};
+use laravel_rust_authentication::events::{IdentityLinked, IdentityUnlinked};
+use laravel_rust_authentication::identities::{self, LAST_WAY_IN, LINKED_ELSEWHERE, TOO_MANY};
+use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::social::{CANCELLED, EXPIRED, NOT_LINKED};
+use laravel_rust_authentication::two_factor::challenge;
+use laravel_rust_authentication::{IdentityNotice, Loosening, Methods, SocialLogin, sudo};
+use serde_json::json;
+use signing_in::{signed_in, with_sudo};
+
+const TABLE: &str = "authentication_identities";
+
+const CREDENTIALS: [(&str, &str); 4] = [
+    ("GOOGLE_CLIENT_ID", "google-id"),
+    ("GOOGLE_CLIENT_SECRET", "google-secret"),
+    ("MICROSOFT_CLIENT_ID", "microsoft-id"),
+    ("MICROSOFT_CLIENT_SECRET", "microsoft-secret"),
+];
+
+/// The test application with a client at Google and at Microsoft, and none at GitHub.
+fn create() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database")])
+        .with_envs(CREDENTIALS)
+        .create()
+}
+
+/// Stores `methods` as they are, past every check of the settings page.
+async fn store_methods(app: &Application, methods: Methods) -> laravel::Result<()> {
+    app.scope(async || {
+        Methods::current().await?;
+        db::table("features")
+            .filter(col("name").eq("authentication_methods"))
+            .update(values! { value: serde_json::to_string(&methods)? })
+            .await
+    })
+    .await?;
+
+    Ok(())
+}
+
+async fn offer(app: &Application, provider: &str, login: SocialLogin) -> laravel::Result<()> {
+    store_methods(app, Methods::default().with_social_login(provider, login)).await
+}
+
+/// Someone at the provider whose key there is `id`, with an address the provider checked.
+fn person(id: &str, email: &str) -> social::FakeUser {
+    Person::fake(id).name("Ada at the provider").verified_email(email)
+}
+
+/// Links the account `id` at Google to `session`'s account, on the page a browser would do it on.
+async fn link(app: &Application, session: &TestResponse) -> TestResponse {
+    let left = app
+        .post("/profile/identities")
+        .with_cookies_from(session)
+        .from("/profile/security")
+        .form(json!({ "provider": "google" }))
+        .await;
+
+    back_from(app, "google", &left).await
+}
+
+/// Comes back from `provider` in the browser that `left` for it.
+async fn back_from(app: &Application, provider: &str, left: &TestResponse) -> TestResponse {
+    app.get(format!("/auth/{provider}/callback"))
+        .with_cookies_from(left)
+        .await
+}
+
+/// Signs in with Google in a browser of its own.
+async fn sign_in(app: &Application) -> TestResponse {
+    let left = app.post("/login/social/google").form(json!({})).await;
+
+    back_from(app, "google", &left).await
+}
+
+/// Stores a link of `user_id`, as one made on the page before.
+async fn linked(app: &Application, user_id: i64, provider: &str, subject: &str) -> laravel::Result<i64> {
+    let hash = laravel_rust_support::sha256_hex(json!([provider, null, subject]).to_string());
+    app.scope(async || {
+        db::table(TABLE)
+            .insert_get_id(
+                values! {
+                    user_id: user_id, provider: provider, subject_hash: hash.clone(), shown_as: "ada@provider.example",
+                    created_at: laravel::time::Timestamp::from(laravel::now()),
+                },
+                "id",
+            )
+            .await
+    })
+    .await
+}
+
+async fn kinds(user_id: i64) -> laravel::Result<Vec<Kind>> {
+    let entries = SecurityEvent::query()
+        .filter(SecurityEvent::user_id.eq(user_id))
+        .order_by(SecurityEvent::id.asc())
+        .get()
+        .await?;
+
+    Ok(entries.into_iter().map(|entry| entry.kind).collect())
+}
+
+/// Takes the password of `user` away, as an account made with a provider has none anyone knows.
+async fn without_password(user: &User) -> laravel::Result<()> {
+    let digest = laravel_rust_support::sha256_hex(user.password.as_str());
+    let now = laravel::time::Timestamp::from(laravel::now());
+    db::table("authentication_accounts")
+        .upsert(
+            values! { user_id: user.id, unknown_password_digest: &digest, created_at: now, updated_at: now },
+            ["user_id"],
+            values! { unknown_password_digest: &digest },
+        )
+        .await?;
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn a_provider_the_settings_have_off_answers_404_everywhere(app: Application) -> laravel::Result<()> {
+    let fake: SocialFake = social::fake().with("google", person("1", "ada@example.com"));
+    let ada = User::named("Ada").await?;
+    linked(&app, ada.id, "google", "1").await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+
+    app.post("/login/social/google")
+        .form(json!({}))
+        .await
+        .assert_not_found();
+    app.get("/auth/google/callback").await.assert_not_found();
+    app.post("/profile/identities")
+        .with_cookies_from(&session)
+        .json(json!({ "provider": "google" }))
+        .await
+        .assert_not_found();
+    drop(fake);
+
+    Ok(())
+}
+
+// GitHub has no client ID here, and nobody has heard of the last one.
+#[laravel::test(app = create)]
+async fn a_provider_that_cannot_work_here_is_off_whatever_is_stored(app: Application) -> laravel::Result<()> {
+    let methods = Methods::default()
+        .with_social_login("github", SocialLogin::Trusted)
+        .with_social_login("nowhere", SocialLogin::Trusted);
+    store_methods(&app, methods).await?;
+
+    for provider in ["github", "nowhere"] {
+        app.post(format!("/login/social/{provider}"))
+            .json(json!({}))
+            .await
+            .assert_not_found();
+    }
+    let in_effect = app.scope(Methods::in_effect).await?;
+    assert_eq!(in_effect.social_logins().count(), 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn a_linked_account_signs_in(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "other@provider.example"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    let id = linked(&app, ada.id, "google", "1").await?;
+
+    let answer = sign_in(&app).await;
+
+    answer.assert_redirect_to("/home");
+    app.get("/home")
+        .with_cookies_from(&answer)
+        .await
+        .assert_ok()
+        .assert_see("signed in as Ada");
+    assert_eq!(kinds(ada.id).await?, [Kind::IdentityUsed, Kind::SignedIn]);
+    let (shown_as, last_used): (Option<String>, Option<laravel::time::Timestamp>) = db::table(TABLE)
+        .filter(col("id").eq(id))
+        .select(["shown_as", "last_used_at"])
+        .first()
+        .await?
+        .expect("the link is still there");
+    assert_eq!(shown_as.as_deref(), Some("other@provider.example"));
+    assert!(last_used.is_some());
+
+    Ok(())
+}
+
+// OpenID Connect Core §5.7: an address is no key, however well the provider checked it.
+#[laravel::test(app = create)]
+async fn an_equal_address_opens_no_account(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::Trusted).await?;
+    let ada = User::named("Ada").await?;
+
+    let answer = sign_in(&app).await;
+
+    answer.assert_redirect_to("/login");
+    answer.assert_invalid_messages(&[("social", &NOT_LINKED.replace(":provider", "Google"))]);
+    app.get("/home")
+        .with_cookies_from(&answer)
+        .await
+        .assert_redirect_to("/login");
+    assert_eq!(kinds(ada.id).await?, []);
+    assert_eq!(db::table(TABLE).count().await?, 0);
+
+    Ok(())
+}
+
+// The same key at another provider is another person.
+#[laravel::test(app = create)]
+async fn the_same_key_at_another_provider_signs_nobody_in(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    linked(&app, ada.id, "microsoft", "1").await?;
+
+    sign_in(&app).await.assert_redirect_to("/login");
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn an_account_that_may_not_sign_in_gets_the_same_answer(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let mut ada = User::named("Ada").await?;
+    linked(&app, ada.id, "google", "1").await?;
+    update!(ada { is_active: false }).await?;
+
+    sign_in(&app)
+        .await
+        .assert_invalid_messages(&[("social", &NOT_LINKED.replace(":provider", "Google"))]);
+    assert_eq!(kinds(ada.id).await?, [Kind::SignInRefused]);
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn whoever_cancels_or_never_left_learns_it_on_the_login(app: Application) -> laravel::Result<()> {
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+
+    let denied = social::fake().denied("google");
+    let answer = sign_in(&app).await;
+    answer.assert_redirect_to("/login");
+    answer.assert_invalid_messages(&[("social", &CANCELLED.replace(":provider", "Google"))]);
+    drop(denied);
+
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    let ada = User::named("Ada").await?;
+    linked(&app, ada.id, "google", "1").await?;
+    let answer = app.get("/auth/google/callback").await;
+    answer.assert_redirect_to("/login");
+    answer.assert_invalid_messages(&[("social", EXPIRED)]);
+
+    let left = app.post("/login/social/google").form(json!({})).await;
+    app.travel(11.minutes());
+    back_from(&app, "google", &left)
+        .await
+        .assert_invalid_messages(&[("social", EXPIRED)]);
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn linking_needs_a_fresh_confirmation_and_tells_the_owner(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "other@provider.example"));
+    let (mails, events) = (mail::fake(), event::fake());
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    app.post("/profile/identities")
+        .json(json!({ "provider": "google" }))
+        .await
+        .assert_unauthorized();
+    let session = signed_in(&app, "ada@example.com").await;
+    app.post("/profile/identities")
+        .with_cookies_from(&session)
+        .json(json!({ "provider": "google" }))
+        .await
+        .assert_status(423)
+        .assert_json(json!({ "message": sudo::REQUIRED }));
+    app.post("/profile/identities")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_invalid(&["provider"]);
+    let session = with_sudo(&app, &session).await;
+
+    link(&app, &session).await.assert_redirect_to("/profile/security");
+
+    let links = app.scope(async || identities::of(&ada).await).await?;
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].provider_name(), "Google");
+    assert_eq!(links[0].shown_as(), Some("other@provider.example"));
+    assert!(links[0].signs_in());
+    assert_eq!(kinds(ada.id).await?, [Kind::SignedIn, Kind::IdentityLinked]);
+    events.assert_dispatched_where::<IdentityLinked>(|linked| linked.user_id == ada.id && linked.provider == "google");
+    mails.assert_queued_where::<IdentityNotice>(|notice| notice.has_to("ada@example.com"));
+
+    // Once more changes nothing, and says so to nobody.
+    link(&app, &session).await.assert_redirect_to("/profile/security");
+    assert_eq!(db::table(TABLE).count().await?, 1);
+    mails.assert_queued_times::<IdentityNotice>(1);
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn an_account_at_a_provider_belongs_to_one_account_here(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "other@provider.example"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    let grace = User::named("Grace").await?;
+    linked(&app, ada.id, "google", "1").await?;
+    let session = with_sudo(&app, &signed_in(&app, "grace@example.com").await).await;
+
+    link(&app, &session)
+        .await
+        .assert_invalid_messages(&[("social", &LINKED_ELSEWHERE.replace(":provider", "Google"))]);
+
+    assert_eq!(
+        db::table(TABLE).filter(col("user_id").eq(grace.id)).count().await?,
+        0,
+        "nothing moves"
+    );
+
+    Ok(())
+}
+
+// Whoever signs in meanwhile in the same browser never confirmed that they want the link.
+#[laravel::test(app = create)]
+async fn a_link_started_by_another_account_is_not_made(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "other@provider.example"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    User::named("Ada").await?;
+    User::named("Grace").await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    let left = app
+        .post("/profile/identities")
+        .with_cookies_from(&session)
+        .json(json!({ "provider": "google" }))
+        .await;
+    left.assert_ok();
+    let grace = app
+        .post("/login")
+        .with_cookies_from(&left)
+        .json(json!({ "email": "grace@example.com", "password": PASSWORD }))
+        .await;
+
+    back_from(&app, "google", &grace).await.assert_redirect_to("/login");
+
+    assert_eq!(db::table(TABLE).count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn an_account_links_ten_at_most(app: Application) -> laravel::Result<()> {
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    for subject in 0..10 {
+        linked(&app, ada.id, "google", &subject.to_string()).await?;
+    }
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+
+    app.post("/profile/identities")
+        .with_cookies_from(&session)
+        .json(json!({ "provider": "google" }))
+        .await
+        .assert_invalid_messages(&[("social", TOO_MANY)]);
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn unlinking_ends_the_other_sessions_and_tells_the_owner(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    let (mails, events) = (mail::fake(), event::fake());
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    let grace = User::named("Grace").await?;
+    let id = linked(&app, ada.id, "google", "1").await?;
+    let foreign = linked(&app, grace.id, "google", "2").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+    let unlink = |id: i64, session: &TestResponse| {
+        app.delete(format!("/profile/identities/{id}"))
+            .with_cookies_from(session)
+            .json(json!({}))
+    };
+
+    unlink(foreign, &session).await.assert_not_found();
+    unlink(id, &session).await.assert_status(423);
+    let session = with_sudo(&app, &session).await;
+    unlink(foreign, &session).await.assert_not_found();
+    unlink(id, &session).await.assert_no_content();
+
+    assert_eq!(db::table(TABLE).pluck::<i64>("id").await?, [foreign]);
+    assert_eq!(kinds(ada.id).await?, [Kind::SignedIn, Kind::IdentityUnlinked]);
+    events.assert_dispatched_where::<IdentityUnlinked>(|gone| gone.identity_id == id);
+    mails.assert_queued_where::<IdentityNotice>(|notice| notice.has_to("ada@example.com"));
+    sign_in(&app).await.assert_redirect_to("/login");
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn the_last_way_in_stays(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    let google = linked(&app, ada.id, "google", "1").await?;
+    // Microsoft is switched off, so it is no way in.
+    linked(&app, ada.id, "microsoft", "1").await?;
+    let session = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    without_password(&ada).await?;
+    let unlink = || {
+        app.delete(format!("/profile/identities/{google}"))
+            .with_cookies_from(&session)
+            .json(json!({}))
+    };
+
+    unlink().await.assert_invalid_messages(&[("identity", LAST_WAY_IN)]);
+    assert_eq!(db::table(TABLE).count().await?, 2);
+
+    let both = Methods::default()
+        .with_social_login("google", SocialLogin::WithSecondFactor)
+        .with_social_login("microsoft", SocialLogin::WithSecondFactor);
+    store_methods(&app, both).await?;
+    unlink().await.assert_no_content();
+
+    Ok(())
+}
+
+/// Switches the authenticator app of `email` on, and gives its recovery codes, any of which signs in once.
+async fn app_on(app: &Application, email: &str) -> Vec<String> {
+    let session = with_sudo(app, &signed_in(app, email).await).await;
+    app.post("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_created();
+    let setup = app.get("/profile/two-factor").with_cookies_from(&session).await.json();
+    let url = setup["setup"]["otpauth_url"].as_str().unwrap_or_default().to_owned();
+    let now = u64::try_from(laravel::now().timestamp().as_second()).unwrap_or_default();
+    let code = totp_rs::Totp::from_url(&url).map_or_default(|totp| totp.generate(now).to_string());
+    let on = app
+        .put("/profile/two-factor")
+        .with_cookies_from(&session)
+        .json(json!({ "code": code }))
+        .await;
+    on.assert_ok();
+
+    serde_json::from_value(on.json()["recovery_codes"].clone()).unwrap_or_default()
+}
+
+/// Types `code` as the second step of the sign-in that `waiting` started.
+async fn second_step(app: &Application, waiting: &TestResponse, code: &str) -> TestResponse {
+    app.post("/two-factor-challenge")
+        .with_cookies_from(waiting)
+        .json(json!({ "code": code }))
+        .await
+}
+
+// OWASP ASVS 6.8.4: the provider only takes the password's place.
+#[laravel::test(app = create)]
+async fn an_account_with_a_second_factor_is_still_asked_for_it(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    let codes = app_on(&app, "ada@example.com").await;
+    linked(&app, ada.id, "google", "1").await?;
+
+    let waiting = sign_in(&app).await;
+
+    waiting.assert_redirect_to("/two-factor-challenge");
+    app.get("/home")
+        .with_cookies_from(&waiting)
+        .await
+        .assert_redirect_to("/login");
+    let signed_in = second_step(&app, &waiting, &codes[0]).await;
+    signed_in.assert_ok();
+    app.get("/home").with_cookies_from(&signed_in).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn a_link_that_goes_while_the_code_is_typed_signs_nobody_in(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    let codes = app_on(&app, "ada@example.com").await;
+    let id = linked(&app, ada.id, "google", "1").await?;
+
+    let waiting = sign_in(&app).await;
+    store_methods(&app, Methods::default()).await?;
+    second_step(&app, &waiting, &codes[0])
+        .await
+        .assert_invalid_messages(&[("code", challenge::EXPIRED)]);
+
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let waiting = sign_in(&app).await;
+    waiting.assert_redirect_to("/two-factor-challenge");
+    db::table(TABLE).filter(col("id").eq(id)).delete().await?;
+    second_step(&app, &waiting, &codes[0])
+        .await
+        .assert_invalid_messages(&[("code", challenge::EXPIRED)]);
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn a_trusted_provider_takes_the_second_factors_place_unless_it_names_none(
+    app: Application,
+) -> laravel::Result<()> {
+    offer(&app, "google", SocialLogin::Trusted).await?;
+    let ada = User::named("Ada").await?;
+    app_on(&app, "ada@example.com").await;
+    linked(&app, ada.id, "google", "1").await?;
+    let says = |claims: serde_json::Value| person("1", "ada@example.com").raw(claims);
+
+    for (claims, to) in [
+        (json!({ "sub": "1" }), "/home"),
+        (json!({ "amr": ["pwd", "mfa"] }), "/home"),
+        (json!({ "amr": ["pwd"] }), "/two-factor-challenge"),
+    ] {
+        let _fake = social::fake().with("google", says(claims));
+        sign_in(&app).await.assert_redirect_to(to);
+    }
+
+    Ok(())
+}
+
+#[test]
+fn switching_a_provider_on_and_trusting_it_are_loosenings() {
+    let off = Methods::default();
+    let on = off.clone().with_social_login("google", SocialLogin::WithSecondFactor);
+    let trusted = off.clone().with_social_login("google", SocialLogin::Trusted);
+    let second = on.clone().with_social_login("github", SocialLogin::WithSecondFactor);
+
+    assert_eq!(on.loosens(&off), [Loosening::SocialLoginOn]);
+    assert_eq!(second.loosens(&on), [Loosening::SocialLoginOn]);
+    assert_eq!(trusted.loosens(&on), [Loosening::SocialLoginTrusted]);
+    assert_eq!(
+        trusted.loosens(&off),
+        [Loosening::SocialLoginOn, Loosening::SocialLoginTrusted]
+    );
+    assert_eq!(on.loosens(&trusted), []);
+    assert_eq!(off.loosens(&trusted), []);
+    assert_eq!(trusted.with_social_login("google", SocialLogin::Off), off);
+}
+
+// What can't be read is off, and closes no provider beside it.
+#[laravel::test(app = create)]
+async fn an_unreadable_choice_is_off(app: Application) -> laravel::Result<()> {
+    app.scope(Methods::current).await?;
+    let stored = json!({ "social": { "google": "with_second_factor", "microsoft": "always" } });
+    db::table("features")
+        .filter(col("name").eq("authentication_methods"))
+        .update(values! { value: stored.to_string() })
+        .await?;
+
+    let methods = app.scope(Methods::current).await?;
+    assert_eq!(methods.social_login("google"), SocialLogin::WithSecondFactor);
+    assert_eq!(methods.social_login("microsoft"), SocialLogin::Off);
+
+    Ok(())
+}

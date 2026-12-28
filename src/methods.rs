@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
+
 use laravel::config::features::Store as StoreKind;
+use laravel::config::social::Social;
 use laravel::db::{self, col};
 use laravel::feature::{self, Global, flag};
 use laravel::lang;
@@ -10,6 +13,7 @@ use serde_json::{Map, Value};
 
 use crate::events::{SettingLoosened, SettingsChanged};
 use crate::security_log::{self, Kind, Origin};
+use crate::social::{Obstacle, SocialProviders};
 use crate::{AuthenticationUser, Sudo};
 
 /// Whether accounts use a second factor: an authenticator app's codes.
@@ -42,6 +46,24 @@ pub enum MagicLink {
     /// Every account. For an account without a second factor the mailbox alone then signs in, which NIST SP 800-63B-4
     /// §3.1.3.1 and OWASP ASVS don't count as authentication; it is as strong as resetting the password by mail.
     Everyone,
+}
+
+/// How people sign in with a provider such as Google, once they linked their account there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "AuthenticationSocialLogin"))]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum SocialLogin {
+    /// Nobody does. Accounts linked before stay linked: switching this off never removes a link.
+    #[default]
+    Off,
+    /// An account with a second factor is still asked for it: the provider only takes the password's place. OWASP ASVS
+    /// 6.8.4 counts a provider that doesn't say how it signed someone in as a single factor.
+    WithSecondFactor,
+    /// The provider is trusted to have asked for a second factor itself, such as a company's own tenant that requires
+    /// one: the account's own isn't asked for, unless the provider says that it asked for none. An account that has to
+    /// have a second factor still sets one up.
+    Trusted,
 }
 
 /// How long a magic link works: between 5 and 15 minutes, 10 unless chosen otherwise.
@@ -108,7 +130,7 @@ impl From<LinkLifetime> for u8 {
 /// Read it with [`Methods::current`]. A setting that can't be read is taken in its safe direction, never in the one
 /// that opens something: see [`current`](Self::current). The `with_` functions give changed settings and keep
 /// registration and email verification together.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "AuthenticationMethods"))]
 #[non_exhaustive]
 #[expect(
@@ -139,6 +161,8 @@ pub struct Methods {
     #[cfg_attr(not(feature = "passkeys"), serde(skip_serializing))]
     #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional))]
     passkeys: bool,
+    /// How people sign in with each provider, by its name, such as `google`; one that isn't here is off.
+    social: BTreeMap<String, SocialLogin>,
 }
 
 /// A change to the [`Methods`] that opens something; [`Methods::loosens`] names them. Each one needs the person who
@@ -164,6 +188,10 @@ pub enum Loosening {
     MagicLinkForEveryone,
     /// Magic links now work longer than the recommended 10 minutes.
     MagicLinkLongerThanRecommended,
+    /// People may now sign in with a provider they couldn't sign in with before.
+    SocialLoginOn,
+    /// A provider is now trusted: the account's own second factor isn't asked for after it.
+    SocialLoginTrusted,
 }
 
 impl Default for Methods {
@@ -178,6 +206,7 @@ impl Default for Methods {
             magic_link_minutes: LinkLifetime::RECOMMENDED,
             new_device_mail: true,
             passkeys: false,
+            social: BTreeMap::new(),
         }
     }
 }
@@ -194,6 +223,17 @@ pub const OFF_WHILE_MANAGERS_NEED_IT: &str =
 /// or `APP_URL` can't have any.
 pub const PASSKEYS_UNAVAILABLE: &str =
     "Passkeys need the passkeys feature, and APP_URL on HTTPS with a domain name or on localhost while developing.";
+
+/// The message for switching a provider on whose client ID and secret the installation doesn't have.
+pub const SOCIAL_NOT_CONFIGURED: &str =
+    "Signing in with :provider needs its client ID and secret: set :prefix_CLIENT_ID and :prefix_CLIENT_SECRET.";
+
+/// The message for switching a provider on while the session's cookie doesn't come along on the way back from it.
+pub const SOCIAL_NEEDS_LAX_COOKIES: &str =
+    "Signing in with :provider needs SESSION_SAME_SITE=lax: a strict cookie doesn't come back from it.";
+
+/// The message for a provider the application doesn't have.
+pub const SOCIAL_UNKNOWN: &str = "This application has no provider called :provider.";
 
 /// Whether passkeys can work here: the package was built with them, and `APP_URL` is an address they work at.
 #[cfg(feature = "passkeys")]
@@ -236,13 +276,14 @@ impl Methods {
 
     /// The settings as they act now: as [`current`](Self::current), with resetting a password, registering and links to
     /// sign in off while the application says mail doesn't go out
-    /// ([`mail_works`](crate::AuthenticationServiceProvider::mail_works)).
+    /// ([`mail_works`](crate::AuthenticationServiceProvider::mail_works)), and a provider off that can't work here, such
+    /// as one without its client ID and secret.
     ///
     /// # Errors
     ///
     /// When the feature store can't be read, or the application's check fails.
     pub async fn in_effect() -> laravel::Result<Self> {
-        let stored = Self::current().await?;
+        let stored = Self::current().await?.with_working_providers().await?;
         if crate::MailWorks::now().await? {
             return Ok(stored);
         }
@@ -253,6 +294,16 @@ impl Methods {
             magic_link: MagicLink::Off,
             ..stored
         })
+    }
+
+    /// These settings with every provider off that can't work here.
+    pub(crate) async fn with_working_providers(mut self) -> laravel::Result<Self> {
+        if !self.social.is_empty() {
+            let providers = laravel::resolve::<SocialProviders>().await?;
+            self.social.retain(|name, _| providers.obstacle(name).is_none());
+        }
+
+        Ok(self)
     }
 
     /// Whether anyone may create an account; only ever together with [`email_verification`](Self::email_verification).
@@ -305,7 +356,7 @@ impl Methods {
 
     /// These settings with registration open or closed; opening it switches email verification on.
     #[must_use]
-    pub const fn with_registration(self, open: bool) -> Self {
+    pub fn with_registration(self, open: bool) -> Self {
         Self {
             registration: open,
             email_verification: self.email_verification || open,
@@ -315,7 +366,7 @@ impl Methods {
 
     /// These settings with email verification on or off; switching it off closes registration.
     #[must_use]
-    pub const fn with_email_verification(self, on: bool) -> Self {
+    pub fn with_email_verification(self, on: bool) -> Self {
         Self {
             email_verification: on,
             registration: self.registration && on,
@@ -332,13 +383,37 @@ impl Methods {
 
     /// These settings with passkeys on or off.
     #[must_use]
-    pub const fn with_passkeys(self, on: bool) -> Self {
+    pub fn with_passkeys(self, on: bool) -> Self {
         Self { passkeys: on, ..self }
+    }
+
+    /// How people sign in with `provider`, such as `google`.
+    #[must_use]
+    pub fn social_login(&self, provider: &str) -> SocialLogin {
+        self.social.get(provider).copied().unwrap_or_default()
+    }
+
+    /// The providers people may sign in with, by name, and how.
+    pub fn social_logins(&self) -> impl Iterator<Item = (&str, SocialLogin)> {
+        self.social.iter().map(|(name, login)| (name.as_str(), *login))
+    }
+
+    /// These settings with signing in with `provider`, such as `google`, as `login` says.
+    #[must_use]
+    pub fn with_social_login(mut self, provider: impl Into<String>, login: SocialLogin) -> Self {
+        let provider = provider.into();
+        if login == SocialLogin::Off {
+            self.social.remove(&provider);
+        } else {
+            self.social.insert(provider, login);
+        }
+
+        self
     }
 
     /// These settings with resetting a forgotten password by mail on or off.
     #[must_use]
-    pub const fn with_password_reset(self, on: bool) -> Self {
+    pub fn with_password_reset(self, on: bool) -> Self {
         Self {
             password_reset: on,
             ..self
@@ -347,13 +422,13 @@ impl Methods {
 
     /// These settings with `two_factor`.
     #[must_use]
-    pub const fn with_two_factor(self, two_factor: TwoFactor) -> Self {
+    pub fn with_two_factor(self, two_factor: TwoFactor) -> Self {
         Self { two_factor, ..self }
     }
 
     /// These settings with a second factor needed, or not, of the accounts that manage others.
     #[must_use]
-    pub const fn with_managers_need_second_factor(self, needed: bool) -> Self {
+    pub fn with_managers_need_second_factor(self, needed: bool) -> Self {
         Self {
             managers_need_second_factor: needed,
             ..self
@@ -362,13 +437,13 @@ impl Methods {
 
     /// These settings with `magic_link`.
     #[must_use]
-    pub const fn with_magic_link(self, magic_link: MagicLink) -> Self {
+    pub fn with_magic_link(self, magic_link: MagicLink) -> Self {
         Self { magic_link, ..self }
     }
 
     /// These settings with magic links working `lifetime`.
     #[must_use]
-    pub const fn with_magic_link_minutes(self, lifetime: LinkLifetime) -> Self {
+    pub fn with_magic_link_minutes(self, lifetime: LinkLifetime) -> Self {
         Self {
             magic_link_minutes: lifetime,
             ..self
@@ -377,7 +452,7 @@ impl Methods {
 
     /// These settings with the new-device mail on or off.
     #[must_use]
-    pub const fn with_new_device_mail(self, on: bool) -> Self {
+    pub fn with_new_device_mail(self, on: bool) -> Self {
         Self {
             new_device_mail: on,
             ..self
@@ -481,7 +556,7 @@ impl Methods {
                 crate::account_lock::hold(*by).await?;
             }
             let before = Self::held().await?;
-            let after = change(before);
+            let after = change(before.clone());
             let opened = after.loosens(&before);
             let (by, origin) = match &saver {
                 Saver::Confirmed { by, origin } => (*by, origin),
@@ -566,7 +641,7 @@ impl Methods {
 
     /// Stores these settings in place of `before` and dispatches [`SettingsChanged`] if they differ; inside the
     /// caller's transaction.
-    async fn store(self, before: &Self) -> laravel::Result<()> {
+    async fn store(&self, before: &Self) -> laravel::Result<()> {
         if self.holds_back_managers() {
             invalid!(two_factor => lang::get!(OFF_WHILE_MANAGERS_NEED_IT));
         }
@@ -578,14 +653,38 @@ impl Methods {
             invalid!(passkeys => lang::get!(crate::passkeys::NEED_SERVER_SESSIONS));
         }
 
+        self.refuse_social_that_cannot_work(before).await?;
+
         feature::activate_with(methods, serde_json::to_value(self)?).await?;
-        if self != *before {
+        if self != before {
             SettingsChanged {
-                before: *before,
-                after: self,
+                before: before.clone(),
+                after: self.clone(),
             }
             .dispatch()
             .await?;
+        }
+
+        Ok(())
+    }
+
+    /// Refuses a provider switched on since `before` that can't work here.
+    async fn refuse_social_that_cannot_work(&self, before: &Self) -> laravel::Result<()> {
+        let added = self.social.keys().filter(|name| !before.social.contains_key(*name));
+        let providers = laravel::resolve::<SocialProviders>().await?;
+        for name in added {
+            let provider = providers.label(name);
+            let message = match providers.obstacle(name) {
+                None => continue,
+                Some(Obstacle::Unknown) => lang::get!(SOCIAL_UNKNOWN, provider = name),
+                Some(Obstacle::NotConfigured) => lang::get!(
+                    SOCIAL_NOT_CONFIGURED,
+                    provider = provider,
+                    prefix = Social::env_prefix(name)
+                ),
+                Some(Obstacle::StrictCookies) => lang::get!(SOCIAL_NEEDS_LAX_COOKIES, provider = provider),
+            };
+            invalid!(social => message);
         }
 
         Ok(())
@@ -610,32 +709,43 @@ impl Methods {
             new_device_mail,
             // Neither way opens anything: on brings a sign-in with both factors at once, off closes one.
             passkeys: _,
-        } = *self;
+            social,
+        } = self;
 
         let mut opened = Vec::new();
-        if before.two_factor == TwoFactor::Required && two_factor != TwoFactor::Required {
+        if before.two_factor == TwoFactor::Required && *two_factor != TwoFactor::Required {
             opened.push(Loosening::SecondFactorNoLongerRequired);
         }
-        if before.two_factor != TwoFactor::Off && two_factor == TwoFactor::Off {
+        if before.two_factor != TwoFactor::Off && *two_factor == TwoFactor::Off {
             opened.push(Loosening::SecondFactorOff);
         }
         if before.managers_need_second_factor && !managers_need_second_factor {
             opened.push(Loosening::ManagersNoLongerNeedSecondFactor);
         }
-        if before.magic_link != MagicLink::Everyone && magic_link == MagicLink::Everyone {
+        if before.magic_link != MagicLink::Everyone && *magic_link == MagicLink::Everyone {
             opened.push(Loosening::MagicLinkForEveryone);
         }
-        if magic_link_minutes > LinkLifetime::RECOMMENDED && magic_link_minutes > before.magic_link_minutes {
+        if *magic_link_minutes > LinkLifetime::RECOMMENDED && *magic_link_minutes > before.magic_link_minutes {
             opened.push(Loosening::MagicLinkLongerThanRecommended);
         }
-        if !before.registration && registration {
+        if !before.registration && *registration {
             opened.push(Loosening::RegistrationOpened);
         }
-        if !before.password_reset && password_reset {
+        if !before.password_reset && *password_reset {
             opened.push(Loosening::PasswordResetOn);
         }
         if before.new_device_mail && !new_device_mail {
             opened.push(Loosening::NewDeviceMailOff);
+        }
+
+        if social.keys().any(|name| before.social_login(name) == SocialLogin::Off) {
+            opened.push(Loosening::SocialLoginOn);
+        }
+        let trusted_anew = |(name, login): (&String, &SocialLogin)| {
+            *login == SocialLogin::Trusted && before.social_login(name) != *login
+        };
+        if social.iter().any(trusted_anew) {
+            opened.push(Loosening::SocialLoginTrusted);
         }
 
         opened
@@ -653,11 +763,12 @@ impl Methods {
             magic_link_minutes: LinkLifetime::RECOMMENDED,
             new_device_mail: true,
             passkeys: false,
+            social: BTreeMap::new(),
         }
     }
 
     /// Whether these settings require a second factor of those who manage others, yet let nobody set one up.
-    const fn holds_back_managers(self) -> bool {
+    const fn holds_back_managers(&self) -> bool {
         self.managers_need_second_factor && matches!(self.two_factor, TwoFactor::Off)
     }
 
@@ -701,6 +812,7 @@ impl Methods {
             ),
             new_device_mail: entries.get("new_device_mail", defaults.new_device_mail, closed.new_device_mail),
             passkeys: cfg!(feature = "passkeys") && entries.get("passkeys", defaults.passkeys, closed.passkeys),
+            social: entries.social(),
         };
 
         let read = if read.holds_back_managers() {
@@ -740,6 +852,18 @@ impl Entries<'_> {
             tracing::warn!(%name, %stored, %error, "A sign-in setting can't be read, so it is taken in its safe direction until it is saved.");
             unreadable
         })
+    }
+
+    /// How people sign in with each provider, each read on its own: one that can't be read is off, and closes no other.
+    fn social(&self) -> BTreeMap<String, SocialLogin> {
+        let stored: Map<String, Value> = self.get("social", Map::new(), Map::new());
+        let logins = Entries(&stored);
+
+        stored
+            .keys()
+            .map(|name| (name.clone(), logins.get(name, SocialLogin::Off, SocialLogin::Off)))
+            .filter(|(_, login)| *login != SocialLogin::Off)
+            .collect()
     }
 }
 

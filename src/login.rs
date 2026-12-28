@@ -45,6 +45,8 @@ pub enum Factor {
     /// One of its passkeys, which proves the device and the person at it, by fingerprint, face or PIN: both factors
     /// at once (NIST SP 800-63B-4 §3.1.7).
     Passkey,
+    /// A provider such as Google, where it signed in to an account linked to this one, in place of its password.
+    SocialProvider,
 }
 
 /// How a try at signing in with a password ended.

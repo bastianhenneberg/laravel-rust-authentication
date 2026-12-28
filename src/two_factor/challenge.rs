@@ -43,6 +43,9 @@ struct Waiting {
     /// What took the password's place, if anything did.
     #[serde(default = "password")]
     first: Factor,
+    /// The linked account that took the password's place, if one did.
+    #[serde(default)]
+    identity: Option<i64>,
 }
 
 const fn password() -> Factor {
@@ -55,6 +58,7 @@ const fn password() -> Factor {
 pub struct SecondFactor<U> {
     user: U,
     first: Factor,
+    identity: Option<i64>,
 }
 
 impl<U: AuthenticationUser> SecondFactor<U> {
@@ -62,12 +66,22 @@ impl<U: AuthenticationUser> SecondFactor<U> {
         Self {
             user,
             first: Factor::Password,
+            identity: None,
         }
     }
 
     /// The same, after `first` took the password's place.
     pub(crate) fn after(self, first: Factor) -> Self {
         Self { first, ..self }
+    }
+
+    /// The same, after the linked account `identity` took the password's place.
+    pub(crate) fn after_identity(self, identity: i64) -> Self {
+        Self {
+            first: Factor::SocialProvider,
+            identity: Some(identity),
+            ..self
+        }
     }
 
     /// Notes in `session` that the account waits for its code, for five minutes, and how long the browser is to `stay`
@@ -85,6 +99,7 @@ impl<U: AuthenticationUser> SecondFactor<U> {
                 until: Timestamp::from(laravel::now() + LASTS_MINUTES.minutes()),
                 remember: stay == Stay::ThirtyDays,
                 first: self.first,
+                identity: self.identity,
             },
         );
 
@@ -318,6 +333,12 @@ pub(crate) async fn waiting<U: AuthenticationUser>(session: &Session) -> laravel
     let Some(user) = U::find_by_email(&waiting.email).await? else {
         return Ok(None);
     };
+    // Unlinked meanwhile, or its provider switched off: it took the password's place and no longer does.
+    if let Some(identity) = waiting.identity
+        && !crate::identities::still_signs_in(waiting.user, identity).await?
+    {
+        return Ok(None);
+    }
     let still = user.auth_id() == waiting.user && user.may_sign_in() && has_second_factor(waiting.user).await?;
 
     Ok(still.then_some(WaitingFor {

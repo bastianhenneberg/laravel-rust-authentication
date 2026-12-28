@@ -59,18 +59,11 @@ impl<'a, U: AuthenticationUser> ManageProof<'a, U> {
     where
         U: laravel_rust_mcp_access::McpHolder,
     {
-        use laravel_rust_mcp_access::{McpArea, WRITE};
-
-        let Some(token) = request.token() else {
+        let Some(token) = writing_token(request, area, actor) else {
             return Ok(None);
         };
-        let own = token.holder_type == actor.holder_kind()
-            && actor.token_holder_id().try_into().ok() == Some(token.holder_id);
-        if !own || !token.can(WRITE) || !token.can(area.ability()) {
-            return Ok(None);
-        }
 
-        Self::of(actor, target, Some(token.id)).await
+        Self::of(actor, target, Some(token)).await
     }
 
     async fn of(actor: &'a U, target: &'a U, token: Option<i64>) -> laravel::Result<Option<Self>> {
@@ -97,4 +90,21 @@ impl<'a, U: AuthenticationUser> ManageProof<'a, U> {
     pub const fn token(&self) -> Option<i64> {
         self.token
     }
+}
+
+/// The key of the token `request` came with, if it is `actor`'s own and may write in `area`. An agent that calls through
+/// one of the application's entrances has none.
+#[cfg(feature = "mcp")]
+pub(crate) fn writing_token<U: laravel_rust_mcp_access::McpHolder>(
+    request: &laravel_rust_mcp_access::McpRequest,
+    area: U::Area,
+    actor: &U,
+) -> Option<i64> {
+    use laravel_rust_mcp_access::{McpArea, WRITE};
+
+    let token = request.token()?;
+    let own =
+        token.holder_type == actor.holder_kind() && actor.token_holder_id().try_into().ok() == Some(token.holder_id);
+
+    (own && token.can(WRITE) && token.can(area.ability())).then_some(token.id)
 }

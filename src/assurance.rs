@@ -164,8 +164,8 @@ impl<U: AuthenticationUser> RequireAssurance<U> {
             return Ok(Some(Ended::RememberedBrowserGone));
         }
         // Only a session just signed in asks, so the others cost nothing for it; one signed in with a passkey alone
-        // never typed the password, which then has to change on its next sign-in that does.
-        if assurance.factors != [Factor::Passkey]
+        // or with a provider never typed the password, which then has to change on its next sign-in that does.
+        if !matches!(assurance.factors[..], [Factor::Passkey] | [Factor::SocialProvider, ..])
             && assurance.signed_in_at >= Timestamp::from(laravel::now() - known_password::fresh())
             && known_password::is_marked(user).await?
             && Methods::in_effect().await?.password_reset()
@@ -204,7 +204,9 @@ impl Ended {
 
 /// Whether the request goes to one of the package's routes that sign in.
 fn signs_in<U: AuthenticationUser>(request: &Request) -> bool {
-    let signs_in = request.route_is(sessions::store::<U>) || request.route_is(two_factor::challenge::store::<U>);
+    let signs_in = request.route_is(sessions::store::<U>)
+        || request.route_is(two_factor::challenge::store::<U>)
+        || request.route_is(crate::social::callback::<U>);
     #[cfg(feature = "passkeys")]
     let signs_in = signs_in
         || request.route_is(crate::passkeys::sign_in::store::<U>)

@@ -1,18 +1,20 @@
 //! The installation's sign-in settings, for its super admin: `GET` and `PUT /authentication` among the routes the
 //! application mounts behind its own check of who that is.
 
+use std::collections::BTreeMap;
+
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 
 use crate::methods::{Saved, Saver};
 use crate::security_log::Origin;
 use crate::sudo::{self, Sudo};
-use crate::{AuthenticationUser, LinkLifetime, MagicLink, Methods, TwoFactor, toast};
+use crate::{AuthenticationUser, LinkLifetime, MagicLink, Methods, SocialLogin, TwoFactor, toast};
 
 /// The settings as a form sends them, each as [`Methods`] names it.
 ///
 /// Those of the sign-in links may be left out, as a client written for 0.1.0 does, and so may passkeys, as one written
-/// for 0.3.0 does: they then stay as they are.
+/// for 0.3.0 does: they then stay as they are. So does each provider that `social` doesn't name.
 #[derive(Debug)]
 #[laravel::input]
 #[validate(anyone)]
@@ -31,11 +33,13 @@ pub struct Settings {
     magic_link_minutes: Option<u8>,
     new_device_mail: bool,
     passkeys: Option<bool>,
+    #[serde(default)]
+    social: BTreeMap<String, SocialLogin>,
 }
 
 impl Settings {
-    fn methods(&self, stored: Methods) -> Methods {
-        Methods::default()
+    fn methods(&self, stored: &Methods) -> Methods {
+        let methods = Methods::default()
             .with_email_verification(self.email_verification)
             .with_registration(self.registration)
             .with_password_reset(self.password_reset)
@@ -47,7 +51,13 @@ impl Settings {
                 LinkLifetime::minutes(minutes).unwrap_or(LinkLifetime::RECOMMENDED)
             }))
             .with_new_device_mail(self.new_device_mail)
-            .with_passkeys(self.passkeys.unwrap_or(stored.passkeys()))
+            .with_passkeys(self.passkeys.unwrap_or(stored.passkeys()));
+        let named = self.social.iter().map(|(name, login)| (name.as_str(), *login));
+
+        stored
+            .social_logins()
+            .chain(named)
+            .fold(methods, |methods, (name, login)| methods.with_social_login(name, login))
     }
 }
 
@@ -78,12 +88,15 @@ pub async fn edit<U: AuthenticationUser>(
     #[cfg(feature = "ui")]
     if !request.wants_json() {
         let page = page::Settings {
-            methods,
             action: laravel::url::route(update::<U>, ())?,
             confirmation: crate::security::Confirmation::of(&*user, &session).await?,
             mail_works: crate::MailWorks::now().await?,
             passkeys_built: cfg!(feature = "passkeys"),
             passkeys_available: crate::methods::passkeys_available(),
+            social_providers: laravel::resolve::<crate::social::SocialProviders>()
+                .await?
+                .choices(&methods),
+            methods,
         };
         return Ok(crate::ui::of_the_account(page.render()).into_response());
     }
@@ -112,7 +125,7 @@ pub async fn update<U: AuthenticationUser>(
         None => Saver::Unconfirmed,
     };
     // Laid onto the settings as stored once held, so that what the form leaves out stays as another saved it.
-    if Methods::save_onto(|stored| settings.methods(stored), saver).await? == Saved::OpensWithoutSudo {
+    if Methods::save_onto(|stored| settings.methods(&stored), saver).await? == Saved::OpensWithoutSudo {
         return sudo::required(request);
     }
 
@@ -129,6 +142,7 @@ pub async fn update<U: AuthenticationUser>(
 mod page {
     use crate::Methods;
     use crate::security::Confirmation;
+    use crate::social::ProviderChoice;
 
     /// The installation's sign-in settings.
     #[derive(laravel_rust_wayfinder::Page)]
@@ -145,5 +159,7 @@ mod page {
         pub(super) passkeys_built: bool,
         /// Whether passkeys can work here: built in, and `APP_URL` on HTTPS with a domain name, or on localhost.
         pub(super) passkeys_available: bool,
+        /// The providers with a client ID and secret, and those switched on without: the others can't be switched on.
+        pub(super) social_providers: Vec<ProviderChoice>,
     }
 }

@@ -66,6 +66,7 @@ fn every_setting_is_one_the_package_acts_on() {
         "passkeys",
         "password_reset",
         "registration",
+        "social",
         "two_factor",
     ]
     .into_iter()
@@ -209,13 +210,14 @@ async fn a_setting_a_later_version_added_is_its_default(app: Application) -> lar
 fn loosens_names_every_loosening() {
     let before = Methods::default();
     let after = before
+        .clone()
         .with_two_factor(TwoFactor::Optional)
         .with_managers_need_second_factor(false)
         .with_magic_link(MagicLink::Everyone)
         .with_magic_link_minutes(LinkLifetime::minutes(15).expect("15 minutes"))
         .with_registration(true)
         .with_new_device_mail(false);
-    let required = before.with_two_factor(TwoFactor::Required);
+    let required = before.clone().with_two_factor(TwoFactor::Required);
 
     assert_eq!(
         after.loosens(&required),
@@ -228,7 +230,7 @@ fn loosens_names_every_loosening() {
             Loosening::NewDeviceMailOff,
         ]
     );
-    let off = before.with_two_factor(TwoFactor::Off);
+    let off = before.clone().with_two_factor(TwoFactor::Off);
     assert_eq!(
         off.loosens(&required),
         [Loosening::SecondFactorNoLongerRequired, Loosening::SecondFactorOff]
@@ -245,6 +247,7 @@ fn tightening_is_no_loosening() {
         .with_magic_link_minutes(LinkLifetime::minutes(15).expect("15 minutes"));
 
     let tight = open
+        .clone()
         .with_two_factor(TwoFactor::Required)
         .with_managers_need_second_factor(true)
         .with_magic_link(MagicLink::WithSecondFactor)
@@ -253,7 +256,9 @@ fn tightening_is_no_loosening() {
     assert_eq!(tight.loosens(&open), []);
     assert_eq!(open.loosens(&open), []);
 
-    let shorter_but_long = open.with_magic_link_minutes(LinkLifetime::minutes(13).expect("13 minutes"));
+    let shorter_but_long = open
+        .clone()
+        .with_magic_link_minutes(LinkLifetime::minutes(13).expect("13 minutes"));
     assert_eq!(
         shorter_but_long.loosens(&open),
         [],
@@ -286,7 +291,7 @@ fn registration_and_email_verification_change_together() {
         .with_registration(true);
     assert!(open.registration() && open.email_verification());
 
-    let unverified = open.with_email_verification(false);
+    let unverified = open.clone().with_email_verification(false);
     assert!(!unverified.registration() && !unverified.email_verification());
 }
 
@@ -515,8 +520,8 @@ async fn a_token_can_switch_resetting_off_but_not_back_on(app: Application) -> l
     let off = Methods::default().with_password_reset(false);
     let on = Methods::default();
 
-    app.scope(async move || off.save_without_sudo().await).await?;
-    let refused = app.scope(async move || on.save_without_sudo().await).await;
+    app.scope(async || off.clone().save_without_sudo().await).await?;
+    let refused = app.scope(async || on.clone().save_without_sudo().await).await;
 
     assert!(refused.is_err());
     assert!(!read(&app).await?.password_reset());
@@ -543,17 +548,17 @@ async fn switching_email_verification_off_closes_registration_and_opens_nothing(
         .await?;
     app.post("/register").json(sign_up.clone()).await.assert_status(202);
     let open = read(&app).await?;
-    let unverified = open.with_email_verification(false);
+    let unverified = open.clone().with_email_verification(false);
     assert!(!unverified.registration(), "switching it off closes registration");
 
-    app.scope(async move || unverified.save_without_sudo().await).await?;
+    app.scope(async || unverified.clone().save_without_sudo().await).await?;
 
     let methods = read(&app).await?;
     assert!(!methods.email_verification());
     assert!(!methods.registration());
     assert_eq!(unverified.loosens(&open), []);
     app.post("/register").json(sign_up).await.assert_not_found();
-    let reopened = methods.with_registration(true);
+    let reopened = methods.clone().with_registration(true);
     assert!(
         reopened.email_verification(),
         "opening registration switches it back on"
@@ -802,7 +807,7 @@ async fn a_saved_change_is_dispatched_with_the_settings_before_and_after(app: Ap
     });
     // The settings an audit log writes down are switches and choices only, never a secret.
     for changed in events.dispatched::<SettingsChanged>() {
-        for settings in [changed.before, changed.after] {
+        for settings in [&changed.before, &changed.after] {
             let serde_json::Value::Object(fields) = serde_json::to_value(settings)? else {
                 panic!("the settings are an object");
             };
@@ -810,6 +815,7 @@ async fn a_saved_change_is_dispatched_with_the_settings_before_and_after(app: Ap
                 assert!(
                     value.is_boolean()
                         || value.is_u64()
+                        || (field == "social" && value.is_object())
                         || ["off", "optional", "required", "with_second_factor", "everyone"]
                             .contains(&value.as_str().unwrap_or_default()),
                     "{field}: {value}"

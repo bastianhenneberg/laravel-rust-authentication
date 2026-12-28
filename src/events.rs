@@ -194,6 +194,31 @@ pub struct PasskeyCloneSuspected {
     pub passkey_id: i64,
 }
 
+/// An account at a provider such as Google was linked to an account here, by its owner after confirming who they are, or
+/// with a new account by whoever signed up. It signs in from now on.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct IdentityLinked {
+    /// The account.
+    pub user_id: i64,
+    /// The link.
+    pub identity_id: i64,
+    /// The provider, such as `google`.
+    pub provider: String,
+}
+
+/// An account at a provider was unlinked by its owner, in the browser or with a token.
+#[derive(Debug, Clone, Event)]
+#[non_exhaustive]
+pub struct IdentityUnlinked {
+    /// The account.
+    pub user_id: i64,
+    /// The link that went.
+    pub identity_id: i64,
+    /// The provider, such as `google`.
+    pub provider: String,
+}
+
 /// The installation's sign-in settings were saved with a change.
 ///
 /// Whoever the application lets change them saved them: in the browser after confirming who they are, or with a token

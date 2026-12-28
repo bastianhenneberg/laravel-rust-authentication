@@ -447,14 +447,36 @@ pub struct PasswordChangedNotice {
     locale: Locale,
     seen: Seen,
     contact: SecurityContact,
+    linked: Vec<String>,
 }
 
 impl PasswordChangedNotice {
-    pub(crate) fn new(locale: Locale, origin: &Origin, contact: SecurityContact) -> Self {
+    /// `linked` names the providers of the account's linked accounts, which sign in without the new password.
+    pub(crate) fn new(locale: Locale, origin: &Origin, contact: SecurityContact, linked: Vec<String>) -> Self {
         Self {
             locale,
             seen: Seen::now(origin),
             contact,
+            linked,
+        }
+    }
+
+    /// That the linked accounts go on signing in, for an owner who doesn't know them: whoever had the address before
+    /// may have linked one.
+    fn linked_accounts(&self) -> String {
+        if self.linked.is_empty() {
+            return String::new();
+        }
+        let providers = self.linked.join(", ");
+        match self.locale {
+            Locale::German => format!(
+                "\n\nWeiterhin verknüpft: {providers}. Damit meldet man sich auch ohne dieses Passwort an. Kennst du \
+                 ein verknüpftes Konto nicht, trenne es unter Sicherheit in deinem Profil."
+            ),
+            Locale::English => format!(
+                "\n\nStill linked: {providers}. That signs in without this password, too. If you don't know a linked \
+                 account, unlink it under Security in your profile."
+            ),
         }
     }
 }
@@ -488,7 +510,9 @@ impl Mailable for PasswordChangedNotice {
             ),
         };
 
-        Ok(Message::new().subject(subject).text(text))
+        Ok(Message::new()
+            .subject(subject)
+            .text(format!("{text}{}", self.linked_accounts())))
     }
 }
 
@@ -851,6 +875,83 @@ impl Mailable for StolenRememberCookie {
         };
 
         Ok(Message::new().subject(subject).text(text))
+    }
+}
+
+/// What happened to an account linked at a provider, for [`IdentityNotice`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum IdentityNews {
+    /// It was linked.
+    Linked,
+    /// It was unlinked.
+    Unlinked,
+}
+
+/// An account at a provider such as Google was linked to the account, or unlinked: the owner hears of both (NIST
+/// SP 800-63C-4 §3.8, OWASP ASVS 6.3.7).
+#[derive(Debug)]
+pub struct IdentityNotice {
+    locale: Locale,
+    news: IdentityNews,
+    provider: String,
+    contact: SecurityContact,
+}
+
+impl IdentityNotice {
+    pub(crate) const fn new(locale: Locale, news: IdentityNews, provider: String, contact: SecurityContact) -> Self {
+        Self {
+            locale,
+            news,
+            provider,
+            contact,
+        }
+    }
+}
+
+impl Mailable for IdentityNotice {
+    fn build(&self) -> laravel::Result<Message> {
+        let provider = &self.provider;
+        let (subject, text) = match (self.news, self.locale) {
+            (IdentityNews::Linked, Locale::German) => (
+                format!("{provider}-Konto verknüpft"),
+                format!(
+                    "Mit deinem Konto ist jetzt ein {provider}-Konto verknüpft. Wer sich dort anmeldet, kommt damit \
+                     auch in dein Konto.\n\n\
+                     Warst du das nicht, trenne es unter Sicherheit in deinem Profil, wähle ein neues Passwort und \
+                     melde dich:"
+                ),
+            ),
+            (IdentityNews::Linked, Locale::English) => (
+                format!("{provider} account linked"),
+                format!(
+                    "A {provider} account is now linked to your account. Whoever signs in there gets into your account \
+                     with it, too.\n\n\
+                     If it wasn't you, unlink it under Security in your profile, choose a new password and let someone \
+                     know:"
+                ),
+            ),
+            (IdentityNews::Unlinked, Locale::German) => (
+                format!("{provider}-Konto getrennt"),
+                format!(
+                    "Ein {provider}-Konto ist nicht mehr mit deinem Konto verknüpft; damit meldet sich niemand mehr \
+                     an. Jedes andere Gerät ist abgemeldet.\n\n\
+                     Warst du das nicht, wähle sofort über „Passwort vergessen“ ein neues Passwort und melde dich:"
+                ),
+            ),
+            (IdentityNews::Unlinked, Locale::English) => (
+                format!("{provider} account unlinked"),
+                format!(
+                    "A {provider} account is no longer linked to your account; nobody signs in with it any more. Every \
+                     other device is signed out.\n\n\
+                     If it wasn't you, choose a new password with \"Forgot password\" now and let someone know:"
+                ),
+            ),
+        };
+
+        Ok(Message::new()
+            .subject(subject)
+            .text(format!("{text}\n\n{}", self.contact.line(self.locale))))
     }
 }
 

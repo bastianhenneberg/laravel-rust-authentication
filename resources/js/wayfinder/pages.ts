@@ -31,7 +31,7 @@ export type AuthenticationDevices = { sessions: Array<AuthenticationSignedInDevi
 /**
  * What happened.
  */
-export type AuthenticationEventKind = "signed_in" | "sign_in_failed" | "locked_out" | "signed_out" | "sessions_ended" | "revoked" | "breach_check_failed" | "known_password" | "sign_in_refused" | "device_forgotten" | "password_reset" | "password_changed" | "registered" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "second_factor_failed" | "second_factor_spent" | "remembered" | "remember_cookie_stolen" | "devices_ended" | "setting_loosened" | "first_password_link_sent" | "address_changed" | "magic_link_sent" | "magic_link_used" | "first_password_link_made" | "passkey_added" | "passkey_renamed" | "passkey_removed" | "passkey_clone_suspected" | "magic_code_used" | "magic_code_failed" | "magic_codes_stopped" | "address_confirmed";
+export type AuthenticationEventKind = "signed_in" | "sign_in_failed" | "locked_out" | "signed_out" | "sessions_ended" | "revoked" | "breach_check_failed" | "known_password" | "sign_in_refused" | "device_forgotten" | "password_reset" | "password_changed" | "registered" | "two_factor_enabled" | "two_factor_disabled" | "two_factor_reset" | "recovery_codes_regenerated" | "recovery_code_used" | "second_factor_failed" | "second_factor_spent" | "remembered" | "remember_cookie_stolen" | "devices_ended" | "setting_loosened" | "first_password_link_sent" | "address_changed" | "magic_link_sent" | "magic_link_used" | "first_password_link_made" | "passkey_added" | "passkey_renamed" | "passkey_removed" | "passkey_clone_suspected" | "magic_code_used" | "magic_code_failed" | "magic_codes_stopped" | "address_confirmed" | "identity_linked" | "identity_unlinked" | "identity_used";
 
 /**
  * Where the list stands among its pages, with the links to the one before and after.
@@ -106,7 +106,11 @@ new_device_mail: boolean,
  * Whether people may add passkeys and sign in with them without a password. A build without the `passkeys`
  * feature reads it as off and leaves it out, so no client shows a switch for something it can't have.
  */
-passkeys?: boolean, };
+passkeys?: boolean, 
+/**
+ * How people sign in with each provider, by its name, such as `google`; one that isn't here is off.
+ */
+social: { [key in string]: AuthenticationSocialLogin }, };
 
 /**
  * A passkey of an account, as a list shows it; never its key.
@@ -178,6 +182,16 @@ export type AuthenticationPasskeySignal = { rp_id: string,
 user_id: string, name: string, display_name: string, };
 
 /**
+ * A provider on the settings page.
+ */
+export type AuthenticationProviderChoice = { provider: string, name: string, 
+/**
+ * Whether people can sign in with it here: its client ID and secret are set, and the session's cookie comes back
+ * from it.
+ */
+available: boolean, };
+
+/**
  * A browser that stays signed in.
  */
 export type AuthenticationRememberedDevice = { id: number, browser: string, ip: string | null, last_used_at: string | null, expires_at: string, this_browser: boolean, 
@@ -194,6 +208,11 @@ export type AuthenticationSignedInDevice = { key: string, browser: string, ip: s
  * Where `DELETE` signs it out.
  */
 end: string, };
+
+/**
+ * How people sign in with a provider such as Google, once they linked their account there.
+ */
+export type AuthenticationSocialLogin = "off" | "with_second_factor" | "trusted";
 
 /**
  * Whether accounts use a second factor: an authenticator app's codes.
@@ -381,6 +400,8 @@ export type VendorAuthenticationAdminSettings = {
     passkeys_built: boolean;
     /** Whether passkeys can work here: built in, and `APP_URL` on HTTPS with a domain name, or on localhost. */
     passkeys_available: boolean;
+    /** The providers with a client ID and secret, and those switched on without: the others can't be switched on. */
+    social_providers: Array<AuthenticationProviderChoice>;
 };
 
 /** Each page's props, by the page's component. */

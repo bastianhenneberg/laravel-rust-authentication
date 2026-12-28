@@ -41,6 +41,7 @@ mod full_page;
 mod guards;
 #[cfg(test)]
 mod hidden_in_debug;
+pub mod identities;
 mod known_password;
 mod lockout;
 pub mod login;
@@ -49,6 +50,7 @@ mod mail;
 mod manage;
 mod methods;
 mod once;
+mod own_password;
 #[cfg(any(feature = "passkeys", feature = "ui"))]
 mod passkey_entry;
 #[cfg(feature = "passkeys")]
@@ -65,6 +67,7 @@ pub mod security;
 pub mod security_log;
 pub mod sessions;
 pub mod settings;
+pub mod social;
 mod startup;
 pub mod sudo;
 mod switch;
@@ -90,14 +93,14 @@ pub use account::{AuthenticationUser, Locale, SignUp};
 use breaches::BreachCheck;
 pub use email::{EmailAddress, InvalidEmail};
 pub use mail::{
-    AlreadyRegistered, CodesFromMailStopped, ConfirmSignUp, ForgottenDevice, KnownPasswordLink, MagicLinkMail,
-    NewDeviceSignIn, NewDevicesLockedOut, PasswordChangedNotice, ResetPasswordLink, SecurityContact,
-    StolenRememberCookie, TwoFactorNews, TwoFactorNotice,
+    AlreadyRegistered, CodesFromMailStopped, ConfirmSignUp, ForgottenDevice, IdentityNews, IdentityNotice,
+    KnownPasswordLink, MagicLinkMail, NewDeviceSignIn, NewDevicesLockedOut, PasswordChangedNotice, ResetPasswordLink,
+    SecurityContact, StolenRememberCookie, TwoFactorNews, TwoFactorNotice,
 };
 pub use manage::ManageProof;
 pub use methods::{
     LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Methods, OFF_WHILE_MANAGERS_NEED_IT,
-    PASSKEYS_UNAVAILABLE, TwoFactor,
+    PASSKEYS_UNAVAILABLE, SOCIAL_NEEDS_LAX_COOKIES, SOCIAL_NOT_CONFIGURED, SOCIAL_UNKNOWN, SocialLogin, TwoFactor,
 };
 pub use revoke::revoke_everything;
 use route_group::RouteGroup;
@@ -187,6 +190,7 @@ pub struct AuthenticationServiceProvider<U: AuthenticationUser> {
     breach_check: BreachCheck,
     mail_works: MailWorks,
     prune_at: String,
+    social: social::SocialProviders,
     #[cfg(feature = "testing")]
     breach_fake: Option<std::sync::OnceLock<laravel::http::client::HttpFake>>,
     user: PhantomData<fn() -> U>,
@@ -207,6 +211,7 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
             },
             mail_works: MailWorks::default(),
             prune_at: "03:05".to_owned(),
+            social: social::SocialProviders::default(),
             #[cfg(feature = "testing")]
             breach_fake: None,
             user: PhantomData,
@@ -294,6 +299,16 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
         self
     }
 
+    /// Offers `provider`, one the application added to the framework with
+    /// [`Drivers::extend`](laravel::auth::social::Drivers::extend), for signing in under the name `label`, such as
+    /// "GitLab". Google, GitHub and Microsoft are there without it; called for one of them, it changes what people call
+    /// it, such as "Contoso" for a company's own tenant. The [settings](Methods) still switch each one on.
+    #[must_use]
+    pub fn social_provider(mut self, provider: impl Into<String>, label: impl Into<String>) -> Self {
+        self.social.name(provider.into(), label.into());
+        self
+    }
+
     /// Ends every session after `span` since it signed in, however busy it was: 12 hours unless chosen otherwise
     /// (OWASP ASVS 7.3.2, NIST SP 800-63B-4 §2.2.3). A session idle for longer than `SESSION_LIFETIME` ends before.
     #[must_use]
@@ -331,6 +346,7 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
         app.instance(self.contact.clone());
         app.instance(self.breach_check);
         app.instance(self.mail_works.clone());
+        app.instance(self.social.clone());
         app.schedule()
             .command("authentication:prune")
             .daily_at(&self.prune_at)
@@ -398,6 +414,7 @@ fn account_routes_of<U: AuthenticationUser>(route: &mut Router) {
     route.put("/two-factor", two_factor::update::<U>);
     route.delete("/two-factor", two_factor::destroy::<U>);
     route.post("/two-factor/recovery-codes", two_factor::regenerate::<U>);
+    identities::account_routes::<U>(route);
     #[cfg(feature = "passkeys")]
     passkeys::account_routes::<U>(route);
     #[cfg(feature = "ui")]
@@ -493,6 +510,8 @@ pub fn routes<U: AuthenticationUser>(route: &mut Router) {
             route.post("/magic-link", magic_link::store::<U>);
             route.post("/magic-link/redeem", magic_link::update::<U>);
             route.post("/magic-link/code", magic_link::code::update::<U>);
+            route.post("/login/social/{provider}", social::store);
+            route.get("/auth/{provider}/callback", social::callback::<U>);
             #[cfg(feature = "passkeys")]
             passkeys::sign_in::routes::<U>(route);
             #[cfg(feature = "ui")]

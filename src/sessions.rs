@@ -277,7 +277,7 @@ pub async fn destroy<U: AuthenticationUser>(auth: Auth<U>, request: Request) -> 
 
 /// `url` when it is a page of this application, on `origin`: never another site, also not one written so a browser
 /// reads it as another site, such as `//evil.example` or `/\evil.example`.
-fn own_page(origin: &str, url: &str) -> Option<String> {
+pub(crate) fn own_page(origin: &str, url: &str) -> Option<String> {
     let path = url.strip_prefix(origin)?;
     let starts_well = path.starts_with('/') && !path.starts_with("//") && !path.starts_with("/\\");
 

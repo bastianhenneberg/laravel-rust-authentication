@@ -26,7 +26,8 @@ use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
 use crate::throttle::TooMany;
 use crate::{
-    AuthenticationUser, EmailAddress, ManageProof, Methods, SecurityContact, account_lock, device, throttle, toast,
+    AuthenticationUser, EmailAddress, ManageProof, Methods, SecurityContact, account_lock, device, identities,
+    throttle, toast,
 };
 
 /// How long a reset link waits at least before a new one replaces it.
@@ -139,6 +140,7 @@ pub async fn change<U: AuthenticationUser>(
             changed.mail_locale(),
             &origin,
             (*contact).clone(),
+            identities::linked_providers(&changed).await?,
         ))
         .await?;
     let known = device::remember(&changed).await?;
@@ -346,6 +348,7 @@ pub async fn update<U: AuthenticationUser>(
             user.mail_locale(),
             &origin,
             (*contact).clone(),
+            identities::linked_providers(&user).await?,
         ))
         .await?;
     let known = device::remember(&user).await?;

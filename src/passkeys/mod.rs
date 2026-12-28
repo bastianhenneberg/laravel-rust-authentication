@@ -29,6 +29,7 @@ pub use crate::passkey_entry::PasskeyEntry;
 pub use confirm::{confirm, confirm_options};
 
 use crate::events::{PasskeyAdded, PasskeyRemoved, PasskeyRenamed};
+use crate::identities::{self, Leaving};
 use crate::mail::TwoFactorNews;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
@@ -158,6 +159,10 @@ async fn remove<U: AuthenticationUser>(
             let last_factor = !two_factor::is_on(user_id).await? && held.len() <= 1;
             if last_factor && two_factor::required_now(user).await? {
                 invalid!(passkey => lang::get!(LAST_ONE));
+            }
+            // A passkey also signs in on its own: an account without a password and without another way in keeps it.
+            if held.len() <= 1 && !identities::signs_in_without(user, Leaving::LastPasskey).await? {
+                invalid!(passkey => lang::get!(identities::LAST_WAY_IN));
             }
             // Without a second factor its recovery codes stand for nothing, and the next passkey brings a new set:
             // counted here, where they go, so adding and removing costs a set however the requests overtake one

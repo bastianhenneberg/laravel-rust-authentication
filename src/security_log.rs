@@ -97,6 +97,12 @@ pub enum Kind {
     MagicCodesStopped,
     /// Its owner confirmed a new address with a link sent to it.
     AddressConfirmed,
+    /// An account at a provider such as Google was linked to it, to sign in with.
+    IdentityLinked,
+    /// A linked account was unlinked.
+    IdentityUnlinked,
+    /// It signed in with a linked account, in place of the password.
+    IdentityUsed,
 }
 
 /// The log as stored: only the package writes it. Tests read it with the `testing` feature.
