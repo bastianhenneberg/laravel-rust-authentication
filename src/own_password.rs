@@ -30,8 +30,11 @@ pub(crate) async fn note_unknown<U: AuthenticationUser>(user: &U) -> laravel::Re
     Ok(())
 }
 
-/// Whether `user` has a password its owner knows.
+/// Whether `user` has a password its owner knows; without one stored, or while it waits for its first, no query.
 pub(crate) async fn is_set<U: AuthenticationUser>(user: &U) -> laravel::Result<bool> {
+    if !may_be_known(user) {
+        return Ok(false);
+    }
     let unknown = db::table(TABLE)
         .filter(col("user_id").eq(user.auth_id()))
         .value::<Option<String>>("unknown_password_digest")
@@ -43,7 +46,11 @@ pub(crate) async fn is_set<U: AuthenticationUser>(user: &U) -> laravel::Result<b
 
 /// Whether the owner of `user` knows its password, when `unknown` is the digest of one nobody does.
 pub(crate) fn is_known<U: AuthenticationUser>(user: &U, unknown: Option<&str>) -> bool {
-    user.auth_password().is_some()
-        && !user.awaits_first_password()
-        && !unknown.is_some_and(|unknown| same_hash(unknown, &device::digest(user)))
+    may_be_known(user) && !unknown.is_some_and(|unknown| same_hash(unknown, &device::digest(user)))
+}
+
+/// Whether the account itself allows that its owner knows its password: one is stored, and it is no stand-in for the
+/// first.
+fn may_be_known<U: AuthenticationUser>(user: &U) -> bool {
+    user.auth_password().is_some() && !user.awaits_first_password()
 }

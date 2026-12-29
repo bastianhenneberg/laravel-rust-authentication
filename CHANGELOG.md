@@ -19,6 +19,8 @@ All notable changes to this crate are documented here. The format follows
 
 - Every field of `PUT /authentication` may be left out. A client that sends all of them works as before; one that
   should not undo another's change sends only its own.
+- The security page of an account with nothing linked takes a query less, and telling whether an account that waits for
+  its first password has one takes none.
 
 ### Fixed
 

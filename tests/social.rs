@@ -1111,20 +1111,30 @@ async fn the_security_page_lists_the_linked_accounts_for_a_query_or_two(app: App
     let _fake = social::fake().with("google", person("1", "ada@example.com"));
     let ada = User::named("Ada").await?;
     let session = signed_in(&app, "ada@example.com").await;
-    let (page, _) = queries_of(&app, "/profile/security", Some(&session)).await;
+    // Counted along with the second factors, whose query the page needs anyway.
+    let of_their_own = |queries: &[String]| {
+        queries
+            .iter()
+            .filter(|sql| sql.contains("authentication_identities") && !sql.contains("authentication_two_factor"))
+            .count()
+    };
+    let (page, queries) = queries_of(&app, "/profile/security", Some(&session)).await;
     page.assert_inertia()
         .equals("identities", json!(null))
         .equals("confirmation.providers", json!(null));
+    assert_eq!(of_their_own(&queries), 0, "{queries:#?}");
+
+    // Those of a provider the settings no longer offer stay in the list, to be unlinked.
+    let left_over = linked(&app, ada.id, "microsoft", "1").await?;
+    let (page, _) = queries_of(&app, "/profile/security", Some(&session)).await;
+    page.assert_inertia()
+        .has_count("identities.identities", 1)
+        .equals("identities.can_add", false);
+    db::table(TABLE).filter(col("id").eq(left_over)).delete().await?;
 
     offer(&app, "google", SocialLogin::WithSecondFactor).await?;
     linked(&app, ada.id, "google", "1").await?;
     linked(&app, ada.id, "github", "1").await?;
-    let about_links = |queries: &[String]| {
-        queries
-            .iter()
-            .filter(|sql| sql.contains("authentication_identities"))
-            .count()
-    };
     let (page, queries) = queries_of(&app, "/profile/security", Some(&session)).await;
     page.assert_inertia()
         .has_count("identities.identities", 2)
@@ -1136,7 +1146,7 @@ async fn the_security_page_lists_the_linked_accounts_for_a_query_or_two(app: App
             json!([{ "provider": "google", "name": "Google" }]),
         )
         .equals("identities.can_add", true);
-    assert_eq!(about_links(&queries), 1, "{queries:#?}");
+    assert_eq!(of_their_own(&queries), 1, "{queries:#?}");
 
     without_password(&ada).await?;
     let session = sign_in(&app).await;
@@ -1145,8 +1155,32 @@ async fn the_security_page_lists_the_linked_accounts_for_a_query_or_two(app: App
         .has_count("confirmation.providers", 1)
         .equals("confirmation.providers.0.name", "Google")
         .equals("confirmation.code", json!(null));
-    assert_eq!(about_links(&queries), 2, "{queries:#?}");
+    assert_eq!(of_their_own(&queries), 2, "{queries:#?}");
 
+    Ok(())
+}
+
+// An account that waits for its first password has none its owner knows, whatever the database notes: nothing to read.
+#[laravel::test(app = create)]
+async fn whether_an_account_that_waits_for_its_first_password_has_one_takes_no_query(
+    app: Application,
+) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "newcomer@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let newcomer = User::named("Newcomer").await?;
+    linked(&app, newcomer.id, "google", "1").await?;
+    let session = sign_in(&app).await;
+    let queries = std::sync::Arc::new(std::sync::Mutex::new(0));
+    let counted = std::sync::Arc::clone(&queries);
+    db::listen(move |query| {
+        if query.sql.contains("unknown_password_digest") && !query.sql.contains("authentication_two_factor") {
+            *counted.lock().unwrap() += 1;
+        }
+    });
+
+    confirm_with(&app, &session, "google").await;
+
+    assert_eq!(*queries.lock().unwrap(), 0);
     Ok(())
 }
 

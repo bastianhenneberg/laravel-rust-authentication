@@ -79,10 +79,10 @@ impl Confirmation {
         let passkey = None;
 
         let has_password = own_password::is_known(user, factors.unknown_password.as_deref());
-        let providers = if has_password {
-            None
-        } else {
-            Some(social::confirm::links(user).await?)
+        let providers = match (has_password, factors.identities) {
+            (true, _) => None,
+            (false, 0) => Some(Vec::new()),
+            (false, _) => Some(social::confirm::links(user).await?),
         };
         let code = (!has_password && social::confirm::waits_for_code(session, user.auth_id()))
             .then(|| laravel::url::route(social::confirm::update::<U>, ()))
@@ -256,7 +256,11 @@ pub async fn show<U: AuthenticationUser>(
 
 /// The section on the accounts linked to `user`, while the installation offers a provider or the account has any.
 async fn identity_section<U: AuthenticationUser>(user: &U) -> laravel::Result<Option<IdentitySection>> {
-    let identities = identities::of(user).await?;
+    let identities = if two_factor::factors(user.auth_id()).await?.identities > 0 {
+        identities::of(user).await?
+    } else {
+        Vec::new()
+    };
     let providers: Vec<LinkableProvider> = laravel::resolve::<SocialProviders>()
         .await?
         .offered(&Methods::in_effect().await?)

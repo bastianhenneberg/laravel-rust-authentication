@@ -23,8 +23,8 @@ pub async fn has_second_factor(user_id: i64) -> laravel::Result<bool> {
 
 /// The second factors of an account: whether its authenticator app is on, and how many passkeys it has.
 ///
-/// The confirmation on a page also asks whether the account has a password, so it comes along without a query of its
-/// own.
+/// The confirmation on a page also asks whether the account has a password, and its security page whether anything is
+/// linked to it, so both come along without a query of their own.
 #[derive(Clone, Debug)]
 pub(crate) struct Factors {
     pub(crate) app: bool,
@@ -35,6 +35,9 @@ pub(crate) struct Factors {
         expect(dead_code, reason = "only the confirmation on a page asks")
     )]
     pub(crate) unknown_password: Option<String>,
+    /// How many accounts at providers are linked to it, also at one the settings no longer offer.
+    #[cfg_attr(not(feature = "ui"), expect(dead_code, reason = "only the pages ask"))]
+    pub(crate) identities: u64,
 }
 
 impl Factors {
@@ -55,18 +58,21 @@ pub(crate) async fn factors(user_id: i64) -> laravel::Result<Factors> {
             (SELECT count(*) FROM authentication_two_factor
                 WHERE user_id = {user_id} AND confirmed_at IS NOT NULL) AS app,
             (SELECT count(*) FROM authentication_passkeys WHERE user_id = {user_id}) AS passkeys,
-            (SELECT unknown_password_digest FROM authentication_accounts WHERE user_id = {user_id}) AS unknown_password"
+            (SELECT unknown_password_digest FROM authentication_accounts WHERE user_id = {user_id}) AS unknown_password,
+            (SELECT count(*) FROM authentication_identities WHERE user_id = {user_id}) AS identities"
     )
     .select_one()
     .await?
     .or_abort(500)?;
     let app: i64 = row.try_get("app")?;
     let passkeys: i64 = row.try_get("passkeys")?;
+    let identities: i64 = row.try_get("identities")?;
 
     Ok(Factors {
         app: app > 0,
         passkeys: u64::try_from(passkeys).unwrap_or_default(),
         unknown_password: row.try_get("unknown_password")?,
+        identities: u64::try_from(identities).unwrap_or_default(),
     })
 }
 
@@ -79,17 +85,20 @@ pub(crate) async fn factors(user_id: i64) -> laravel::Result<Factors> {
         "SELECT
             (SELECT count(*) FROM authentication_two_factor
                 WHERE user_id = {user_id} AND confirmed_at IS NOT NULL) AS app,
-            (SELECT unknown_password_digest FROM authentication_accounts WHERE user_id = {user_id}) AS unknown_password"
+            (SELECT unknown_password_digest FROM authentication_accounts WHERE user_id = {user_id}) AS unknown_password,
+            (SELECT count(*) FROM authentication_identities WHERE user_id = {user_id}) AS identities"
     )
     .select_one()
     .await?
     .or_abort(500)?;
     let app: i64 = row.try_get("app")?;
+    let identities: i64 = row.try_get("identities")?;
 
     Ok(Factors {
         app: app > 0,
         passkeys: 0,
         unknown_password: row.try_get("unknown_password")?,
+        identities: u64::try_from(identities).unwrap_or_default(),
     })
 }
 
