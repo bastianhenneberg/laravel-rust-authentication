@@ -142,7 +142,7 @@ pub(crate) async fn restore<U: AuthenticationUser>(request: &Request) -> laravel
         && row.renewed_by_user_agent.as_deref() == origin.user_agent()
         && row.renewed_by_ip.as_deref() == origin.ip();
     if !same_hash(&row.verifier_hash, &presented) && !crossed {
-        stolen::<U>(row.user_id, &origin).await?;
+        stolen::<U>(&row, &origin).await?;
         return Ok(Restored::Nobody);
     }
 
@@ -228,19 +228,30 @@ async fn delete(id: i64) -> laravel::Result<()> {
 /// owner.
 ///
 /// The ending is committed on its own, before the log entry, the mail and the event, each of which runs whatever
-/// becomes of the others: here the package answers an attack, and nobody stands in front of it to try again. The thief
-/// has to be out and the owner has to hear of it even when the log can't be written or a listener fails; every other
-/// change keeps its log entry in its own transaction, where someone sees the error and tries again.
-async fn stolen<U: AuthenticationUser>(user_id: i64, origin: &Origin) -> laravel::Result<()> {
+/// becomes of the others, once however many requests bring the old cookie at the same moment: a later one finds the
+/// browser forgotten once it holds the account, so the owner gets one mail and keeps a new sign-in. Here the
+/// package answers an attack, and nobody stands in front of it to try again. The thief has to be out and the owner has
+/// to hear of it even when the log can't be written or a listener fails; every other change keeps its log entry in its
+/// own transaction, where someone sees the error and tries again.
+async fn stolen<U: AuthenticationUser>(row: &Row, origin: &Origin) -> laravel::Result<()> {
+    let user_id = row.user_id;
+    let ended = crate::account_lock::holding_the_account(user_id, async |_| {
+        if !still(row.id).await? {
+            return Ok(false);
+        }
+        revoke::end_sessions(user_id).await?;
+        forget_all(user_id).await?;
+
+        Ok(true)
+    })
+    .await?;
+    if !ended {
+        return Ok(());
+    }
     tracing::warn!(
         user = user_id,
         "An old remember cookie came back; every remembered browser and session was ended."
     );
-    crate::account_lock::holding_the_account(user_id, async |_| {
-        revoke::end_sessions(user_id).await?;
-        forget_all(user_id).await
-    })
-    .await?;
     reported(security_log::record(user_id, Kind::RememberCookieStolen, origin)).await;
     reported(tell_of_the_theft::<U>(user_id, origin)).await;
     reported(RememberedDeviceStolen { user_id }.dispatch()).await;

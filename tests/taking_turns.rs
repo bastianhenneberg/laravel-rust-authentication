@@ -9,9 +9,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use common::{PASSWORD, User};
 use laravel::db::{self, col, values};
+use laravel::mail;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+use laravel_rust_authentication::StolenRememberCookie;
 use laravel_rust_authentication::passwords::INVALID_FIRST_PASSWORD_LINK;
 use serde_json::json;
 
@@ -390,4 +392,61 @@ async fn wrong_password(app: &Application) -> TestResponse {
     app.post("/login")
         .json(json!({ "email": "ada@example.com", "password": "not the password" }))
         .await
+}
+
+// A page loads five things at once with a remember cookie that was stolen and used: every request finds the old cookie
+// before the first ends everything. The owner hears of it once.
+#[laravel::test(app = own_database::database_server)]
+async fn an_old_cookie_in_five_requests_at_once_is_one_theft(_server: Application) -> laravel::Result<()> {
+    const COOKIE: &str = "authentication_remember";
+    if !skipping::with_row_locks()? {
+        return Ok(());
+    }
+    let (app, database) =
+        own_database::on_own_database("stolen_cookie_at_once", &[("DB_MAX_CONNECTIONS", "16")]).await?;
+    let ada = app.scope(async || User::named("Ada").await).await?;
+    let signed_in = app
+        .post("/login")
+        .json(json!({ "email": "ada@example.com", "password": PASSWORD, "remember": true }))
+        .await;
+    let old = signed_in.cookie(COOKIE).unwrap_or_default();
+    app.get("/home").cookie(COOKIE, &old).await.assert_ok();
+    app.travel(2.minutes());
+    let mail = app.scope(async || mail::fake()).await;
+    let holding = AtomicBool::new(false);
+
+    let held = app.scope(async || {
+        db::transaction(async |_| {
+            db::table("users")
+                .filter(col("id").eq(ada.id))
+                .select(["id"])
+                .lock_for_update()
+                .get::<(i64,)>()
+                .await?;
+            holding.store(true, Ordering::SeqCst);
+            own_database::wait_for_lock_waits(5).await
+        })
+        .await
+    });
+    let thefts = laravel::task::map(0..5, 5, async |_| {
+        until(&holding).await;
+        Ok::<_, laravel::Error>(app.get("/home").cookie(COOKIE, &old).await)
+    });
+    let (held, thefts) = laravel::task::join!(held, thefts);
+
+    held?;
+    for theft in thefts? {
+        theft.assert_redirect_to("/login");
+    }
+    mail.assert_queued_times::<StolenRememberCookie>(1);
+    let logged = app.scope(async || {
+        db::table("authentication_events")
+            .filter(col("user_id").eq(ada.id))
+            .filter(col("kind").eq("remember_cookie_stolen"))
+            .count()
+            .await
+    });
+    assert_eq!(logged.await?, 1);
+
+    database.drop_now().await
 }
