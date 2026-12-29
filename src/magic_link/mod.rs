@@ -131,7 +131,8 @@ pub async fn store<U: AuthenticationUser>(
 /// # Errors
 ///
 /// [`INVALID_LINK`] on `token` for a link that doesn't sign in, [`OTHER_BROWSER`] for one asked for in another
-/// browser, which keeps working there; `404` while the settings allow no link.
+/// browser, which keeps working there; `404` while the settings allow no link; six tries a minute per client for one
+/// link, 30 for all.
 pub async fn update<U: AuthenticationUser>(
     auth: Auth<U>,
     session: Session,
@@ -140,8 +141,9 @@ pub async fn update<U: AuthenticationUser>(
 ) -> laravel::Result<Response> {
     switched_on().await?;
     let request = input.request();
-    // A link names no address, and its 256 bits can't be guessed: six tries a minute per client are for typing.
-    if let Some(throttled) = throttle::client(request, "magic-link-redeem", "").await? {
+    // A link names no address, and its 256 bits can't be guessed: a client opens one six times a minute, and an
+    // office's other people open theirs from the same network meanwhile.
+    if let Some(throttled) = throttle::client(request, "magic-link-redeem", &sha256_hex(&input.token)).await? {
         return throttle::refuse(request, "token", throttled, TooMany::SignIns);
     }
     let Some(link) = OpenLink::find(&input.token).await? else {

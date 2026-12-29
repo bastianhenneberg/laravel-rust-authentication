@@ -215,17 +215,19 @@ pub async fn store<U: AuthenticationUser>(
 /// # Errors
 ///
 /// [`NOT_CONFIRMED`] on `password` for a wrong password or a link that doesn't work; `404` while registration is
-/// closed; six tries a minute per client.
+/// closed; six tries a minute per client for one link, 30 for all.
 pub async fn update<U: AuthenticationUser>(confirmation: ValidRequest<Confirmation>) -> laravel::Result<Response> {
     open().await?;
     let request = confirmation.request();
-    // The link names no address, and its 256 bits can't be guessed: six tries a minute per client are for typing.
-    if let Some(throttled) = throttle::client(request, "register-confirmation", "").await? {
+    // The link names no address, and its 256 bits can't be guessed: six tries a minute for one are for typing the
+    // password. An office's other people confirm theirs from the same network meanwhile.
+    let link = sha256_hex(&confirmation.token);
+    if let Some(throttled) = throttle::client(request, "register-confirmation", &link).await? {
         return throttle::refuse(request, "password", throttled, TooMany::Confirmations);
     }
 
     let Some((sign_up, name, address, password, locale)) = db::table(TABLE)
-        .filter(col("token_hash").eq(sha256_hex(&confirmation.token)))
+        .filter(col("token_hash").eq(&link))
         .filter(col("link_expires_at").gt(Timestamp::from(laravel::now())))
         .select(["id", "name", "email", "password", "locale"])
         .first::<(i64, String, String, String, String)>()

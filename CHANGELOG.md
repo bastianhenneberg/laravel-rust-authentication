@@ -24,6 +24,9 @@ All notable changes to this crate are documented here. The format follows
 
 - The settings page shows the settings as they were stored after each save, such as the confirmation of addresses that
   comes on with registration.
+- An office whose people share one address no longer runs into the limit for confirming a sign-up, opening a sign-in
+  link or typing its code after six tries of all of them together: six a minute count for one link, or one browser with
+  a code, and 30 for the network, as for the other guest forms.
 
 ### Upgrading
 

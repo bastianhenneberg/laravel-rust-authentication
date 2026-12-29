@@ -80,7 +80,8 @@ impl std::fmt::Debug for TypedCode {
 /// `POST /magic-link/code`: signs in with the code from a link's mail, in the browser that asked for the link.
 ///
 /// The code's link is spent as by `POST /magic-link/redeem`, and the answer is the same: signed in, or on to the
-/// second factor. A code may be typed with spaces or a dash between its digits. Six tries a minute per client.
+/// second factor. A code may be typed with spaces or a dash between its digits. Six tries a minute per browser, 30
+/// per client.
 ///
 /// # Errors
 ///
@@ -94,10 +95,17 @@ pub async fn update<U: AuthenticationUser>(
 ) -> laravel::Result<Response> {
     switched_on().await?;
     let request = input.request();
-    if let Some(throttled) = throttle::client(request, "magic-link-code", "").await? {
+    // Counted by browser, so an office's other people type their codes from the same network meanwhile. A guesser who
+    // drops the cookie loses the link with it, and has only the network's budget.
+    let browser = browser_of(request);
+    let throttled = match &browser {
+        Some(browser) => throttle::client(request, "magic-link-code", &sha256_hex(browser)).await?,
+        None => throttle::network(request, "magic-link-code").await?,
+    };
+    if let Some(throttled) = throttled {
         return throttle::refuse(request, "code", throttled, TooMany::SignIns);
     }
-    let Some(browser) = browser_of(request) else {
+    let Some(browser) = browser else {
         invalid!(code => lang::get!(OTHER_BROWSER));
     };
     let Some(code) = MailCode::typed(&input.code) else {

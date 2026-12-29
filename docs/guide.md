@@ -528,7 +528,8 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   tokens; its `by_link` says the password came by a link from the account's mail, which proves the address.
 - **Guest forms that one client can't jam.** Asking for a reset link or a sign-in link, resetting and signing up take
   six requests a minute per address and client, and 30 a minute per client in all, so one person behind an office's
-  IP holds up nobody else. An IPv6 client counts by its /64, the network a connection gets whole (RFC 6177).
+  IP holds up nobody else. Opening a link from a mail is counted the same way by the link, and typing the code from
+  one by the browser. An IPv6 client counts by its /64, the network a connection gets whole (RFC 6177).
 - **Signing in with a link by mail.** While the settings allow it and mail goes out, `POST /magic-link` mails a link
   that takes the password's place, the same answer for every address and as fast; an address gets one a minute and
   five an hour. The link proves the mailbox, nothing more: an account with a second factor is asked for its code after
@@ -550,19 +551,20 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
   link only, so a browser that asked for links to many addresses still guesses at one account a try. Each try is counted
   before it is checked, so parallel guesses can't slip past: five wrong ones spend a link's code (the link keeps
   working), and 100 in a row stop the account's codes from any browser until it signs in again, in any way (NIST SP
-  800-63B-4 §3.2.2), on top of six tries a minute per client; the owner gets a mail about the stop (§4.5). The stop
-  holds up the codes only, never the link, the password or passkeys, so a guesser can't lock the owner out. The real
-  bound: with five mails an hour per address a guesser gets 25 tries an hour, and at most 100 between two sign-ins of
-  the owner, at one in a hundred million each. An owner who signs in every day thus allows up to 100 a day, about 0.04 %
-  a year for an account the code signs in without a second factor. A try runs the same statements for an address without
-  an account, and the log of a wrong code is written beside the answer, which doesn't wait for it. What is left is about
-  1.5 ms: for an account the database writes the counts to disk at the commit, for no account it changes nothing. That
-  takes many probes on a fast network, and each probe needs a link, so a mail to the real account (five an hour). The
-  entry for a wrong code is best effort: if the server stops before it is written, it is lost, while the count, made
-  before the answer, never is. The wrong code that stops the account's codes, and the stop, are logged before the
-  answer, so that entry can't be lost. What no binding stops is someone who asks for a link to another's address and
-  gets them to read out the code: the mail says to type it only on the application's host, where one just asked, and to
-  tell it to no one, and a second factor still follows. Wrong codes, the stop and signing in with a code are logged.
+  800-63B-4 §3.2.2), on top of six tries a minute per browser and 30 per client; the owner gets a mail about the stop
+  (§4.5). The stop holds up the codes only, never the link, the password or passkeys, so a guesser can't lock the owner
+  out. The real bound: with five mails an hour per address a guesser gets 25 tries an hour, and at most 100 between two
+  sign-ins of the owner, at one in a hundred million each. An owner who signs in every day thus allows up to 100 a day,
+  about 0.04 % a year for an account the code signs in without a second factor. A try runs the same statements for an
+  address without an account, and the log of a wrong code is written beside the answer, which doesn't wait for it. What
+  is left is about 1.5 ms: for an account the database writes the counts to disk at the commit, for no account it
+  changes nothing. That takes many probes on a fast network, and each probe needs a link, so a mail to the real account
+  (five an hour). The entry for a wrong code is best effort: if the server stops before it is written, it is lost, while
+  the count, made before the answer, never is. The wrong code that stops the account's codes, and the stop, are logged
+  before the answer, so that entry can't be lost. What no binding stops is someone who asks for a link to another's
+  address and gets them to read out the code: the mail says to type it only on the application's host, where one just
+  asked, and to tell it to no one, and a second factor still follows. Wrong codes, the stop and signing in with a code
+  are logged.
 - **Signing in with a provider**, such as Google, GitHub or Microsoft, on top of the framework's
   `laravel::auth::social`, which keeps the way there and back safe (`state` and PKCE). Every provider is off
   until the super admin switches it on, and only one with a client ID and secret can be: `GOOGLE_CLIENT_ID` and

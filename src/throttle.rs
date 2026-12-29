@@ -163,8 +163,9 @@ const CLIENT_ALL_PER_MINUTE: Limit = Limit::per_minute(30);
 /// allows, so a client that keeps to it gets about 7,200 a day instead of 43,200.
 const CLIENT_ALL_PER_HOUR: Limit = Limit::per_hour(300);
 
-/// Counts a request of `what` for `subject`, such as a reset link for an address, from the client of `request`: six a
-/// minute for one subject, so someone behind the same IP holds up nobody else, and 30 a minute for all of them.
+/// Counts a request of `what` for `subject`, such as a reset link for an address or a link by its hash, from the client
+/// of `request`: six a minute for one subject, so someone behind the same IP holds up nobody else, and 30 a minute for
+/// all of them.
 pub(crate) async fn client(request: &Request, what: &str, subject: &str) -> laravel::Result<Option<Throttled>> {
     let client = request.ip_network();
     if let Some(throttled) = take(&format!("authentication:{what}:{subject}|{client}"), CLIENT_PER_MINUTE).await? {

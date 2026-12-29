@@ -369,7 +369,7 @@ async fn the_confirmation_link_ignores_the_host_header(app: Application) -> lara
 }
 
 #[laravel::test(app = open_registration)]
-async fn six_confirmations_a_minute_from_one_client(app: Application) -> laravel::Result<()> {
+async fn six_confirmations_a_minute_of_one_link(app: Application) -> laravel::Result<()> {
     // The budgets refill as time goes by: a slow run would get a try back before the last one.
     app.freeze_second();
     open(&app).await?;
@@ -382,6 +382,26 @@ async fn six_confirmations_a_minute_from_one_client(app: Application) -> laravel
     }
     confirm(&app, &link, CHOSEN).await.assert_status(429);
     assert_eq!(users().await?, 0);
+
+    Ok(())
+}
+
+// An office, where many people confirm their sign-up from one address.
+#[laravel::test(app = open_registration)]
+async fn thirty_people_of_one_network_confirm_in_a_minute(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    open(&app).await?;
+    let mail = mail::fake();
+    register(&app, "grace@example.com", CHOSEN).await;
+    let link = link(&mail);
+
+    for number in 0..29 {
+        confirm(&app, &format!("the link of person {number}"), CHOSEN)
+            .await
+            .assert_status(422);
+    }
+    confirm(&app, &link, CHOSEN).await.assert_no_content();
+    confirm(&app, "one more link", CHOSEN).await.assert_status(429);
 
     Ok(())
 }

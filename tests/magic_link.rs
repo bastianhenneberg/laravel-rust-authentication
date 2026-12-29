@@ -1166,7 +1166,7 @@ async fn a_code_that_cant_be_one_is_refused_without_a_try(app: Application) -> l
 }
 
 #[laravel::test(app = common::create)]
-async fn a_client_types_six_codes_a_minute(app: Application) -> laravel::Result<()> {
+async fn a_browser_types_six_codes_a_minute(app: Application) -> laravel::Result<()> {
     app.freeze_second();
     allow(&app, MagicLink::Everyone, 10).await?;
     User::named("Ada").await?;
@@ -1183,6 +1183,30 @@ async fn a_client_types_six_codes_a_minute(app: Application) -> laravel::Result<
     assert!(throttled.header("retry-after").is_some());
     app.travel(61.seconds());
     type_code(&app, Some(&asked), &code).await.assert_no_content();
+
+    Ok(())
+}
+
+// An office, where many people sign in from one address: neither their links nor their codes hold up each other's.
+#[laravel::test(app = common::create)]
+async fn thirty_people_of_one_network_use_their_link_or_code_in_a_minute(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    allow(&app, MagicLink::Everyone, 10).await?;
+    User::named("Ada").await?;
+    let mail = mail::fake();
+    let asked = ask(&app, "ada@example.com", None).await;
+    let code = mailed_code(&mail, 1).await;
+
+    for number in 0..30 {
+        assert_refused(&redeem(&app, None, &format!("link {number}")).await, INVALID_LINK);
+    }
+    redeem(&app, None, "link 30").await.assert_status(429);
+    // Without the cookie of a browser that asked, only the network's budget counts.
+    for _ in 0..29 {
+        assert_code_refused(&type_code(&app, None, &code).await, CODE_IN_OTHER_BROWSER);
+    }
+    type_code(&app, Some(&asked), &code).await.assert_no_content();
+    type_code(&app, None, &code).await.assert_status(429);
 
     Ok(())
 }
