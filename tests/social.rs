@@ -17,7 +17,7 @@ use laravel_rust_authentication::identities::{self, LAST_WAY_IN, LINKED_ELSEWHER
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::social::confirm::{HAS_PASSWORD, NOT_FRESH, NOT_YOURS};
 use laravel_rust_authentication::social::sign_up::TAKEN;
-use laravel_rust_authentication::social::{CANCELED, EXPIRED, NOT_LINKED};
+use laravel_rust_authentication::social::{CANCELED, EXPIRED, NOT_LINKED, PROVIDER_FAILED};
 use laravel_rust_authentication::two_factor::challenge;
 use laravel_rust_authentication::{
     IdentityNotice, Loosening, Methods, PasswordChangedNotice, SocialLogin, TwoFactor, sudo,
@@ -288,6 +288,26 @@ async fn an_error_nobody_left_for_is_only_an_expired_way_back(app: Application) 
     offer(&app, "google", SocialLogin::WithSecondFactor).await?;
 
     app.get("/auth/google/callback?error=server_error&error_description=made+up")
+        .await
+        .assert_invalid_messages(&[("social", EXPIRED)]);
+
+    Ok(())
+}
+
+// Whoever did leave learns that it was the provider, on the page they left from, and signs in with nothing.
+#[laravel::test(app = create)]
+async fn an_error_of_the_provider_is_said_to_whoever_left_for_it(app: Application) -> laravel::Result<()> {
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let left = app.post("/login/social/google").form(json!({})).await;
+
+    let back = app
+        .get("/auth/google/callback?error=server_error&error_description=try%0D%0Alater")
+        .with_cookies_from(&left)
+        .await;
+
+    back.assert_redirect_to("/login");
+    back.assert_invalid_messages(&[("social", &PROVIDER_FAILED.replace(":provider", "Google"))]);
+    back_from(&app, "google", &back)
         .await
         .assert_invalid_messages(&[("social", EXPIRED)]);
 

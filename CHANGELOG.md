@@ -14,6 +14,8 @@ All notable changes to this crate are documented here. The format follows
   than two it also sends what the page showed (`two_factor_seen`, `magic_link_seen`, `magic_link_minutes_seen`,
   `social_seen`): when another choice is stored by now, the save is refused with
   `settings::CHANGED_MEANWHILE`, and the page shows what applies.
+- What a provider says in the address about a sign-in that failed goes into the log as one line of at most 300
+  characters: control characters in it could have looked like another entry.
 
 ### Changed
 

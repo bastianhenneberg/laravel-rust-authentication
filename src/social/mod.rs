@@ -214,7 +214,7 @@ pub async fn callback<U: AuthenticationUser>(
         // Anyone can write an error into the address of a way back nobody started: it isn't logged.
         Err(social::Error::Provider(_)) if journey.is_none() => return refuse(&request, &back, lang::get!(EXPIRED)),
         Err(error @ social::Error::Provider(_)) => {
-            tracing::warn!(%provider, %error, "A provider's answer to a sign-in can't be used.");
+            tracing::warn!(%provider, error = %for_the_log(&error), "A provider's answer to a sign-in can't be used.");
             return refuse(&request, &back, lang::get!(PROVIDER_FAILED, provider = label));
         }
         Err(error) => return Err(error.into()),
@@ -369,6 +369,19 @@ fn names_no_second_factor(claims: &Value) -> bool {
         .is_some_and(|methods| !methods.iter().any(|method| method == "mfa"))
 }
 
+/// What `error` says, fit for a line of the log: a provider's error comes back in the address, where anyone who left
+/// for it can write more than a line, or one that looks like another entry (OWASP ASVS 16.4.1).
+fn for_the_log(error: &social::Error) -> String {
+    const LONGEST: usize = 300;
+
+    error
+        .to_string()
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(LONGEST)
+        .collect()
+}
+
 fn is_fresh(started: Timestamp) -> bool {
     started >= Timestamp::from(laravel::now() - LASTS_MINUTES.minutes())
 }
@@ -392,7 +405,18 @@ fn refuse(request: &Request, page: &str, message: String) -> laravel::Result<Res
 mod tests {
     use serde_json::json;
 
-    use super::names_no_second_factor;
+    use laravel::auth::social::Error;
+
+    use super::{for_the_log, names_no_second_factor};
+
+    #[test]
+    fn a_providers_error_fits_a_line_of_the_log() {
+        let forged = Error::Provider("made up\r\n2026-01-01 ERROR \u{1b}[31mforged\u{85}line".to_owned());
+        assert_eq!(for_the_log(&forged), "made up  2026-01-01 ERROR  [31mforged line");
+
+        let long = Error::Provider("ä".repeat(5_000));
+        assert_eq!(for_the_log(&long).chars().count(), 300);
+    }
 
     #[test]
     fn only_a_provider_that_says_how_and_names_no_second_factor_counts_as_one_factor() {
