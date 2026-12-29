@@ -18,6 +18,7 @@ const en = {
     'authentication.toasts.magic_link_sent':
         'If an account may sign in this way, a link is on its way. It works only in this browser.',
     'authentication.toasts.settings_saved': 'Sign-in settings saved.',
+    'authentication.toasts.sign_up_code_mailed': 'Check your mail: a code is on its way.',
     'authentication.toasts.sign_up_mailed': 'Check your mail: a link confirms the sign-up.',
     'authentication.toasts.two_factor_off': 'Two-factor sign-in is off.',
     'authentication.toasts.two_factor_on': 'Two-factor sign-in is on.',
@@ -45,6 +46,7 @@ const de: Record<ToastKey, string> = {
     'authentication.toasts.magic_link_sent':
         'Wenn sich ein Konto so anmelden darf, ist ein Link unterwegs. Er gilt nur in diesem Browser.',
     'authentication.toasts.settings_saved': 'Anmelde-Einstellungen gespeichert.',
+    'authentication.toasts.sign_up_code_mailed': 'Sieh in dein Postfach: Ein Code ist unterwegs.',
     'authentication.toasts.sign_up_mailed': 'Sieh in dein Postfach: Ein Link bestätigt die Registrierung.',
     'authentication.toasts.two_factor_off': 'Die Zwei-Faktor-Anmeldung ist aus.',
     'authentication.toasts.two_factor_on': 'Die Zwei-Faktor-Anmeldung ist an.',

@@ -16,11 +16,11 @@ use laravel_rust_authentication::events::{IdentityLinked, IdentityUnlinked};
 use laravel_rust_authentication::identities::{self, LAST_WAY_IN, LINKED_ELSEWHERE, TOO_MANY};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::social::confirm::{HAS_PASSWORD, NOT_FRESH, NOT_YOURS};
-use laravel_rust_authentication::social::sign_up::TAKEN;
+use laravel_rust_authentication::social::sign_up::{TAKEN, WRONG_CODE};
 use laravel_rust_authentication::social::{CANCELED, EXPIRED, NOT_LINKED, PROVIDER_FAILED};
 use laravel_rust_authentication::two_factor::challenge;
 use laravel_rust_authentication::{
-    IdentityNotice, Loosening, Methods, PasswordChangedNotice, SocialLogin, TwoFactor, sudo,
+    IdentityNotice, Loosening, Methods, PasswordChangedNotice, SocialLogin, SocialSignUpCode, TwoFactor, sudo,
 };
 use serde_json::json;
 use signing_in::{signed_in, with_sudo};
@@ -60,8 +60,13 @@ async fn offer(app: &Application, provider: &str, login: SocialLogin) -> laravel
     store_methods(app, Methods::default().with_social_login(provider, login)).await
 }
 
-/// Someone at the provider whose key there is `id`, with an address the provider checked.
+/// Someone at the provider whose key there is `id`, with an address the provider checked and, at Google, hosts.
 fn person(id: &str, email: &str) -> social::FakeUser {
+    with_a_foreign_address(id, email).raw(json!({ "hd": "example.com" }))
+}
+
+/// The same with an address that Google checked once, but another host gives out.
+fn with_a_foreign_address(id: &str, email: &str) -> social::FakeUser {
     Person::fake(id).name("Ada at the provider").verified_email(email)
 }
 
@@ -942,6 +947,123 @@ async fn someone_new_gets_an_account_after_saying_so(app: Application) -> larave
     Ok(())
 }
 
+/// The code the newest mail to a new account's address carries.
+fn sign_up_code(mails: &mail::MailFake) -> String {
+    let queued = mails.queued::<SocialSignUpCode>();
+    let text = queued.last().and_then(|mail| mail.text()).unwrap_or_default();
+
+    text.lines()
+        .find(|line| line.len() == 8 && line.bytes().all(|byte| byte.is_ascii_digit()))
+        .unwrap_or_default()
+        .to_owned()
+}
+
+async fn create_with_code(app: &Application, waiting: &TestResponse, code: &str) -> TestResponse {
+    app.post("/register/social")
+        .with_cookies_from(waiting)
+        .json(json!({ "name": "Ada", "code": code }))
+        .await
+}
+
+// Google goes on calling an address verified that belongs to someone else by now: only its mailbox tells.
+#[laravel::test(app = create)]
+async fn an_address_google_does_not_host_is_confirmed_by_mail_first(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", with_a_foreign_address("1", "ada@example.com"));
+    let mails = mail::fake();
+    registration_open(&app).await?;
+    let waiting = sign_in(&app).await;
+    waiting.assert_redirect_to("/register/social");
+
+    create_with_code(&app, &waiting, "12345678")
+        .await
+        .assert_invalid_messages(&[("code", WRONG_CODE)]);
+    let asked = create_account(&app, &waiting, "Ada").await;
+    asked.assert_status(202);
+    assert_eq!(asked.json(), json!({ "code_needed": true }));
+    let code = sign_up_code(&mails);
+    mails.assert_queued_where::<SocialSignUpCode>(|mail| {
+        mail.has_to("ada@example.com") && mail.text().is_some_and(|text| text.contains("a Google account"))
+    });
+    let wrong = if code == "00000000" { "00000001" } else { "00000000" };
+    create_with_code(&app, &waiting, wrong)
+        .await
+        .assert_invalid_messages(&[("code", WRONG_CODE)]);
+    assert_eq!(User::query().count().await?, 0, "nothing is made before the code");
+
+    // As people type it.
+    let signed_in = create_with_code(&app, &waiting, &format!("{} {}", &code[..4], &code[4..])).await;
+    signed_in.assert_no_content();
+    app.get("/home").with_cookies_from(&signed_in).await.assert_ok();
+    assert_eq!(User::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn a_browser_types_the_code_on_the_page_it_is_on(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", with_a_foreign_address("1", "ada@example.com"));
+    let mails = mail::fake();
+    registration_open(&app).await?;
+    let waiting = sign_in(&app).await;
+
+    let asked = app
+        .post("/register/social")
+        .with_cookies_from(&waiting)
+        .form(json!({ "name": "Ada", "code": "" }))
+        .await;
+
+    asked.assert_redirect_to("/register/social");
+    mails.assert_queued_times::<SocialSignUpCode>(1);
+    #[cfg(feature = "ui")]
+    app.get("/register/social")
+        .with_cookies_from(&asked)
+        .await
+        .assert_inertia()
+        .equals("code_sent", true);
+    #[cfg(not(feature = "ui"))]
+    assert_eq!(
+        app.get("/register/social/waiting")
+            .with_cookies_from(&asked)
+            .await
+            .json()["code_sent"],
+        json!(true)
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn five_tries_spend_a_code_and_a_new_one_takes_its_place(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", with_a_foreign_address("1", "ada@example.com"));
+    let mails = mail::fake();
+    app.freeze_second();
+    registration_open(&app).await?;
+    let waiting = sign_in(&app).await;
+    create_account(&app, &waiting, "Ada").await.assert_status(202);
+    let first = sign_up_code(&mails);
+
+    let too_soon = create_account(&app, &waiting, "Ada").await;
+    too_soon.assert_status(429);
+    assert!(too_soon.header("retry-after").is_some());
+    app.travel(61.seconds());
+    let wrong = if first == "00000000" { "00000001" } else { "00000000" };
+    for _ in 0..5 {
+        create_with_code(&app, &waiting, wrong).await.assert_unprocessable();
+    }
+    create_with_code(&app, &waiting, &first)
+        .await
+        .assert_invalid_messages(&[("code", WRONG_CODE)]);
+
+    app.travel(61.seconds());
+    create_account(&app, &waiting, "Ada").await.assert_status(202);
+    let second = sign_up_code(&mails);
+    create_with_code(&app, &waiting, &first).await.assert_unprocessable();
+    create_with_code(&app, &waiting, &second).await.assert_no_content();
+    assert_eq!(User::query().count().await?, 1);
+
+    Ok(())
+}
+
 // An office sends many people's sign-ups from one address.
 #[laravel::test(app = create)]
 async fn seven_people_of_one_network_sign_up_in_a_minute(app: Application) -> laravel::Result<()> {
@@ -1115,7 +1237,8 @@ async fn the_pages_for_guests_name_the_providers_at_no_cost(app: Application) ->
         .component("vendor/authentication/RegisterSocial")
         .equals("provider", "Google")
         .equals("email", "ada@example.com")
-        .equals("suggested_name", "Ada at the provider");
+        .equals("suggested_name", "Ada at the provider")
+        .equals("code_sent", false);
     offer(&app, "google", SocialLogin::Trusted).await?;
     app.get("/register/social")
         .with_cookies_from(&waiting)

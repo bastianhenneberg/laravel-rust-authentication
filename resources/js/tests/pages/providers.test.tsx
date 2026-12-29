@@ -128,9 +128,11 @@ describe.each(['de', 'en'])('signing in with a provider (%s)', (locale) => {
                 suggested_name="Ada"
                 action="/register/social"
                 login="/login"
+                code_sent={false}
             />,
             { wrapper: Ui },
         );
+        expect(screen.queryByLabelText(text(locale, 'authentication.magic_link.code'))).toBeNull();
 
         const email = screen.getByLabelText(text(locale, 'authentication.register.email')) as HTMLInputElement;
         expect([email.value, email.readOnly]).toEqual(['ada@example.com', true]);
@@ -143,6 +145,29 @@ describe.each(['de', 'en'])('signing in with a provider (%s)', (locale) => {
                 .getByRole('link', { name: text(locale, 'authentication.register_social.login') })
                 .getAttribute('href'),
         ).toBe('/login');
+    });
+
+    it('sends the code an address the provider doesn’t host got, or asks for a new one', async () => {
+        render(
+            <RegisterSocial
+                provider="Google"
+                email="ada@example.com"
+                suggested_name="Ada"
+                action="/register/social"
+                login="/login"
+                code_sent
+            />,
+            { wrapper: Ui },
+        );
+        const submit = button('authentication.register_social.submit');
+        expect(submit.disabled).toBe(true);
+
+        await userEvent.click(button('authentication.register_social.code_again'));
+        expect(post).toHaveBeenLastCalledWith('/register/social', { name: 'Ada' }, expect.anything());
+        await userEvent.type(screen.getByLabelText(text(locale, 'authentication.magic_link.code')), '12345678');
+        await userEvent.click(submit);
+
+        expect(post).toHaveBeenLastCalledWith('/register/social', { name: 'Ada', code: '12345678' }, expect.anything());
     });
 
     it('confirms an account without a password at its provider', async () => {

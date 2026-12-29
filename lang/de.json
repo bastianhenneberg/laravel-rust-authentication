@@ -61,5 +61,6 @@
     ":provider didn't ask you to sign in again. Please try again and sign in there.": ":provider hat dich nicht neu angemeldet. Versuche es noch einmal und melde dich dort an.",
     "There is an account with this address or provider by now. Sign in with it.": "Inzwischen gibt es ein Konto mit dieser Adresse oder diesem Anbieter. Melde dich damit an.",
     "Someone else changed this setting meanwhile. Look at what it says now, and choose again.": "Jemand anderes hat diese Einstellung inzwischen geändert. Sieh nach, was jetzt gilt, und wähle neu.",
-    "Your account has a password now. Confirm with it.": "Dein Konto hat jetzt ein Passwort. Bestätige damit."
+    "Your account has a password now. Confirm with it.": "Dein Konto hat jetzt ein Passwort. Bestätige damit.",
+    "This code doesn't confirm your address. Check it, or have a new one sent.": "Dieser Code bestätigt deine Adresse nicht. Prüfe ihn oder lass dir einen neuen schicken."
 }

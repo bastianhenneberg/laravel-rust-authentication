@@ -154,7 +154,7 @@ impl MailCode {
     }
 
     /// `typed` without the spaces and dashes a reader puts in, if it is eight digits.
-    fn typed(typed: &str) -> Option<Self> {
+    pub(crate) fn typed(typed: &str) -> Option<Self> {
         let digits: String = typed
             .chars()
             .filter(|character| !character.is_whitespace() && *character != '-')

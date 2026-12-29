@@ -47,6 +47,13 @@ async fn with_ada(database: &str) -> laravel::Result<(Application, OwnDatabase, 
     Ok((app, database, ada, session))
 }
 
+/// Someone new, whose address Google hosts.
+fn grace_at_google() -> social::FakeUser {
+    Person::fake("9")
+        .verified_email("grace@example.com")
+        .raw(json!({ "hd": "example.com" }))
+}
+
 /// Opens registration beside signing in with Google.
 async fn open_registration(app: &Application) -> laravel::Result<()> {
     app.scope(async || {
@@ -251,7 +258,7 @@ async fn an_account_at_a_provider_linked_elsewhere_at_the_same_moment_is_refused
 async fn of_two_sign_ups_with_one_account_at_a_provider_one_is_made(_server: Application) -> laravel::Result<()> {
     let (app, database, ..) = with_ada("social_two_sign_ups").await?;
     let _fake = app
-        .scope(async || social::fake().with("google", Person::fake("9").verified_email("grace@example.com")))
+        .scope(async || social::fake().with("google", grace_at_google()))
         .await;
     open_registration(&app).await?;
     let waiting = async || {
@@ -298,7 +305,7 @@ async fn of_two_sign_ups_with_one_account_at_a_provider_one_is_made(_server: App
 async fn of_two_sign_ups_at_once_one_signs_in(_server: Application) -> laravel::Result<()> {
     let (app, database, ..) = with_ada("social_sign_ups_at_once").await?;
     let _fake = app
-        .scope(async || social::fake().with("google", Person::fake("9").verified_email("grace@example.com")))
+        .scope(async || social::fake().with("google", grace_at_google()))
         .await;
     open_registration(&app).await?;
     let sign_up = async || {

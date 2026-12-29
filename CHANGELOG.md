@@ -16,6 +16,10 @@ All notable changes to this crate are documented here. The format follows
   `settings::CHANGED_MEANWHILE`, and the page shows what applies.
 - What a provider says in the address about a sign-in that failed goes into the log as one line of at most 300
   characters: control characters in it could have looked like another entry.
+- Signing up with a Google account whose address Google doesn't host (neither Gmail's nor, by its claim `hd`, a
+  Workspace's) takes a code from a mail to that address first. Google checks such an address once and calls it verified
+  from then on, also when it belongs to someone else by now. Accounts that exist and sign-ups with other providers are
+  as before.
 
 ### Changed
 
@@ -49,6 +53,8 @@ All notable changes to this crate are documented here. The format follows
 ### Upgrading
 
 - With `ui`, run `laravel authentication:ui`: until then the page sends every setting as before.
+- A client of its own for `POST /register/social`: an answer of `202` with `{"code_needed": true}` asks for the same
+  request with the `code` from the mail. A page of your own reads `code_sent` and shows a field for it.
 
 ## 0.23.0 – 2026-12-28
 

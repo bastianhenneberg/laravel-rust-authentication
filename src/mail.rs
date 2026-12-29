@@ -567,6 +567,68 @@ impl Mailable for ConfirmSignUp {
     }
 }
 
+/// A code that confirms the address of someone who signs up with a provider that checked it, but doesn't host it.
+pub struct SocialSignUpCode {
+    locale: Locale,
+    provider: String,
+    code: MailCode,
+    contact: SecurityContact,
+}
+
+/// Without the code, which confirms the address.
+impl std::fmt::Debug for SocialSignUpCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SocialSignUpCode")
+            .field("locale", &self.locale)
+            .field("provider", &self.provider)
+            .field("contact", &self.contact)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SocialSignUpCode {
+    pub(crate) fn new(locale: Locale, provider: String, code: MailCode, contact: SecurityContact) -> Self {
+        Self {
+            locale,
+            provider,
+            code,
+            contact,
+        }
+    }
+}
+
+impl Mailable for SocialSignUpCode {
+    fn build(&self) -> laravel::Result<Message> {
+        let (provider, code) = (&self.provider, self.code.as_str());
+        let url = laravel::url::to("/");
+        let site = host_of(&url);
+        let (subject, text) = match self.locale {
+            Locale::German => (
+                "Dein Code zum Registrieren",
+                format!(
+                    "Jemand legt gerade auf {site} mit einem {provider}-Konto ein Konto mit dieser Adresse an. Warst \
+                     du das, gib dort innerhalb von 10 Minuten diesen Code ein:\n\n{code}\n\n\
+                     Gib ihn nie an jemanden weiter, wir fragen nie danach.\n\n\
+                     Warst du es nicht, ist nichts zu tun: Ohne den Code entsteht kein Konto."
+                ),
+            ),
+            Locale::English => (
+                "Your code to sign up",
+                format!(
+                    "Someone is creating an account with this address on {site}, with a {provider} account. If it was \
+                     you, type this code there within 10 minutes:\n\n{code}\n\n\
+                     Never give it to anyone, we never ask for it.\n\n\
+                     If it wasn't you, there is nothing to do: without the code, no account comes about."
+                ),
+            ),
+        };
+
+        Ok(Message::new()
+            .subject(subject)
+            .text(format!("{text}\n\n{}", self.contact.line(self.locale))))
+    }
+}
+
 /// Someone signed up with an address that already has an account.
 #[derive(Debug)]
 pub struct AlreadyRegistered {

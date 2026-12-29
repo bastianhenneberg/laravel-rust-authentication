@@ -273,6 +273,9 @@ const en = {
     'authentication.register_social.description': 'Your :provider account isn’t linked to an account here yet.',
     'authentication.register_social.email_hint': 'The address :provider confirmed. Your account here gets it.',
     'authentication.register_social.submit': 'Create the account',
+    'authentication.register_social.code_hint':
+        'We sent a code to this address: that it is yours now, :provider can’t tell. It works for 10 minutes.',
+    'authentication.register_social.code_again': 'Send a new code',
     'authentication.register_social.have_account':
         'Already have an account here? Sign in, then link :provider under Security.',
     'authentication.register_social.login': 'Back to sign in',
@@ -603,6 +606,9 @@ const de: Record<MessageKey, string> = {
     'authentication.register_social.email_hint':
         'Die Adresse, die :provider bestätigt hat. Dein Konto hier bekommt sie.',
     'authentication.register_social.submit': 'Konto anlegen',
+    'authentication.register_social.code_hint':
+        'An diese Adresse ging ein Code: Ob sie heute noch dir gehört, weiß :provider nicht. Er gilt 10 Minuten.',
+    'authentication.register_social.code_again': 'Neuen Code schicken',
     'authentication.register_social.have_account':
         'Schon ein Konto hier? Melde dich an und verknüpfe :provider dann unter Sicherheit.',
     'authentication.register_social.login': 'Zurück zur Anmeldung',

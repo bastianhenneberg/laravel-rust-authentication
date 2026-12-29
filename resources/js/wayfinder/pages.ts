@@ -390,6 +390,8 @@ export type VendorAuthenticationRegisterSocial = {
     action: string;
     /** The login page. */
     login: string;
+    /** Whether the address got a code, which the form sends along as `code`. */
+    code_sent: boolean;
 };
 
 /**

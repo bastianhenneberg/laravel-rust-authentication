@@ -16,7 +16,7 @@ use laravel::hash::{self, Password, PasswordHash};
 use laravel::lang;
 use laravel::mail;
 use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit};
+use laravel::rate_limit::Limit;
 use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
 
@@ -26,7 +26,7 @@ use crate::mail::{AlreadyRegistered, ConfirmSignUp};
 use crate::password_rules::{self, Context, normalized, refusal};
 use crate::passwords::on_app_url;
 use crate::security_log::{self, Kind, Origin};
-use crate::throttle::TooMany;
+use crate::throttle::{Throttled, TooMany};
 use crate::{AuthenticationUser, EmailAddress, Locale, Methods, SecurityContact, SignUp, throttle, toast};
 use laravel_rust_support::sha256_hex;
 
@@ -288,16 +288,20 @@ pub(crate) async fn prune() -> laravel::Result<u64> {
 
 /// Whether a mail may go to `email` now: one a minute, five an hour.
 async fn may_mail(email: &EmailAddress) -> laravel::Result<bool> {
+    Ok(count_mail(email).await?.is_none())
+}
+
+/// Counts a mail to `email` that has it confirm a sign-up, and says how long to wait for the next one if it was one too
+/// many: one a minute, five an hour.
+pub(crate) async fn count_mail(email: &EmailAddress) -> laravel::Result<Option<Throttled>> {
     for (per, limit) in MAILS_PER_ADDRESS {
-        if rate_limit::attempt(&format!("authentication:register-mail:{per}:{email}"), limit)
-            .await?
-            .is_err()
-        {
-            return Ok(false);
+        let throttled = throttle::take(&format!("authentication:register-mail:{per}:{email}"), limit).await?;
+        if throttled.is_some() {
+            return Ok(throttled);
         }
     }
 
-    Ok(true)
+    Ok(None)
 }
 
 /// Keeps the sign-up with the link that holds `token`, and drops the oldest of the address's beyond three.

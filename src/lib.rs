@@ -95,7 +95,7 @@ pub use email::{EmailAddress, InvalidEmail};
 pub use mail::{
     AlreadyRegistered, CodesFromMailStopped, ConfirmSignUp, ForgottenDevice, IdentityNews, IdentityNotice,
     KnownPasswordLink, MagicLinkMail, NewDeviceSignIn, NewDevicesLockedOut, PasswordChangedNotice, ResetPasswordLink,
-    SecurityContact, StolenRememberCookie, TwoFactorNews, TwoFactorNotice,
+    SecurityContact, SocialSignUpCode, StolenRememberCookie, TwoFactorNews, TwoFactorNotice,
 };
 pub use manage::ManageProof;
 pub use methods::{

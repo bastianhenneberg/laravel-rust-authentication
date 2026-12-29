@@ -590,7 +590,11 @@ click in its own `authentication.identities.description` and `authentication.pas
     password leaves the linked accounts, and its mail names them. With the `mcp` feature,
     `identities::unlink_by_token` lets a tool unlink the caller's own; linking stays in the browser.
   - While registration is open, someone new whose address the provider checked, and no account has, comes to
-    `/register/social`, which asks whether they want an account; `POST /register/social` makes it. It has no password
+    `/register/social`, which asks whether they want an account; `POST /register/social` makes it. Google checks an
+    address of another host only once, when its account is made, so one that is neither Gmail's nor a Workspace's gets
+    a code by mail first ([when Google is authoritative](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)):
+    the first request answers `202` with `{"code_needed": true}`, and the account comes with the one that brings the
+    `code`. Five tries spend a code; without one a request mails a new one, one a minute and five an hour. It has no password
     until it chooses one: `users.password` holds the hash of a random one nobody knows. Without the `ui` feature,
     serve the page yourself with what `GET /register/social/waiting` gives.
   - An account without a password confirms who it is at a provider it is linked at, with `POST
