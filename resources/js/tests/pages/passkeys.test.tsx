@@ -328,8 +328,8 @@ describe.each(['de', 'en'])('the passkeys of the account (%s)', (locale) => {
 
         expect((remove() as HTMLButtonElement).disabled).toBe(true);
         rerender(<Passkeys section={section()} confirmed />);
-        await userEvent.click(remove());
-        expect(destroy).toHaveBeenCalledWith('/profile/passkeys/7', expect.anything());
+        await userEvent.dblClick(remove());
+        expect(destroy.mock.calls.map((call) => call[0])).toEqual(['/profile/passkeys/7']);
 
         rerender(<Passkeys section={section()} confirmed={false} />);
         await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.passkeys.rename') }));

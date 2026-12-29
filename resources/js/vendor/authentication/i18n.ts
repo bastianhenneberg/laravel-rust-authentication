@@ -221,7 +221,7 @@ const en = {
         'Confirm with one of your passkeys, or enter one of your recovery codes.',
     'authentication.passkeys.title': 'Passkeys',
     'authentication.passkeys.description':
-        'Sign in with your fingerprint, face or device PIN instead of a password. A passkey works only on this site, so a fake page gets nothing from it.',
+        'Sign in with your fingerprint, face or device PIN instead of a password. A passkey works only on this site, so a fake page gets nothing from it. Removing one signs you out of every other browser.',
     'authentication.passkeys.none': 'No passkey yet.',
     'authentication.passkeys.added': 'Added :when',
     'authentication.passkeys.used': 'Last used :when',
@@ -294,7 +294,7 @@ const en = {
         'This account has no password. With one you can sign in without a provider, too. Setting it signs you out of every other browser.',
     'authentication.identities.title': 'Linked accounts',
     'authentication.identities.description':
-        'Accounts elsewhere that sign in to this one. Linking and unlinking go into your security log, and you get a mail.',
+        'Accounts elsewhere that sign in to this one. Linking and unlinking go into your security log, and you get a mail. Unlinking signs you out of every other browser.',
     'authentication.identities.none': 'No account linked yet.',
     'authentication.identities.link': 'Link :provider',
     'authentication.identities.unlink': 'Unlink',
@@ -546,7 +546,7 @@ const de: Record<MessageKey, string> = {
         'Bestätige mit einem deiner Passkeys oder gib einen deiner Ersatzcodes ein.',
     'authentication.passkeys.title': 'Passkeys',
     'authentication.passkeys.description':
-        'Statt mit einem Passwort meldest du dich mit Fingerabdruck, Gesicht oder Geräte-PIN an. Ein Passkey gilt nur für diese Seite, eine gefälschte bekommt nichts davon.',
+        'Statt mit einem Passwort meldest du dich mit Fingerabdruck, Gesicht oder Geräte-PIN an. Ein Passkey gilt nur für diese Seite, eine gefälschte bekommt nichts davon. Einen zu entfernen meldet dich in allen anderen Browsern ab.',
     'authentication.passkeys.none': 'Noch kein Passkey.',
     'authentication.passkeys.added': 'Hinzugefügt :when',
     'authentication.passkeys.used': 'Zuletzt verwendet :when',
@@ -625,7 +625,7 @@ const de: Record<MessageKey, string> = {
         'Dieses Konto hat kein Passwort. Mit einem meldest du dich auch ohne Anbieter an. Es festzulegen meldet dich in allen anderen Browsern ab.',
     'authentication.identities.title': 'Verknüpfte Konten',
     'authentication.identities.description':
-        'Konten anderswo, mit denen du dich hier anmeldest. Verknüpfen und Trennen kommen in dein Sicherheitsprotokoll, und du bekommst eine Mail.',
+        'Konten anderswo, mit denen du dich hier anmeldest. Verknüpfen und Trennen kommen in dein Sicherheitsprotokoll, und du bekommst eine Mail. Trennen meldet dich in allen anderen Browsern ab.',
     'authentication.identities.none': 'Noch kein Konto verknüpft.',
     'authentication.identities.link': ':provider verknüpfen',
     'authentication.identities.unlink': 'Trennen',

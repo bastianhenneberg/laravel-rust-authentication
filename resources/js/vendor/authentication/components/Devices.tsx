@@ -1,5 +1,3 @@
-import { router } from '@inertiajs/react';
-
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FieldDescription } from '@/components/ui/field';
@@ -7,6 +5,7 @@ import { type AuthenticationDevices } from '@/wayfinder/pages';
 
 import { FormSection } from '../frame';
 import { useTranslation } from '../i18n';
+import { useRemoval } from '../removal';
 
 // The browsers signed in now and those that stay signed in, each ended on its own or all but this one. Ending asks
 // for the confirmation first, so whoever took over a session can't throw the owner out.
@@ -20,7 +19,7 @@ export function Devices({
     confirmed: boolean;
 }) {
     const { t, when } = useTranslation();
-    const options = { preserveScroll: true };
+    const { removing, remove } = useRemoval();
     const others = devices.sessions.some((device) => !device.this_browser) || devices.remembered.length > 0;
 
     return (
@@ -55,8 +54,8 @@ export function Devices({
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                disabled={!confirmed}
-                                onClick={() => router.delete(device.end, options)}
+                                disabled={removing || !confirmed}
+                                onClick={() => remove(device.end)}
                             >
                                 {t('authentication.devices.end')}
                             </Button>
@@ -94,8 +93,8 @@ export function Devices({
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                disabled={!confirmed}
-                                onClick={() => router.delete(device.forget, options)}
+                                disabled={removing || !confirmed}
+                                onClick={() => remove(device.forget)}
                             >
                                 {t('authentication.devices.forget')}
                             </Button>
@@ -109,8 +108,8 @@ export function Devices({
                     type="button"
                     variant="destructive"
                     className="justify-self-start"
-                    disabled={!confirmed}
-                    onClick={() => router.delete(endOthers, options)}
+                    disabled={removing || !confirmed}
+                    onClick={() => remove(endOthers)}
                 >
                     {t('authentication.devices.end_others')}
                 </Button>

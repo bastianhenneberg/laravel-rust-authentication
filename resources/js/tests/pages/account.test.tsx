@@ -150,9 +150,11 @@ describe.each(['de', 'en'])('the security page (%s)', (locale) => {
         const here = screen.getByText('Firefox on Linux').closest('li') as HTMLElement;
         expect(within(here).queryByRole('button')).toBeNull();
         const there = screen.getByText('Safari on iOS').closest('li') as HTMLElement;
-        await userEvent.click(within(there).getByRole('button', { name: text(locale, 'authentication.devices.end') }));
+        await userEvent.dblClick(
+            within(there).getByRole('button', { name: text(locale, 'authentication.devices.end') }),
+        );
 
-        expect(destroy).toHaveBeenCalledWith('/profile/devices/there', expect.anything());
+        expect(destroy.mock.calls.map((call) => call[0])).toEqual(['/profile/devices/there']);
     });
 
     it('keeps a second factor the account must have', () => {

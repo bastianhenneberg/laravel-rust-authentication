@@ -35,6 +35,10 @@ All notable changes to this crate are documented here. The format follows
   the log and one `RememberedDeviceStolen`, not one for each request.
 - An account that got a password while it was at a provider to confirm who it is, is asked for that password, not
   confirmed by the provider (`social::confirm::HAS_PASSWORD`).
+- The security page says before the click that unlinking an account at a provider and removing a passkey sign out every
+  other browser, not only in the toast after it.
+- Unlinking, removing a passkey and ending a browser can't be clicked twice: the second request found nothing left and
+  showed a 404 page.
 
 ### Documentation
 

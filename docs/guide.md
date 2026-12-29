@@ -451,7 +451,9 @@ HTTPS and on `localhost`.
 After a change the package flashes a toast, `flash.toast`, whose `message` is a key of its wording, such as
 `authentication.toasts.password_changed`. The wording of the toasts alone is in `@/vendor/authentication/toasts`
 (`toasts`, by language), small enough to load with every page. The package brings its wording in German and English
-(`vendor/authentication/i18n`); any text can be overridden under the same key in the translations your pages share.
+(`vendor/authentication/i18n`); any text can be overridden under the same key in the translations your pages share. An
+application that ends more than the package does, such as API tokens when an account is unlinked, says so before the
+click in its own `authentication.identities.description` and `authentication.passkeys.description`.
 
 # What it does
 

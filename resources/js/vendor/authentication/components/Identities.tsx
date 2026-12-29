@@ -8,6 +8,7 @@ import { type AuthenticationIdentity, type AuthenticationIdentitySection } from 
 
 import { FormSection } from '../frame';
 import { useTranslation } from '../i18n';
+import { useRemoval } from '../removal';
 
 // The accounts at providers such as Google that sign in to this one: linked at the provider and unlinked here, both
 // after confirming who one is.
@@ -90,6 +91,7 @@ function Identity({
     confirmed: boolean;
 }) {
     const { t, when } = useTranslation();
+    const { removing, remove } = useRemoval();
 
     return (
         <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
@@ -116,12 +118,12 @@ function Identity({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={!confirmed}
+                disabled={removing || !confirmed}
                 aria-label={t('authentication.identities.unlink_named', {
                     provider: identity.provider_name,
                     account: identity.shown_as ?? '',
                 }).trim()}
-                onClick={() => router.delete(action, { preserveScroll: true })}
+                onClick={() => remove(action)}
             >
                 {t('authentication.identities.unlink')}
             </Button>

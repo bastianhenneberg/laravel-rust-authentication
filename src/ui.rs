@@ -160,6 +160,7 @@ const PAGES: Pages = laravel_rust_support::pages![
     "vendor/authentication/frame.tsx",
     "vendor/authentication/i18n.ts",
     "vendor/authentication/passkey.ts",
+    "vendor/authentication/removal.ts",
     "vendor/authentication/settings.ts",
     "vendor/authentication/toasts.ts",
     "vendor/authentication/ui.tsx",

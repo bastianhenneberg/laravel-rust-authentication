@@ -10,6 +10,7 @@ import { type AuthenticationPasskey, type AuthenticationPasskeySection } from '@
 import { FormSection } from '../frame';
 import { useTranslation } from '../i18n';
 import { addPasskey, passkeysWork, signalPasskeys, whyNot } from '../passkey';
+import { useRemoval } from '../removal';
 import { RecoveryCodes } from './RecoveryCodes';
 
 /** The most passkeys an account may have, as the server counts. */
@@ -153,13 +154,13 @@ function Passkey({
     removable: boolean;
 }) {
     const { t, when } = useTranslation();
+    const { removing, remove } = useRemoval();
     const [renaming, setRenaming] = useState(false);
     const form = useForm({ name: passkey.name });
-    const options = { preserveScroll: true };
 
     function rename(event: FormEvent) {
         event.preventDefault();
-        form.patch(action, { ...options, onSuccess: () => setRenaming(false) });
+        form.patch(action, { preserveScroll: true, onSuccess: () => setRenaming(false) });
     }
 
     return (
@@ -225,8 +226,8 @@ function Passkey({
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                disabled={!confirmed}
-                                onClick={() => router.delete(action, options)}
+                                disabled={removing || !confirmed}
+                                onClick={() => remove(action)}
                             >
                                 {t('authentication.passkeys.remove')}
                             </Button>

@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -225,10 +225,13 @@ describe.each(['de', 'en'])('signing in with a provider (%s)', (locale) => {
         expect(screen.getByText('The last one.')).toBeTruthy();
         expect(screen.getAllByText(text(locale, 'authentication.identities.switched_off'))).toHaveLength(1);
         await userEvent.click(link());
-        await userEvent.click(unlink());
+        await userEvent.dblClick(unlink());
 
         expect(post).toHaveBeenCalledWith('/profile/identities', { provider: 'google' }, expect.anything());
-        expect(destroy).toHaveBeenCalledWith('/profile/identities/7', expect.anything());
+        expect(destroy.mock.calls.map((call) => call[0])).toEqual(['/profile/identities/7']);
+        // Refused, such as the last way in: it can be tried again.
+        act(() => destroy.mock.calls[0][1]?.onFinish?.({} as never));
+        expect(unlink().disabled).toBe(false);
     });
 
     it('says why no account can be linked', () => {
