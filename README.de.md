@@ -93,10 +93,9 @@ Passwort-Reset und dem Hashing des Frameworks auf, ersetzt aber vier Teile mit A
   meldet sich noch einmal bei seinem Anbieter an; Google und GitHub lassen es dort womöglich ohne Nachfrage durch. Die
   Anleitung nennt das als Abweichung.
 
-Nur für Passkeys, ohne den Rest, nimm das Community-Paket
-[`laravel-rust-passkeys`](https://crates.io/crates/laravel-rust-passkeys). Für eine Liste der Geräte mit einem
-Remember-Token je Browser auf laravel-rust 0.1 gibt es
-[`laravel-rust-device-sessions`](https://crates.io/crates/laravel-rust-device-sessions).
+Auf laravel-rust 0.1 hat das Community-Paket
+[`laravel-rust-device-sessions`](https://crates.io/crates/laravel-rust-device-sessions) eine Liste der Geräte mit einem
+Remember-Token je Browser.
 
 ## Stand
 

@@ -109,9 +109,9 @@ async fn boot_refuses_a_user_type_with_the_frameworks_second_factor() -> laravel
         .expect_err("whoever enrolled with the framework would sign in with the password alone");
     let message = error.to_string();
     assert!(message.contains("`two_factor`"), "{message}");
-    // The other way round, the application would start and let the accounts in with their password alone.
-    let (moving, taking_off) = (message.find("move the enrolled"), message.find("take the field off"));
-    assert!(moving.is_some() && moving < taking_off, "{message}");
+    // Without the migration, or with a request before it, accounts would come in with their password alone.
+    let steps = ["add the migration", "take the field off", "`laravel migrate`"].map(|step| message.find(step));
+    assert!(steps.iter().all(Option::is_some) && steps.is_sorted(), "{message}");
 
     application_of::<Member<false>>().boot().await?;
 

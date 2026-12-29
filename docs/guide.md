@@ -178,8 +178,8 @@ laravel-rust has a second factor of its own since 0.6: a field on the user type,
 so an account enrolled there would sign in with its password alone. An application whose user type has that field
 therefore doesn't start with the package.
 
-**Move the accounts first, then take the field off.** Without the field the application starts, and an account that
-wasn't moved over signs in with its password alone. In this order nobody gets in that way:
+**Move the accounts before the release without the field takes a request.** Without the field the application starts,
+and an account that wasn't moved over signs in with its password alone. In this order nobody gets in that way:
 
 1. Add the migration below, dated after the package's own, and in the same release take the field off the user
    type, with the handlers and pages around the framework's `TwoFactor`. Leave the column in the table.

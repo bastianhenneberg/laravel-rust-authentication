@@ -19,9 +19,10 @@ fn two_factor_problem<U: AuthenticationUser>() -> Option<String> {
         format!(
             "The user type keeps the framework's two-factor credentials in `{field}`, which signing in through \
              laravel-rust-authentication doesn't ask for: whoever enrolled there would sign in with the password \
-             alone. First move the enrolled accounts to the package, with the migration its guide shows under \
-             \"Accounts enrolled with the framework\"; only then take the field off the user type, and keep its \
-             column. Without the field the application starts, whether the accounts were moved or not."
+             alone. In one release, add the migration its guide shows under \"Accounts enrolled with the framework\" \
+             and take the field off the user type, but keep its column; then run `laravel migrate` before the release \
+             takes its first request. Without the field the application starts, whether the accounts were moved or \
+             not."
         )
     })
 }

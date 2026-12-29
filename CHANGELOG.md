@@ -32,6 +32,12 @@ All notable changes to this crate are documented here. The format follows
 - An old remember cookie that comes back in several requests at once ends everything once, with one mail, one entry in
   the log and one `RememberedDeviceStolen`, not one for each request.
 
+### Documentation
+
+- The error for a user type that still has the framework's second factor names the steps in the guide's order: the
+  migration and the user type without the field in one release, `laravel migrate` before its first request.
+- The README no longer recommends another package for passkeys alone.
+
 ### Upgrading
 
 - With `ui`, run `laravel authentication:ui`: until then the page sends every setting as before.

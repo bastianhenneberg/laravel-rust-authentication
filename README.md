@@ -89,10 +89,9 @@ and hashing, but replaces four parts on purpose:
   the password and, for an account with a second factor, a code or a passkey. An account without a password signs in at
   its provider again; Google and GitHub may let it through there without asking, which the guide names as a deviation.
 
-For passkeys alone, without the rest, take the community package
-[`laravel-rust-passkeys`](https://crates.io/crates/laravel-rust-passkeys). For a list of devices with a remember token
-per browser on laravel-rust 0.1, there is
-[`laravel-rust-device-sessions`](https://crates.io/crates/laravel-rust-device-sessions).
+On laravel-rust 0.1, the community package
+[`laravel-rust-device-sessions`](https://crates.io/crates/laravel-rust-device-sessions) has a list of devices with a
+remember token per browser.
 
 ## Status
 
