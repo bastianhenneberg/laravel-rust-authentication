@@ -31,6 +31,8 @@ All notable changes to this crate are documented here. The format follows
   a code, and 30 for the network, as for the other guest forms.
 - An old remember cookie that comes back in several requests at once ends everything once, with one mail, one entry in
   the log and one `RememberedDeviceStolen`, not one for each request.
+- An account that got a password while it was at a provider to confirm who it is, is asked for that password, not
+  confirmed by the provider (`social::confirm::HAS_PASSWORD`).
 
 ### Documentation
 

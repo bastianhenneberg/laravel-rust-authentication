@@ -31,6 +31,9 @@ pub const NOT_YOURS: &str = "This :provider account isn't linked to your account
 /// The message when the provider let someone through without signing in again.
 pub const NOT_FRESH: &str = ":provider didn't ask you to sign in again. Please try again and sign in there.";
 
+/// The message for an account that got a password while it was at the provider: from then on, only that confirms it.
+pub const HAS_PASSWORD: &str = "Your account has a password now. Confirm with it.";
+
 /// How long the code may take after the provider.
 const CODE_MINUTES: i64 = 5;
 
@@ -47,12 +50,7 @@ struct ProviderConfirmed {
 }
 
 /// Whether `session` waits for the code of `user_id`, whom the provider just confirmed.
-#[cfg(feature = "ui")]
 pub(crate) fn waits_for_code(session: &Session, user_id: i64) -> bool {
-    confirmed_by_provider(session, user_id)
-}
-
-fn confirmed_by_provider(session: &Session, user_id: i64) -> bool {
     session
         .get::<ProviderConfirmed>(KEY)
         .is_some_and(|confirmed| confirmed.user == user_id && confirmed.until >= Timestamp::from(laravel::now()))
@@ -114,6 +112,8 @@ pub(super) enum Confirming {
     Confirmed,
     /// Its code is asked for now.
     CodeNeeded,
+    /// The account got a password meanwhile, which confirms it now.
+    HasPassword,
     /// The account at the provider isn't one of its own.
     NotYours,
     /// The provider says the person signed in there before they were asked to.
@@ -127,6 +127,9 @@ pub(super) async fn finish<U: AuthenticationUser>(
     left: Timestamp,
     session: &Session,
 ) -> laravel::Result<Confirming> {
+    if own_password::is_set(user).await? {
+        return Ok(Confirming::HasPassword);
+    }
     let user_id = user.auth_id();
     let proven = Proven::of(person);
     let own = records::find(&proven).await?.filter(|link| link.user_id == user_id);
@@ -171,7 +174,8 @@ fn signed_in_before(claims: &Value, left: Timestamp) -> bool {
 ///
 /// # Errors
 ///
-/// [`EXPIRED`] on `code` when the provider didn't confirm the account just now;
+/// [`EXPIRED`] on `code` when the provider didn't confirm the account just now; [`HAS_PASSWORD`] when it got a password
+/// since;
 /// [`WRONG_CODE`](crate::two_factor::WRONG_CODE) for a code that doesn't work, counted as on the sign-in.
 pub async fn update<U: AuthenticationUser>(
     user: Authenticated<U>,
@@ -179,8 +183,11 @@ pub async fn update<U: AuthenticationUser>(
     input: ValidRequest<Code>,
 ) -> laravel::Result<Response> {
     let request = input.request();
-    if !confirmed_by_provider(&session, user.auth_id()) {
+    if !waits_for_code(&session, user.auth_id()) {
         invalid!(code => lang::get!(EXPIRED));
+    }
+    if own_password::is_set(&*user).await? {
+        invalid!(code => lang::get!(HAS_PASSWORD));
     }
     let new_recovery_code = match sudo::check_code(&*user, &input.code, request).await? {
         Ok(new_recovery_code) => new_recovery_code,

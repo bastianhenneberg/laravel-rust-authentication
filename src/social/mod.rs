@@ -207,8 +207,8 @@ pub async fn callback<U: AuthenticationUser>(
     let label = laravel::resolve::<SocialProviders>().await?.label(&provider).to_owned();
 
     // Asked even without a journey, so the framework's own note of it is used up as well.
-    let user = match social::user(provider.clone()).await {
-        Ok(user) => user,
+    let person = match social::user(provider.clone()).await {
+        Ok(person) => person,
         Err(social::Error::Denied) => return refuse(&request, &back, lang::get!(CANCELED, provider = label)),
         Err(social::Error::InvalidState) => return refuse(&request, &back, lang::get!(EXPIRED)),
         // Anyone can write an error into the address of a way back nobody started: it isn't logged.
@@ -226,46 +226,79 @@ pub async fn callback<U: AuthenticationUser>(
     match journey.purpose {
         Purpose::SignIn { remember } => {
             let stay = Stay::from_checkbox(remember);
-            match sign_in::<U>(&user, stay, &auth, &session, &home, &request).await? {
+            match sign_in::<U>(&person, stay, &auth, &session, &home, &request).await? {
                 SignedIn::Answered(answer) => Ok(answer),
-                SignedIn::Unknown => match sign_up::offer::<U>(&user, stay, &session).await? {
+                SignedIn::Unknown => match sign_up::offer::<U>(&person, stay, &session).await? {
                     Some(page) => Ok(Redirect::to(page).into_response()),
                     None => refuse(&request, &login_page::<U>()?, lang::get!(NOT_LINKED, provider = label)),
                 },
                 SignedIn::Refused => refuse(&request, &login_page::<U>()?, lang::get!(NOT_LINKED, provider = label)),
             }
         }
-        Purpose::Link { user: started_by } => {
-            // Whoever signed in meanwhile in this browser didn't confirm that they want the link (NIST SP 800-63C-4
-            // §3.8.1).
-            let Some(owner) = auth.user().await?.filter(|owner| owner.auth_id() == started_by) else {
-                return refuse(&request, &login_page::<U>()?, lang::get!(EXPIRED));
-            };
-            let refused = match identities::link(&owner, &Proven::of(&user), &Origin::of(&request)).await? {
-                Linking::Linked | Linking::Already => {
-                    toast::success("authentication.toasts.identity_linked")?;
-                    return Ok(Redirect::to(back).into_response());
-                }
-                Linking::Elsewhere => lang::get!(identities::LINKED_ELSEWHERE, provider = label),
-                Linking::TooMany => lang::get!(identities::TOO_MANY),
-            };
-            refuse(&request, &back, refused)
+        Purpose::Link { user } => {
+            let owner = auth.user().await?.filter(|owner| owner.auth_id() == user);
+            came_back_to_link(owner, &person, &label, &back, &request).await
         }
-        Purpose::Confirm { user: started_by } => {
-            let Some(owner) = auth.user().await?.filter(|owner| owner.auth_id() == started_by) else {
-                return refuse(&request, &login_page::<U>()?, lang::get!(EXPIRED));
-            };
-            let refused = match confirm::finish(&owner, &user, journey.started, &session).await? {
-                Confirming::Confirmed => {
-                    toast::success("authentication.toasts.access_confirmed")?;
-                    return Ok(Redirect::to(back).into_response());
-                }
-                Confirming::CodeNeeded => return Ok(Redirect::to(back).into_response()),
-                Confirming::NotYours => lang::get!(confirm::NOT_YOURS, provider = label),
-                Confirming::NotFresh => lang::get!(confirm::NOT_FRESH, provider = label),
-            };
-            refuse(&request, &back, refused)
+        Purpose::Confirm { user } => {
+            let owner = auth.user().await?.filter(|owner| owner.auth_id() == user);
+            came_back_to_confirm(owner, &person, journey.started, &label, &back, &session, &request).await
         }
+    }
+}
+
+/// Links the account `person` has at the provider to `owner`, the account that left to link one.
+///
+/// `None` for whoever signed in meanwhile in this browser, who didn't confirm that they want the link (NIST SP
+/// 800-63C-4 §3.8.1).
+async fn came_back_to_link<U: AuthenticationUser>(
+    owner: Option<U>,
+    person: &User,
+    label: &str,
+    back: &str,
+    request: &Request,
+) -> laravel::Result<Response> {
+    let Some(owner) = owner else {
+        return refuse(request, &login_page::<U>()?, lang::get!(EXPIRED));
+    };
+
+    match identities::link(&owner, &Proven::of(person), &Origin::of(request)).await? {
+        Linking::Linked | Linking::Already => {
+            toast::success("authentication.toasts.identity_linked")?;
+            Ok(Redirect::to(back).into_response())
+        }
+        Linking::Elsewhere => refuse(
+            request,
+            back,
+            lang::get!(identities::LINKED_ELSEWHERE, provider = label),
+        ),
+        Linking::TooMany => refuse(request, back, lang::get!(identities::TOO_MANY)),
+    }
+}
+
+/// Confirms `owner`, the account that left at `left` to confirm who it is, with what the provider says of `person`;
+/// `None` for whoever signed in meanwhile in this browser.
+async fn came_back_to_confirm<U: AuthenticationUser>(
+    owner: Option<U>,
+    person: &User,
+    left: Timestamp,
+    label: &str,
+    back: &str,
+    session: &Session,
+    request: &Request,
+) -> laravel::Result<Response> {
+    let Some(owner) = owner else {
+        return refuse(request, &login_page::<U>()?, lang::get!(EXPIRED));
+    };
+
+    match confirm::finish(&owner, person, left, session).await? {
+        Confirming::Confirmed => {
+            toast::success("authentication.toasts.access_confirmed")?;
+            Ok(Redirect::to(back).into_response())
+        }
+        Confirming::CodeNeeded => Ok(Redirect::to(back).into_response()),
+        Confirming::HasPassword => refuse(request, back, lang::get!(confirm::HAS_PASSWORD)),
+        Confirming::NotYours => refuse(request, back, lang::get!(confirm::NOT_YOURS, provider = label)),
+        Confirming::NotFresh => refuse(request, back, lang::get!(confirm::NOT_FRESH, provider = label)),
     }
 }
 

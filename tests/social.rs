@@ -15,7 +15,7 @@ use laravel::{event, mail};
 use laravel_rust_authentication::events::{IdentityLinked, IdentityUnlinked};
 use laravel_rust_authentication::identities::{self, LAST_WAY_IN, LINKED_ELSEWHERE, TOO_MANY};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
-use laravel_rust_authentication::social::confirm::{NOT_FRESH, NOT_YOURS};
+use laravel_rust_authentication::social::confirm::{HAS_PASSWORD, NOT_FRESH, NOT_YOURS};
 use laravel_rust_authentication::social::sign_up::TAKEN;
 use laravel_rust_authentication::social::{CANCELED, EXPIRED, NOT_LINKED};
 use laravel_rust_authentication::two_factor::challenge;
@@ -1181,6 +1181,59 @@ async fn whether_an_account_that_waits_for_its_first_password_has_one_takes_no_q
     confirm_with(&app, &session, "google").await;
 
     assert_eq!(*queries.lock().unwrap(), 0);
+    Ok(())
+}
+
+/// Gives the account a password its owner knows, as a link from the console does.
+async fn with_password(user: &User) -> laravel::Result<()> {
+    db::table("authentication_accounts")
+        .filter(col("user_id").eq(user.id))
+        .update(values! { unknown_password_digest: None::<String> })
+        .await?;
+
+    Ok(())
+}
+
+// A password set in the meantime confirms from then on, not the way back from the provider.
+#[laravel::test(app = create)]
+async fn a_password_set_while_at_the_provider_confirms_from_then_on(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::WithSecondFactor).await?;
+    let (ada, session) = passwordless(&app).await?;
+
+    let left = app
+        .post("/profile/confirm-password/social/google")
+        .with_cookies_from(&session)
+        .from("/profile/security")
+        .form(json!({}))
+        .await;
+    with_password(&ada).await?;
+    let back = back_from(&app, "google", &left).await;
+    back.assert_redirect_to("/profile/security");
+    back.assert_invalid_messages(&[("social", HAS_PASSWORD)]);
+    assert!(!has_sudo(&app, &back).await);
+
+    Ok(())
+}
+
+// ...nor the code that was to follow it.
+#[laravel::test(app = create)]
+async fn a_password_set_before_the_code_confirms_from_then_on(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(&app, "google", SocialLogin::Trusted).await?;
+    let ada = User::named("Ada").await?;
+    let codes = app_on(&app, "ada@example.com").await;
+    linked(&app, ada.id, "google", "1").await?;
+    without_password(&ada).await?;
+    let waiting = confirm_with(&app, &sign_in(&app).await, "google").await;
+
+    with_password(&ada).await?;
+    app.post("/profile/confirm-password/code")
+        .with_cookies_from(&waiting)
+        .json(json!({ "code": codes[0] }))
+        .await
+        .assert_invalid_messages(&[("code", HAS_PASSWORD)]);
+
     Ok(())
 }
 
