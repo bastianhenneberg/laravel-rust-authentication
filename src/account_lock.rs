@@ -3,9 +3,10 @@
 //! They are the changes to its second factors, devices and remembered browsers, its sessions ended at the console, and
 //! the sign-in settings an administrator saves.
 
-use laravel::db::{self, DatabaseError, ErrorKind, Transaction, col};
+use laravel::db::{self, DatabaseError, Transaction, col};
 use laravel::lang;
 use laravel::prelude::*;
+use laravel_rust_support::is_transaction_conflict;
 
 /// The message when another request kept changing the account at the same moment.
 pub const BUSY: &str = "This account was changed by another request at the same moment. Try again.";
@@ -97,17 +98,12 @@ pub(crate) async fn hold_if_there(user_id: i64) -> laravel::Result<bool> {
     Ok(!held.is_empty())
 }
 
-/// Whether the database canceled the transaction for another one at the same moment: a deadlock, a serialization
-/// failure, a lock it couldn't get, or SQLite's busy database. The framework tells the same errors for
-/// `transaction_with_attempts`, in a method that isn't public in laravel-rust 0.7: once it is, it replaces this.
+/// Whether the database canceled the transaction for another one at the same moment. The framework tells the same
+/// errors for `transaction_with_attempts`, in a method that isn't public in laravel-rust 0.7: once it is, it replaces
+/// this.
 fn is_contention(error: &laravel::Error) -> bool {
     error
         .downcast_ref::<DatabaseError>()
         .and_then(DatabaseError::as_server_error)
-        .is_some_and(|server| {
-            matches!(
-                server.kind,
-                ErrorKind::Deadlock | ErrorKind::SerializationFailure | ErrorKind::Busy | ErrorKind::Locked
-            ) || matches!(server.mysql_errno, Some(1020 | 1205 | 1213))
-        })
+        .is_some_and(|server| is_transaction_conflict(server.code.as_deref(), server.mysql_errno))
 }
