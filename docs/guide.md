@@ -351,6 +351,14 @@ The package relies on your application for these:
 
   `PasswordChanged` comes for a password changed in the profile and for one chosen through a link, not when
   signing in hashes the same password anew.
+
+  Unlinking an account at a provider (`IdentityUnlinked`) and removing a passkey (`PasskeyRemoved`) end the other
+  browsers, and leave the tokens to the application, too: both events come in the same transaction, so the listener
+  above fits them as well. Revoke them for an account that is unlinked: whoever took it over at the provider signed in
+  with it, and may have made a token. A passkey is mostly removed with a device its owner replaced, and nobody else
+  gets hold of its key without that device or the account that syncs it; ending every agent then comes as a surprise.
+  Whoever fears theft changes the password as well, which ends the tokens. An account without a password has no such
+  way: where the application has those, revoke the tokens for a removed passkey, too, and say so before the click.
 - The framework's own API tokens (`auth.tokens()`) are such tokens, too: they outlive `revoke_everything` and a new
   password, and work on for an account whose `may_sign_in` says no, which nothing asks for them. Where the application
   uses them, call `PersonalAccessToken::revoke_all(&user)` in the listener above and beside each `revoke_everything`.
@@ -594,9 +602,9 @@ click in its own `authentication.identities.description` and `authentication.pas
     address of another host only once, when its account is made, so one that is neither Gmail's nor a Workspace's gets
     a code by mail first ([when Google is authoritative](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)):
     the first request answers `202` with `{"code_needed": true}`, and the account comes with the one that brings the
-    `code`. Five tries spend a code; without one a request mails a new one, one a minute and five an hour. It has no password
-    until it chooses one: `users.password` holds the hash of a random one nobody knows. Without the `ui` feature,
-    serve the page yourself with what `GET /register/social/waiting` gives.
+    `code`. Five tries spend a code; without one a request mails a new one, one a minute and five an hour. The account
+    has no password until it chooses one: `users.password` holds the hash of a random one nobody knows. Without the
+    `ui` feature, serve the page yourself with what `GET /register/social/waiting` gives.
   - An account without a password confirms who it is at a provider it is linked at, with `POST
     /confirm-password/social/{provider}`, and types its code at `POST /confirm-password/code` when it has a second
     factor. Microsoft is asked for a new sign-in and the time it names is checked. It names one only once the
