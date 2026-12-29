@@ -4,7 +4,10 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
-## Unreleased
+## 0.23.1 – 2026-12-29
+
+The settings page no longer opens again what another super admin closed meanwhile, and a Google address that Google
+doesn't host is confirmed by mail before it gets an account. With `ui`, run `laravel authentication:ui`.
 
 ### Security
 
