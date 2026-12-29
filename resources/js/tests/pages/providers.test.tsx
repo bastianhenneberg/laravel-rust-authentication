@@ -294,7 +294,10 @@ describe.each(['de', 'en'])('signing in with a provider (%s)', (locale) => {
 
         expect(put).toHaveBeenCalledWith(
             '/super-admin/authentication',
-            { ...methods, social: { github: 'off', google: 'with_second_factor' } },
+            {
+                social: { github: 'off', google: 'with_second_factor' },
+                social_seen: { github: 'trusted', google: 'off' },
+            },
             expect.anything(),
         );
     });

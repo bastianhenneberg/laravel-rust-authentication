@@ -24,12 +24,21 @@ const methods: PageProps<'vendor/authentication/admin/Settings'>['methods'] = {
     social: {},
 };
 
+const confirmed: PageProps<'vendor/authentication/admin/Settings'>['confirmation'] = {
+    action: '/profile/confirm-password',
+    confirmed: true,
+    needs_code: false,
+    passkey: null,
+    providers: null,
+    code: null,
+};
+
 describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
     beforeEach(() => {
         put.mockClear();
     });
 
-    it('saves every setting, those without a switch here as they were', async () => {
+    it('sends only what someone changed, a choice with what the page showed before', async () => {
         onPage(locale, '/super-admin/authentication');
         render(
             <Settings
@@ -57,9 +66,83 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
 
         expect(put).toHaveBeenCalledWith(
             '/super-admin/authentication',
-            { ...methods, two_factor: 'optional', registration: true },
+            { two_factor: 'optional', two_factor_seen: 'required', registration: true },
             expect.anything(),
         );
+    });
+
+    it('shows what the server made of a save, and sends none of it again', async () => {
+        const action = '/super-admin/authentication';
+        onPage(locale, action);
+        const page = (now: typeof methods) => (
+            <Settings
+                methods={now}
+                action={action}
+                confirmation={confirmed}
+                mail_works
+                passkeys_built
+                passkeys_available
+                social_providers={[]}
+            />
+        );
+        const unverified = { ...methods, email_verification: false };
+        const { rerender } = render(page(unverified), { wrapper: Ui });
+        const [registration, verification, save] = [
+            screen.getByLabelText(text(locale, 'authentication.settings.registration')),
+            screen.getByLabelText(text(locale, 'authentication.settings.email_verification')),
+            screen.getByRole('button', { name: text(locale, 'authentication.settings.save') }),
+        ];
+        await userEvent.click(registration);
+        await userEvent.click(save);
+
+        rerender(page({ ...methods, registration: true, email_verification: true }));
+        expect([registration, verification].map((one) => (one as HTMLInputElement).checked)).toEqual([true, true]);
+        await userEvent.click(save);
+
+        expect(put.mock.calls.map((call) => call[1])).toEqual([{ registration: true }, {}]);
+    });
+
+    it('drops a choice another administrator overtook, says so, and keeps the others', async () => {
+        const action = '/super-admin/authentication';
+        onPage(locale, action);
+        const page = (now: typeof methods) => (
+            <Settings
+                methods={now}
+                action={action}
+                confirmation={confirmed}
+                mail_works
+                passkeys_built
+                passkeys_available
+                social_providers={[{ provider: 'google', name: 'Google', available: true }]}
+            />
+        );
+        const { rerender } = render(page({ ...methods, registration: true, social: { google: 'trusted' } }), {
+            wrapper: Ui,
+        });
+        const google = (value: string) => document.getElementById(`social_google_${value}`) as HTMLInputElement;
+        const overtaken = text(locale, 'authentication.settings.changed_meanwhile');
+        await userEvent.click(google('with_second_factor'));
+        await userEvent.click(screen.getByLabelText(text(locale, 'authentication.settings.new_device_mail')));
+        expect(screen.queryByText(overtaken)).toBeNull();
+
+        rerender(page(methods));
+
+        expect(google('off').checked).toBe(true);
+        expect(screen.getAllByText(overtaken)).toHaveLength(1);
+        const save = screen.getByRole('button', { name: text(locale, 'authentication.settings.save') });
+        await userEvent.click(save);
+        await userEvent.click(google('with_second_factor'));
+        expect(screen.queryByText(overtaken)).toBeNull();
+        await userEvent.click(save);
+
+        expect(put.mock.calls.map((call) => call[1])).toEqual([
+            { new_device_mail: false },
+            {
+                new_device_mail: false,
+                social: { google: 'with_second_factor' },
+                social_seen: { google: 'off' },
+            },
+        ]);
     });
 
     it('saves who signs in with a link by mail, and for how many minutes', async () => {
@@ -97,7 +180,12 @@ describe.each(['de', 'en'])('the sign-in settings (%s)', (locale) => {
 
         expect(put).toHaveBeenCalledWith(
             '/super-admin/authentication',
-            { ...methods, magic_link: 'with_second_factor', magic_link_minutes: 15 },
+            {
+                magic_link: 'with_second_factor',
+                magic_link_seen: 'off',
+                magic_link_minutes: 15,
+                magic_link_minutes_seen: 10,
+            },
             expect.anything(),
         );
     });

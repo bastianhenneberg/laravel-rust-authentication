@@ -13,6 +13,7 @@ use laravel::db::{self, col};
 use laravel::testing::prelude::*;
 use laravel::testing::{TestRequest, TestResponse};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::settings::CHANGED_MEANWHILE;
 use laravel_rust_authentication::{Methods, TwoFactor};
 use serde_json::{Value, json};
 
@@ -399,4 +400,55 @@ async fn a_save_by_an_account_deleted_while_it_waits_changes_nothing(_server: Ap
     assert!(app.scope(Methods::current).await?.password_reset());
 
     database.drop_now().await
+}
+
+// Ada closes resetting by mail and shortens the links while Bob's save waits. His page sends only what he changed:
+// what she closed stays closed, and a choice he made on the older state is refused.
+#[laravel::test(app = own_database::database_server)]
+async fn a_page_opened_before_reopens_nothing(_server: Application) -> laravel::Result<()> {
+    if !skipping::with_row_locks()? {
+        return Ok(());
+    }
+    for (number, bobs, refused) in [
+        (
+            1,
+            json!({ "two_factor": "required", "two_factor_seen": "optional" }),
+            false,
+        ),
+        (
+            2,
+            json!({ "magic_link_minutes": 8, "magic_link_minutes_seen": 10 }),
+            true,
+        ),
+    ] {
+        let (app, database) = own_database::on_own_database(&format!("settings_race_page_{number}"), &[]).await?;
+        let ada = with_sudo(&app, "Ada").await?;
+        let bob = with_sudo(&app, "Bob").await?;
+
+        let (closed, saved) = one_after_the_other(
+            &app,
+            app.put("/super-admin/authentication")
+                .with_cookies_from(&ada)
+                .json(json!({ "password_reset": false, "magic_link_minutes": 5, "magic_link_minutes_seen": 10 })),
+            app.put("/super-admin/authentication")
+                .with_cookies_from(&bob)
+                .json(bobs),
+        )
+        .await?;
+
+        closed.assert_no_content();
+        let methods = app.scope(Methods::current).await?;
+        if refused {
+            saved.assert_invalid_messages(&[("magic_link_minutes", CHANGED_MEANWHILE)]);
+        } else {
+            saved.assert_no_content();
+            assert_eq!(methods.two_factor(), TwoFactor::Required);
+        }
+        assert!(!methods.password_reset(), "resetting stays closed");
+        assert_eq!(methods.magic_link_minutes().as_minutes(), 5);
+        assert_eq!(opened_by(&app, "Bob").await?, 0);
+        database.drop_now().await?;
+    }
+
+    Ok(())
 }

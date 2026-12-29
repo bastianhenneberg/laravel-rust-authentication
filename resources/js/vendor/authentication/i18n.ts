@@ -211,6 +211,8 @@ const en = {
     'authentication.settings.new_device_mail': 'A sign-in on a new device',
     'authentication.settings.opens':
         'Opening a setting asks for your password and goes into your security log: no longer requiring a second factor of everyone or of those who manage accounts, or switching it off.',
+    'authentication.settings.changed_meanwhile':
+        'Someone else changed this setting meanwhile. It now shows what they chose.',
     'authentication.settings.save': 'Save',
     'authentication.login.passkey': 'Sign in with a passkey',
     'authentication.login.or': 'or',
@@ -534,6 +536,8 @@ const de: Record<MessageKey, string> = {
     'authentication.settings.new_device_mail': 'Eine Anmeldung auf einem neuen Gerät',
     'authentication.settings.opens':
         'Eine Einstellung zu öffnen fragt nach deinem Passwort und steht danach in deinem Sicherheitsprotokoll: den zweiten Faktor nicht mehr von allen oder nicht mehr von Verwaltern zu verlangen oder ihn abzuschalten.',
+    'authentication.settings.changed_meanwhile':
+        'Jemand anderes hat diese Einstellung inzwischen geändert. Jetzt steht hier, was gilt.',
     'authentication.settings.save': 'Speichern',
     'authentication.login.passkey': 'Mit Passkey anmelden',
     'authentication.login.or': 'oder',

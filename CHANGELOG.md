@@ -4,6 +4,31 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## Unreleased
+
+### Security
+
+- The settings page no longer opens again what another super admin closed after it was opened. It sent every setting as
+  it first showed them, so changing one put the others back: with sudo, registration or a provider was open again.
+  Now it sends only what someone changed, and `PUT /authentication` leaves the rest as stored. For a choice among more
+  than two it also sends what the page showed (`two_factor_seen`, `magic_link_seen`, `magic_link_minutes_seen`,
+  `social_seen`): when another choice is stored by now, the save is refused with
+  `settings::CHANGED_MEANWHILE`, and the page shows what applies.
+
+### Changed
+
+- Every field of `PUT /authentication` may be left out. A client that sends all of them works as before; one that
+  should not undo another's change sends only its own.
+
+### Fixed
+
+- The settings page shows the settings as they were stored after each save, such as the confirmation of addresses that
+  comes on with registration.
+
+### Upgrading
+
+- With `ui`, run `laravel authentication:ui`: until then the page sends every setting as before.
+
 ## 0.23.0 – 2026-12-28
 
 People sign in with a provider such as Google, GitHub or Microsoft, once the super admin switches it on and they linked

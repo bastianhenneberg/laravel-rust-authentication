@@ -430,6 +430,6 @@ describe.each(['de', 'en'])('the passkeys of the account (%s)', (locale) => {
         expect(document.body.textContent).not.toMatch(/passkey/i);
 
         await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.settings.save') }));
-        expect(put).toHaveBeenCalledWith('/super-admin/authentication', methods, expect.anything());
+        expect(put).toHaveBeenCalledWith('/super-admin/authentication', {}, expect.anything());
     });
 });

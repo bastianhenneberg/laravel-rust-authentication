@@ -478,7 +478,7 @@ impl Methods {
             by: sudo.user().auth_id(),
             origin: Origin::of(request),
         };
-        Self::save_onto(|_| self, saver).await?.or_needs_sudo()?;
+        Self::save_onto(|_| Ok(self), saver).await?.or_needs_sudo()?;
 
         Ok(())
     }
@@ -496,7 +496,9 @@ impl Methods {
     /// them, and `passkeys::NEED_SERVER_SESSIONS` while sessions are kept in their cookie; when the feature store
     /// can't be read or written, or the database can't hold the settings.
     pub async fn save_without_sudo(self) -> laravel::Result<()> {
-        Self::save_onto(|_| self, Saver::Unconfirmed).await?.or_needs_sudo()?;
+        Self::save_onto(|_| Ok(self), Saver::Unconfirmed)
+            .await?
+            .or_needs_sudo()?;
 
         Ok(())
     }
@@ -521,7 +523,9 @@ impl Methods {
             origin: Origin::of(request),
         };
 
-        Self::save_onto(change, saver).await?.or_needs_sudo()
+        Self::save_onto(|stored| Ok(change(stored)), saver)
+            .await?
+            .or_needs_sudo()
     }
 
     /// Applies `change` to the settings as stored once they are held, and stores the result when nobody confirmed who
@@ -537,11 +541,13 @@ impl Methods {
     /// As [`save_without_sudo`](Self::save_without_sudo): `403` with [`LOOSENING_NEEDS_SUDO`] when what `change` makes
     /// opens something, and nothing is stored.
     pub async fn update_without_sudo(change: impl FnOnce(Self) -> Self) -> laravel::Result<Self> {
-        Self::save_onto(change, Saver::Unconfirmed).await?.or_needs_sudo()
+        Self::save_onto(|stored| Ok(change(stored)), Saver::Unconfirmed)
+            .await?
+            .or_needs_sudo()
     }
 
     /// Stores what `change` makes of the settings as they are stored, once held; refused when it opens something and
-    /// nobody confirmed who they are.
+    /// nobody confirmed who they are, or when `change` refuses them.
     ///
     /// The settings are stored before the transaction, so that there is a row to hold: then two saves take turns, also
     /// when none was ever stored. On MySQL and MariaDB nothing is read in the transaction before the settings are
@@ -549,14 +555,17 @@ impl Methods {
     ///
     /// Not started over after a deadlock: the request remembers the settings it wrote, and what dispatches its events
     /// can't be told apart from a second try.
-    pub(crate) async fn save_onto(change: impl FnOnce(Self) -> Self, saver: Saver) -> laravel::Result<Saved> {
+    pub(crate) async fn save_onto(
+        change: impl FnOnce(Self) -> laravel::Result<Self>,
+        saver: Saver,
+    ) -> laravel::Result<Saved> {
         Self::current().await?;
         db::transaction(async |_| {
             if let Saver::Confirmed { by, .. } = &saver {
                 crate::account_lock::hold(*by).await?;
             }
             let before = Self::held().await?;
-            let after = change(before.clone());
+            let after = change(before.clone())?;
             let opened = after.loosens(&before);
             let (by, origin) = match &saver {
                 Saver::Confirmed { by, origin } => (*by, origin),

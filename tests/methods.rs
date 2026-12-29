@@ -3,10 +3,12 @@
 
 mod common;
 
+use laravel::db::{self, values};
 use laravel::event::{self, Event};
 use laravel::testing::prelude::*;
 use laravel_rust_authentication::events::{SettingLoosened, SettingsChanged};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::settings::CHANGED_MEANWHILE;
 use laravel_rust_authentication::{
     LOOSENING_NEEDS_SUDO, LinkLifetime, Loosening, MagicLink, Methods, OFF_WHILE_MANAGERS_NEED_IT, TwoFactor,
 };
@@ -888,6 +890,78 @@ async fn a_failing_listener_leaves_the_settings_as_they_were(app: Application) -
             .await?,
         0
     );
+
+    Ok(())
+}
+
+/// Ada's session with sudo, on settings another super admin saved after her page showed them.
+async fn on_a_page_from_before(app: &Application, now: Methods) -> laravel::Result<laravel::testing::TestResponse> {
+    let sudo = signed_in_with_sudo(app).await;
+    store(app, &serde_json::to_value(now)?).await?;
+
+    Ok(sudo)
+}
+
+// Bob closes registration while Ada has the page open. She changes only how long a link works, and has sudo, so nothing
+// would stop her save from opening it again.
+#[laravel::test(app = common::create)]
+async fn a_change_of_one_setting_leaves_what_another_closed_meanwhile(app: Application) -> laravel::Result<()> {
+    let ada = common::User::named("Ada").await?;
+    store(&app, &serde_json::to_value(Methods::default().with_registration(true))?).await?;
+    let sudo = on_a_page_from_before(&app, Methods::default().with_registration(false)).await?;
+
+    app.put("/super-admin/authentication")
+        .with_cookies_from(&sudo)
+        .json(json!({ "magic_link_minutes": 5, "magic_link_minutes_seen": 10 }))
+        .await
+        .assert_no_content();
+
+    let methods = read(&app).await?;
+    assert!(!methods.registration(), "it stays closed");
+    assert_eq!(methods.magic_link_minutes().as_minutes(), 5);
+    assert_eq!(loosened(ada.id).await?, 0);
+
+    Ok(())
+}
+
+// Ada makes a setting stricter than her page shows it, which Bob made stricter still: her choice would open it again.
+#[laravel::test(app = common::create)]
+async fn a_choice_made_on_an_older_state_is_refused(app: Application) -> laravel::Result<()> {
+    let ada = common::User::named("Ada").await?;
+    let bobs = Methods::default()
+        .with_two_factor(TwoFactor::Required)
+        .with_magic_link(MagicLink::Off)
+        .with_magic_link_minutes(LinkLifetime::minutes(5).expect("5 minutes"));
+    let sudo = on_a_page_from_before(&app, bobs.clone()).await?;
+    // Bob requires a second factor of everyone.
+    db::table("authentication_two_factor")
+        .insert(values! { user_id: ada.id, confirmed_at: laravel::time::Timestamp::from(laravel::now()) })
+        .await?;
+    let put = |settings: Value| {
+        app.put("/super-admin/authentication")
+            .with_cookies_from(&sudo)
+            .json(settings)
+    };
+
+    for (setting, seen, chosen) in [
+        ("two_factor", json!("off"), json!("optional")),
+        ("magic_link", json!("everyone"), json!("with_second_factor")),
+        ("magic_link_minutes", json!(15), json!(12)),
+    ] {
+        let choice = |seen: &Value| json!({ setting: chosen.clone(), format!("{setting}_seen"): seen });
+        put(choice(&seen))
+            .await
+            .assert_invalid_messages(&[(setting, CHANGED_MEANWHILE)]);
+        assert_eq!(read(&app).await?, bobs, "{setting}");
+        let stored = serde_json::to_value(&bobs)?;
+        put(choice(&stored[setting])).await.assert_no_content();
+        store(&app, &stored).await?;
+    }
+
+    // Both chose the same: nothing is left to ask.
+    put(json!({ "two_factor": "required", "two_factor_seen": "off" }))
+        .await
+        .assert_no_content();
 
     Ok(())
 }

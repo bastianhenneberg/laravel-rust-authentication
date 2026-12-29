@@ -1,5 +1,5 @@
-import { setLayoutProps, useForm, usePage } from '@inertiajs/react';
-import { type FormEvent, useEffect } from 'react';
+import { router, setLayoutProps, usePage } from '@inertiajs/react';
+import { type FormEvent, useEffect, useState } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,7 @@ import {
 import { ConfirmAccess } from '../../../../vendor/authentication/components/ConfirmAccess';
 import { FormSection, PageHeader } from '../../../../vendor/authentication/frame';
 import { type MessageKey, useTranslation } from '../../../../vendor/authentication/i18n';
+import { useChangedSettings } from '../../../../vendor/authentication/settings';
 
 const TWO_FACTOR: Record<AuthenticationTwoFactor, MessageKey> = {
     off: 'authentication.settings.two_factor_off',
@@ -61,7 +62,10 @@ export default function Settings({
     // Switching the second factor off while managers need it comes back with one on the second factor.
     const { url, props } = usePage<{ errors: Record<string, string | undefined> }>();
     const title = t('authentication.settings.title');
-    const form = useForm({ ...methods });
+    const settings = useChangedSettings(methods);
+    const [saving, setSaving] = useState(false);
+    const minutes = settings.value('magic_link_minutes');
+    const linksAreOff = settings.value('magic_link') === 'off';
 
     useEffect(() => {
         setLayoutProps({ breadcrumbs: [{ title, href: url }] });
@@ -69,7 +73,18 @@ export default function Settings({
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        form.put(action, { preserveScroll: true });
+        router.put(action, settings.changes(), {
+            preserveScroll: true,
+            onStart: () => setSaving(true),
+            onFinish: () => setSaving(false),
+        });
+    }
+
+    // Why the server refused a choice, or that it was dropped here because another administrator chose otherwise.
+    function refusal(name: string, choices = [name]) {
+        const overtaken = choices.some(settings.wasOvertaken);
+
+        return props.errors[name] ?? (overtaken ? t('authentication.settings.changed_meanwhile') : undefined);
     }
 
     function toggle(name: Switched, label: MessageKey, disabled = false) {
@@ -77,9 +92,9 @@ export default function Settings({
             <Field orientation="horizontal" data-disabled={disabled || undefined}>
                 <Switch
                     id={name}
-                    checked={form.data[name] ?? false}
+                    checked={settings.value(name) === true}
                     disabled={disabled}
-                    onCheckedChange={(on) => form.setData(name, on)}
+                    onCheckedChange={(on) => settings.choose(name, on)}
                 />
                 <FieldLabel htmlFor={name} className="font-normal">
                     {t(label)}
@@ -118,8 +133,8 @@ export default function Settings({
                     )}
                 >
                     <RadioGroup
-                        value={form.data.two_factor}
-                        onValueChange={(value) => form.setData('two_factor', value as AuthenticationTwoFactor)}
+                        value={String(settings.value('two_factor'))}
+                        onValueChange={(value) => settings.choose('two_factor', value)}
                         aria-label={t('authentication.settings.two_factor')}
                     >
                         {(Object.keys(TWO_FACTOR) as AuthenticationTwoFactor[]).map((value) => (
@@ -130,7 +145,7 @@ export default function Settings({
                         ))}
                     </RadioGroup>
                     {toggle('managers_need_second_factor', 'authentication.settings.managers')}
-                    <FieldError>{props.errors.two_factor}</FieldError>
+                    <FieldError>{refusal('two_factor')}</FieldError>
                     <FieldDescription>{t('authentication.settings.opens')}</FieldDescription>
                 </FormSection>
 
@@ -142,7 +157,7 @@ export default function Settings({
                         {toggle(
                             'passkeys',
                             'authentication.settings.passkeys_on',
-                            !passkeys_available && !form.data.passkeys,
+                            !passkeys_available && settings.value('passkeys') !== true,
                         )}
                         {!passkeys_available && (
                             <FieldDescription>{t('authentication.settings.passkeys_unavailable')}</FieldDescription>
@@ -156,8 +171,8 @@ export default function Settings({
                     description={t('authentication.settings.magic_link_hint')}
                 >
                     <RadioGroup
-                        value={form.data.magic_link}
-                        onValueChange={(value) => form.setData('magic_link', value as AuthenticationMagicLink)}
+                        value={String(settings.value('magic_link'))}
+                        onValueChange={(value) => settings.choose('magic_link', value)}
                         aria-label={t('authentication.settings.magic_link')}
                     >
                         {(Object.keys(MAGIC_LINK) as AuthenticationMagicLink[]).map((value) => (
@@ -167,23 +182,24 @@ export default function Settings({
                             </div>
                         ))}
                     </RadioGroup>
-                    <FieldError>{props.errors.magic_link}</FieldError>
-                    <Field orientation="horizontal" data-disabled={form.data.magic_link === 'off' || undefined}>
+                    <FieldError>{refusal('magic_link')}</FieldError>
+                    <Field orientation="horizontal" data-disabled={linksAreOff || undefined}>
                         <Input
                             id="magic_link_minutes"
                             type="number"
                             min={5}
                             max={15}
                             className="w-20"
-                            value={Number.isNaN(form.data.magic_link_minutes) ? '' : form.data.magic_link_minutes}
-                            disabled={form.data.magic_link === 'off'}
-                            onChange={(event) => form.setData('magic_link_minutes', event.target.valueAsNumber)}
+                            required
+                            value={typeof minutes === 'number' && !Number.isNaN(minutes) ? minutes : ''}
+                            disabled={linksAreOff}
+                            onChange={(event) => settings.choose('magic_link_minutes', event.target.valueAsNumber)}
                         />
                         <FieldLabel htmlFor="magic_link_minutes" className="font-normal">
                             {t('authentication.settings.magic_link_minutes')}
                         </FieldLabel>
                     </Field>
-                    <FieldError>{props.errors.magic_link_minutes}</FieldError>
+                    <FieldError>{refusal('magic_link_minutes')}</FieldError>
                     <FieldDescription>{t('authentication.settings.magic_link_opens')}</FieldDescription>
                     {!mail_works && (
                         <FieldDescription>{t('authentication.settings.magic_link_mail_missing')}</FieldDescription>
@@ -198,13 +214,8 @@ export default function Settings({
                         <div key={provider} className="grid gap-3">
                             <span className="text-sm font-medium">{name}</span>
                             <RadioGroup
-                                value={form.data.social[provider] ?? 'off'}
-                                onValueChange={(value) =>
-                                    form.setData('social', {
-                                        ...form.data.social,
-                                        [provider]: value as AuthenticationSocialLogin,
-                                    })
-                                }
+                                value={String(settings.value(`social.${provider}`))}
+                                onValueChange={(value) => settings.choose(`social.${provider}`, value)}
                                 aria-label={name}
                             >
                                 {(Object.keys(SOCIAL) as AuthenticationSocialLogin[]).map((value) => (
@@ -223,7 +234,12 @@ export default function Settings({
                             )}
                         </div>
                     ))}
-                    <FieldError>{props.errors.social}</FieldError>
+                    <FieldError>
+                        {refusal(
+                            'social',
+                            social_providers.map(({ provider }) => `social.${provider}`),
+                        )}
+                    </FieldError>
                     <FieldDescription>
                         {t(
                             social_providers.length > 0
@@ -242,7 +258,7 @@ export default function Settings({
 
                 <div className="flex items-center justify-end gap-4 border-t pt-6">
                     <FieldError>{props.errors.password}</FieldError>
-                    <Button type="submit" disabled={form.processing}>
+                    <Button type="submit" disabled={saving}>
                         {t('authentication.settings.save')}
                     </Button>
                 </div>
