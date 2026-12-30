@@ -13,6 +13,7 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde::Serialize;
 
+use crate::events::{Sessions, SessionsEnded};
 use crate::mail::describe;
 use crate::security_log::{self, Kind, Origin};
 use crate::sudo::{self, Sudo};
@@ -245,8 +246,28 @@ pub async fn forget<U: AuthenticationUser>(
     answered(&request, "authentication.toasts.device_forgotten")
 }
 
+/// Whether signing out everywhere else offers to end the access of the account's agents too, as the application
+/// chose with [`offer_ending_agent_access`](crate::AuthenticationServiceProvider::offer_ending_agent_access).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct AgentAccess {
+    pub(crate) offered: bool,
+}
+
+/// What signing out everywhere else is asked to end besides the browsers.
+#[laravel::query]
+struct EndOthers {
+    /// The access of the account's agents too, where the application offers it.
+    #[default]
+    end_agent_access: bool,
+}
+
 /// `DELETE /devices`: signs out every other browser of the account and ends every other one that stays signed in,
-/// after sudo; this one stays as it is. A JSON client gets `204`, a browser goes back.
+/// after sudo; this one stays as it is.
+///
+/// With `?end_agent_access=1`, where the application
+/// [offers it](crate::AuthenticationServiceProvider::offer_ending_agent_access), it announces [`SessionsEnded`] for the
+/// account in the same transaction, for the application's listeners to end its agents' tokens and grants. A JSON
+/// client gets `204`, a browser goes back.
 ///
 /// # Errors
 ///
@@ -259,18 +280,34 @@ pub async fn destroy_others<U: AuthenticationUser>(
     let Some(_sudo) = Sudo::current(&session, &*user) else {
         return sudo::required(&request);
     };
+    let asked = request.query::<EndOthers>().await?;
+    let end_agent_access = asked.end_agent_access && laravel::resolve::<AgentAccess>().await?.offered;
     account_lock::holding_the_account(user.auth_id(), async |_| {
-        revoke::end_other_sessions(user.auth_id(), &session).await?;
+        let ended = revoke::end_other_sessions(user.auth_id(), &session).await?;
         let mut others = db::table(REMEMBERED).filter(col("user_id").eq(user.auth_id()));
         if let Some(selector) = remember::selector_of(&request) {
             others = others.filter(col("selector").ne(selector));
         }
         others.delete().await?;
-        security_log::record(user.auth_id(), Kind::DevicesEnded, &Origin::of(&request)).await
+        security_log::record(user.auth_id(), Kind::DevicesEnded, &Origin::of(&request)).await?;
+        if end_agent_access {
+            SessionsEnded {
+                of: Sessions::Account(user.auth_id()),
+                ended,
+            }
+            .dispatch()
+            .await?;
+        }
+
+        Ok(())
     })
     .await?;
 
-    answered(&request, "authentication.toasts.other_devices_ended")
+    if end_agent_access {
+        answered(&request, "authentication.toasts.other_devices_and_agents_ended")
+    } else {
+        answered(&request, "authentication.toasts.other_devices_ended")
+    }
 }
 
 fn answered(request: &Request, toast: &'static str) -> laravel::Result<Response> {

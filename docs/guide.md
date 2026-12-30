@@ -508,7 +508,11 @@ click in its own `authentication.identities.description` and `authentication.pas
   last activity, under a key that isn't the session ID) and the remembered ones. `DELETE /devices/{key}`, `DELETE
   /remembered-devices/{id}` and `DELETE /devices` (every other one) end them, only after sudo, so whoever took over a
   session can't throw the owner out (OWASP ASVS 7.5.2). Ending a session also ends its browser's staying signed in, so
-  its remember cookie doesn't sign it straight back in.
+  its remember cookie doesn't sign it straight back in. With `offer_ending_agent_access()` on the provider, the security
+  page offers beside "Sign out everywhere else" to end the agents' access too, checked unless the owner unchecks it:
+  `DELETE /devices?end_agent_access=1` then dispatches `SessionsEnded` for the account in the same transaction, for the
+  application's listener to end its tokens and grants, such as by marking its credentials as changed. Whoever took over
+  a session may have let an agent in that outlives it.
 - **A session check.** `Auth::login` is public framework API: application code, another package or the framework's
   remember cookie can sign a user in without the package. The service provider adds a check to the `web` group that
   ends such a session at its next request. A test request signed in with `acting_as` passes.
@@ -759,7 +763,7 @@ click in its own `authentication.identities.description` and `authentication.pas
 - **Events for an audit log** of what changes other accounts or the whole installation, each dispatched in the
   transaction of the change and only when something changed: `SettingsChanged` with the sign-in settings before and
   after, from the page and from `Methods::save_without_sudo`; `TwoFactorReset` with what went (the app, the passkeys'
-  names, how many sessions ended); `SessionsEnded` from `authentication:end-sessions`; `FirstPasswordLinkSent` and
+  names, how many sessions ended); `SessionsEnded` from `authentication:end-sessions`, and from signing out everywhere else with the agents' access; `FirstPasswordLinkSent` and
   `FirstPasswordLinkShown`. They name the account, never a secret, code or link; who acted, the application knows
   from its own context. A listener with `#[listener(at_dispatch)]` writes its entry in the same transaction, so a
   failing one undoes the change.

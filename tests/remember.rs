@@ -14,7 +14,7 @@ use laravel::testing::prelude::*;
 use laravel::{event, mail};
 use laravel_rust_authentication::StolenRememberCookie;
 use laravel_rust_authentication::devices::THIS_DEVICE;
-use laravel_rust_authentication::events::RememberedDeviceStolen;
+use laravel_rust_authentication::events::{RememberedDeviceStolen, Sessions, SessionsEnded};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use serde_json::{Value, json};
 use signing_in::{signed_in, with_sudo};
@@ -654,6 +654,98 @@ async fn ending_every_other_device_keeps_this_one(app: Application) -> laravel::
     app.get("/home").with_cookies_from(&here).await.assert_ok();
     come_back(&app, &here_cookie).await.assert_ok();
     assert_eq!(remembered_rows(ada.id).await?, 1);
+
+    Ok(())
+}
+
+fn offering_to_end_agent_access() -> Application {
+    common::application_with(common::provider().offer_ending_agent_access())
+        .refresh_database()
+        .with_envs([("FEATURE_STORE", "database"), ("SESSION_DRIVER", "database")])
+        .create()
+}
+
+#[laravel::test(app = offering_to_end_agent_access)]
+async fn ending_every_other_device_with_agent_access_announces_the_ended_sessions(
+    app: Application,
+) -> laravel::Result<()> {
+    let ada = User::named("Ada").await?;
+    signed_in(&app, "ada@example.com").await;
+    let here = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    let events = event::fake().only::<SessionsEnded>();
+
+    app.delete("/profile/devices?end_agent_access=1")
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    let told = events.dispatched::<SessionsEnded>();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].of, Sessions::Account(ada.id));
+    assert_eq!(told[0].ended, 1);
+    app.get("/home").with_cookies_from(&here).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test(app = offering_to_end_agent_access)]
+async fn ending_every_other_device_without_agent_access_ends_only_browsers(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let other = signed_in(&app, "ada@example.com").await;
+    let here = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    let events = event::fake().only::<SessionsEnded>();
+
+    app.delete("/profile/devices")
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    events.assert_not_dispatched::<SessionsEnded>();
+    app.get("/home")
+        .with_cookies_from(&other)
+        .await
+        .assert_redirect_to("/login");
+
+    Ok(())
+}
+
+#[laravel::test(app = with_database_sessions)]
+async fn agent_access_ends_only_where_the_application_offers_it(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let other = signed_in(&app, "ada@example.com").await;
+    let here = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    let events = event::fake().only::<SessionsEnded>();
+
+    app.delete("/profile/devices?end_agent_access=1")
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+
+    events.assert_not_dispatched::<SessionsEnded>();
+    app.get("/home")
+        .with_cookies_from(&other)
+        .await
+        .assert_redirect_to("/login");
+
+    Ok(())
+}
+
+#[laravel::test(app = offering_to_end_agent_access)]
+async fn agent_access_stays_without_the_confirmation(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let here = signed_in(&app, "ada@example.com").await;
+    let events = event::fake().only::<SessionsEnded>();
+
+    app.delete("/profile/devices?end_agent_access=1")
+        .with_cookies_from(&here)
+        .json(json!({}))
+        .await
+        .assert_status(423);
+
+    events.assert_not_dispatched::<SessionsEnded>();
 
     Ok(())
 }

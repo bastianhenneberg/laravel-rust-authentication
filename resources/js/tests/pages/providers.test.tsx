@@ -79,6 +79,7 @@ function security(
         new_recovery_code: null,
         devices: { sessions: [], remembered: [] },
         end_other_devices: '/profile/devices',
+        offers_ending_agent_access: false,
         security_log: '/profile/security-log',
     };
 }

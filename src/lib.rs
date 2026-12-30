@@ -191,6 +191,7 @@ pub struct AuthenticationServiceProvider<U: AuthenticationUser> {
     mail_works: MailWorks,
     prune_at: String,
     social: social::SocialProviders,
+    agent_access: devices::AgentAccess,
     #[cfg(feature = "testing")]
     breach_fake: Option<std::sync::OnceLock<laravel::http::client::HttpFake>>,
     user: PhantomData<fn() -> U>,
@@ -212,6 +213,7 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
             mail_works: MailWorks::default(),
             prune_at: "03:05".to_owned(),
             social: social::SocialProviders::default(),
+            agent_access: devices::AgentAccess::default(),
             #[cfg(feature = "testing")]
             breach_fake: None,
             user: PhantomData,
@@ -245,6 +247,17 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
     #[must_use]
     pub fn prune_daily_at(mut self, time: impl Into<String>) -> Self {
         self.prune_at = time.into();
+        self
+    }
+
+    /// Offers, beside signing out everywhere else on the security page, to end the access of the account's agents
+    /// too, checked unless its owner unchecks it: for an application whose people let agents and scripts in with
+    /// tokens. Then [`SessionsEnded`](events::SessionsEnded) comes for the account, in the same transaction as the
+    /// browsers end, for the application's listeners to end its tokens and grants, as after `sessions:end` at the
+    /// console. Unless it is called, signing out everywhere else ends only browsers and offers nothing more.
+    #[must_use]
+    pub fn offer_ending_agent_access(mut self) -> Self {
+        self.agent_access = devices::AgentAccess { offered: true };
         self
     }
 
@@ -347,6 +360,7 @@ impl<U: AuthenticationUser> ServiceProvider for AuthenticationServiceProvider<U>
         app.instance(self.breach_check);
         app.instance(self.mail_works.clone());
         app.instance(self.social.clone());
+        app.instance(self.agent_access);
         app.schedule()
             .command("authentication:prune")
             .daily_at(&self.prune_at)

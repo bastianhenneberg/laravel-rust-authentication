@@ -57,6 +57,7 @@ function props(confirmed: boolean, changes: Partial<Props> = {}): Props {
             remembered: [],
         },
         end_other_devices: '/profile/devices',
+        offers_ending_agent_access: false,
         security_log: '/profile/security-log',
         ...changes,
     };
@@ -155,6 +156,39 @@ describe.each(['de', 'en'])('the security page (%s)', (locale) => {
         );
 
         expect(destroy.mock.calls.map((call) => call[0])).toEqual(['/profile/devices/there']);
+    });
+
+    it("ends the agents' access with every other browser by default", async () => {
+        render(<Security {...props(true, { offers_ending_agent_access: true })} />, { wrapper: Ui });
+
+        const box = screen.getByRole('checkbox', { name: text(locale, 'authentication.devices.end_agent_access') });
+        expect((box as HTMLInputElement).checked).toBe(true);
+        expect(box.getAttribute('aria-describedby')).toBe('end-agent-access-description');
+        expect(screen.getByText(text(locale, 'authentication.devices.end_agent_access_description'))).toBeTruthy();
+        await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.devices.end_others') }));
+
+        expect(destroy.mock.calls.map((call) => call[0])).toEqual(['/profile/devices?end_agent_access=1']);
+    });
+
+    it("keeps the agents' access when the owner unchecks it", async () => {
+        render(<Security {...props(true, { offers_ending_agent_access: true })} />, { wrapper: Ui });
+
+        await userEvent.click(
+            screen.getByRole('checkbox', { name: text(locale, 'authentication.devices.end_agent_access') }),
+        );
+        await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.devices.end_others') }));
+
+        expect(destroy.mock.calls.map((call) => call[0])).toEqual(['/profile/devices']);
+    });
+
+    it('offers nothing about agents where the application ends none', async () => {
+        render(<Security {...props(true)} />, { wrapper: Ui });
+
+        expect(
+            screen.queryByRole('checkbox', { name: text(locale, 'authentication.devices.end_agent_access') }),
+        ).toBeNull();
+        await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.devices.end_others') }));
+        expect(destroy.mock.calls.map((call) => call[0])).toEqual(['/profile/devices']);
     });
 
     it('keeps a second factor the account must have', () => {

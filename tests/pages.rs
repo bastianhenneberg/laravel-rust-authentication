@@ -454,6 +454,7 @@ async fn the_security_page_shows_the_setup_only_after_sudo_and_new_codes_once(ap
         .equals("two_factor.status.setup", Value::Null)
         .equals("two_factor.required", false)
         .equals("end_other_devices", "http://localhost/profile/devices")
+        .equals("offers_ending_agent_access", false)
         .equals("security_log", "http://localhost/profile/security-log");
 
     let sudo = with_sudo(&app, &session).await;
@@ -535,6 +536,39 @@ async fn the_security_page_leaves_out_a_second_factor_nobody_can_set_up(app: App
         .await
         .assert_inertia()
         .equals("two_factor", Value::Null);
+
+    Ok(())
+}
+
+fn offering_to_end_agent_access() -> Application {
+    common::application_with(common::provider().offer_ending_agent_access())
+        .refresh_database()
+        .with_envs([("FEATURE_STORE", "database")])
+        .create()
+}
+
+#[laravel::test(app = offering_to_end_agent_access)]
+async fn signing_out_everywhere_else_with_agent_access_says_so(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let sudo = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    app.get("/profile/security")
+        .with_cookies_from(&sudo)
+        .await
+        .assert_inertia()
+        .equals("offers_ending_agent_access", true);
+
+    app.delete("/profile/devices?end_agent_access=1")
+        .with_cookies_from(&sudo)
+        .header("referer", "http://localhost/profile/security")
+        .header("accept", BROWSER)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/Security")
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "authentication.toasts.other_devices_and_agents_ended" }),
+        );
 
     Ok(())
 }

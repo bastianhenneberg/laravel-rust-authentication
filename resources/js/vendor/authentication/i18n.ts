@@ -141,6 +141,9 @@ const en = {
     'authentication.devices.end': 'Sign out',
     'authentication.devices.forget': 'End',
     'authentication.devices.end_others': 'Sign out everywhere else',
+    'authentication.devices.end_agent_access': 'Also end agent access',
+    'authentication.devices.end_agent_access_description':
+        'Agents and scripts you let in with a token or a connection stop and must be let in again.',
     'authentication.devices.none': 'None.',
     'authentication.log.title': 'Security log',
     'authentication.log.description': 'What happened to your sign-in in the last 90 days.',
@@ -469,6 +472,9 @@ const de: Record<MessageKey, string> = {
     'authentication.devices.end': 'Abmelden',
     'authentication.devices.forget': 'Beenden',
     'authentication.devices.end_others': 'Überall sonst abmelden',
+    'authentication.devices.end_agent_access': 'Auch Agenten-Zugänge beenden',
+    'authentication.devices.end_agent_access_description':
+        'Agenten und Skripte, denen du mit einem Token oder einer Verbindung Zugang gegeben hast, hören auf und brauchen ihn neu.',
     'authentication.devices.none': 'Keine.',
     'authentication.log.title': 'Sicherheitsprotokoll',
     'authentication.log.description': 'Was in den letzten 90 Tagen mit deiner Anmeldung geschah.',

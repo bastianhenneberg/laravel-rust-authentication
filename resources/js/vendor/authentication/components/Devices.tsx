@@ -1,6 +1,9 @@
+import { useState } from 'react';
+
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { FieldDescription } from '@/components/ui/field';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { type AuthenticationDevices } from '@/wayfinder/pages';
 
 import { FormSection } from '../frame';
@@ -8,19 +11,25 @@ import { useTranslation } from '../i18n';
 import { useRemoval } from '../removal';
 
 // The browsers signed in now and those that stay signed in, each ended on its own or all but this one. Ending asks
-// for the confirmation first, so whoever took over a session can't throw the owner out.
+// for the confirmation first, so whoever took over a session can't throw the owner out. Where the application offers
+// it, ending all but this one ends the agents' access too unless the owner unchecks it: whoever took over a session
+// may have let an agent in that would outlive it.
 export function Devices({
     devices,
     endOthers,
+    offersEndingAgentAccess,
     confirmed,
 }: {
     devices: AuthenticationDevices;
     endOthers: string;
+    offersEndingAgentAccess: boolean;
     confirmed: boolean;
 }) {
     const { t, when } = useTranslation();
     const { removing, remove } = useRemoval();
+    const [endAgentAccess, setEndAgentAccess] = useState(true);
     const others = devices.sessions.some((device) => !device.this_browser) || devices.remembered.length > 0;
+    const endingOthers = offersEndingAgentAccess && endAgentAccess ? `${endOthers}?end_agent_access=1` : endOthers;
 
     return (
         <FormSection title={t('authentication.devices.title')} description={t('authentication.devices.description')}>
@@ -103,16 +112,36 @@ export function Devices({
                 </ul>
             )}
 
-            {others && (
-                <Button
-                    type="button"
-                    variant="destructive"
-                    className="justify-self-start"
-                    disabled={removing || !confirmed}
-                    onClick={() => remove(endOthers)}
-                >
-                    {t('authentication.devices.end_others')}
-                </Button>
+            {(others || offersEndingAgentAccess) && (
+                <div className="grid gap-3">
+                    {offersEndingAgentAccess && (
+                        <Field orientation="horizontal">
+                            <Checkbox
+                                id="end-agent-access"
+                                checked={endAgentAccess}
+                                onCheckedChange={(checked) => setEndAgentAccess(checked === true)}
+                                aria-describedby="end-agent-access-description"
+                            />
+                            <FieldContent>
+                                <FieldLabel htmlFor="end-agent-access" className="font-normal">
+                                    {t('authentication.devices.end_agent_access')}
+                                </FieldLabel>
+                                <FieldDescription id="end-agent-access-description">
+                                    {t('authentication.devices.end_agent_access_description')}
+                                </FieldDescription>
+                            </FieldContent>
+                        </Field>
+                    )}
+                    <Button
+                        type="button"
+                        variant="destructive"
+                        className="justify-self-start"
+                        disabled={removing || !confirmed}
+                        onClick={() => remove(endingOthers)}
+                    >
+                        {t('authentication.devices.end_others')}
+                    </Button>
+                </div>
             )}
         </FormSection>
     );

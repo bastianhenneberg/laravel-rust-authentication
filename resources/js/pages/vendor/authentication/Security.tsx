@@ -27,6 +27,7 @@ export default function Security({
     new_recovery_code,
     devices,
     end_other_devices,
+    offers_ending_agent_access,
     security_log,
 }: PageProps<'vendor/authentication/Security'>) {
     const { t } = useTranslation();
@@ -116,7 +117,12 @@ export default function Security({
                 />
             )}
 
-            <Devices devices={devices} endOthers={end_other_devices} confirmed={confirmation.confirmed} />
+            <Devices
+                devices={devices}
+                endOthers={end_other_devices}
+                offersEndingAgentAccess={offers_ending_agent_access}
+                confirmed={confirmation.confirmed}
+            />
 
             <FormSection title={t('authentication.log.title')} description={t('authentication.log.description')}>
                 <Link href={security_log} className="text-sm underline underline-offset-4">

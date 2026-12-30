@@ -4,6 +4,20 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
+## 0.23.2 – 2026-12-31
+
+Signing out everywhere else can end the agents' access too. With `ui`, run `laravel authentication:ui`, then
+`laravel wayfinder:generate`.
+
+### Added
+
+- `AuthenticationServiceProvider::offer_ending_agent_access()`: the security page offers, beside "Sign out everywhere
+  else", to end the agents' access too, checked unless the owner unchecks it, in German and English. Then
+  `DELETE /devices?end_agent_access=1` dispatches `SessionsEnded` for the account in the same transaction as the
+  browsers end, for the application's listener to end its tokens and grants, as after `authentication:end-sessions`;
+  the toast says so. Whoever took over a session may have let an agent in that would outlive it. Without the call
+  nothing changes: the page offers nothing more, and the parameter is ignored.
+
 ## 0.23.1 – 2026-12-29
 
 The settings page no longer opens again what another super admin closed meanwhile, and a Google address that Google

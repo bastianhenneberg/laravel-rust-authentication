@@ -421,6 +421,8 @@ export type VendorAuthenticationSecurity = {
     devices: AuthenticationDevices;
     /** Where `DELETE` ends every device but this one. */
     end_other_devices: string;
+    /** Whether ending them offers to end the agents' access too. */
+    offers_ending_agent_access: boolean;
     /** The account's log. */
     security_log: string;
 };

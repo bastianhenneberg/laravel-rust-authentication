@@ -7,6 +7,8 @@ const en = {
     'authentication.toasts.identity_linked': 'Account linked. You can sign in with it now.',
     'authentication.toasts.identity_unlinked': 'Account unlinked. Every other browser is signed out.',
     'authentication.toasts.other_devices_ended': 'Every other browser is signed out.',
+    'authentication.toasts.other_devices_and_agents_ended':
+        'Every other browser is signed out, and the access of your agents ended.',
     'authentication.toasts.passkey_added': 'Passkey added.',
     'authentication.toasts.passkey_removed': 'Passkey removed. Every other browser is signed out.',
     'authentication.toasts.passkey_renamed': 'Passkey renamed.',
@@ -35,6 +37,8 @@ const de: Record<ToastKey, string> = {
     'authentication.toasts.identity_linked': 'Konto verknüpft. Du kannst dich jetzt damit anmelden.',
     'authentication.toasts.identity_unlinked': 'Konto getrennt. Alle anderen Browser sind abgemeldet.',
     'authentication.toasts.other_devices_ended': 'Alle anderen Browser sind abgemeldet.',
+    'authentication.toasts.other_devices_and_agents_ended':
+        'Alle anderen Browser sind abgemeldet, und die Zugänge deiner Agenten sind beendet.',
     'authentication.toasts.passkey_added': 'Passkey hinzugefügt.',
     'authentication.toasts.passkey_removed': 'Passkey entfernt. Alle anderen Browser sind abgemeldet.',
     'authentication.toasts.passkey_renamed': 'Passkey umbenannt.',

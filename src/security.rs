@@ -190,6 +190,8 @@ struct SecurityPage {
     devices: Devices,
     /// Where `DELETE` ends every device but this one.
     end_other_devices: String,
+    /// Whether ending them offers to end the agents' access too.
+    offers_ending_agent_access: bool,
     /// The account's log.
     security_log: String,
 }
@@ -248,6 +250,7 @@ pub async fn show<U: AuthenticationUser>(
         new_recovery_code: challenge::new_recovery_code(&session),
         devices: devices::of(&*user, &session, &request).await?,
         end_other_devices: laravel::url::route(devices::destroy_others::<U>, ())?,
+        offers_ending_agent_access: laravel::resolve::<devices::AgentAccess>().await?.offered,
         security_log: laravel::url::route(security_log::mine::<U>, ())?,
     };
 

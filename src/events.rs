@@ -249,7 +249,12 @@ pub struct TwoFactorReset {
     pub sessions_ended: u64,
 }
 
-/// Sessions were ended from the console: those of one account, or of every account.
+/// Sessions were ended, and with them whatever the application lets in on the account's behalf.
+///
+/// From the console, those of one account or of every account, or by the account itself, which signed out everywhere
+/// else and asked to end its agents' access too, where the application
+/// [offers it](crate::AuthenticationServiceProvider::offer_ending_agent_access). A listener ends the account's tokens,
+/// such as by marking its credentials as changed.
 #[derive(Debug, Clone, Event)]
 #[non_exhaustive]
 pub struct SessionsEnded {
