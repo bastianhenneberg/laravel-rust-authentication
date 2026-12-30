@@ -79,9 +79,20 @@ impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
                 .into_response());
         }
         match setup {
-            Some(page) if asks_for_a_page(&request) => Ok(Redirect::to(page).into_response()),
+            Some(page) if asks_for_a_page(&request) => Ok(to_the_setup(&request, page)),
             _ => Err(laravel::abort_with(403, message)),
         }
+    }
+}
+
+/// The way to the setup page: `303` after anything but a look, as a browser's `fetch`, and so Inertia, follows a `302`
+/// with the method it sent, and a `DELETE` would then go to the page's address and end in `405`.
+fn to_the_setup(request: &Request, page: String) -> Response {
+    let redirect = Redirect::to(page);
+    if matches!(*request.method(), Method::GET | Method::HEAD) {
+        redirect.into_response()
+    } else {
+        redirect.status(303).into_response()
     }
 }
 

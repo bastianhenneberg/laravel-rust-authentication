@@ -18,6 +18,12 @@ Signing out everywhere else can end the agents' access too. With `ui`, run `lara
   the toast says so. Whoever took over a session may have let an agent in that would outlive it. Without the call
   nothing changes: the page offers nothing more, and the parameter is ignored.
 
+### Fixed
+
+- An account that has to set up a second factor first and sends a change from a page, such as signing out everywhere
+  else, now goes to the setup page instead of seeing "405 Method Not Allowed": the redirect there is `303 See Other`
+  after anything but `GET` and `HEAD`, so Inertia's `fetch` follows it with a `GET` and not with the method it sent.
+
 ## 0.23.1 – 2026-12-29
 
 The settings page no longer opens again what another super admin closed meanwhile, and a Google address that Google

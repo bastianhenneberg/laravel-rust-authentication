@@ -1040,6 +1040,32 @@ async fn a_manager_reaches_only_the_setup_until_a_second_factor_is_on(app: Appli
 }
 
 #[laravel::test(app = common::create)]
+async fn a_change_sent_before_the_setup_goes_to_the_setup_page_to_look_at(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    manager("Ada").await?;
+    let session = signed_in(&app, "ada@example.com").await;
+    let setup = route!(common::two_factor_setup)?;
+
+    // Inertia's fetch follows a 302 with the method it sent, to an address that takes none of them: a change goes on
+    // with 303, which it follows with a GET.
+    for sent in [app.delete("/profile/devices"), app.put("/profile/password")] {
+        sent.with_cookies_from(&session)
+            .header("x-inertia", "true")
+            .await
+            .assert_status(303)
+            .assert_redirect_to(&setup);
+    }
+    app.get("/home")
+        .with_cookies_from(&session)
+        .header("x-inertia", "true")
+        .await
+        .assert_status(302)
+        .assert_redirect_to(&setup);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn an_account_that_becomes_a_manager_sets_up_on_its_next_request(app: Application) -> laravel::Result<()> {
     let mut ada = User::named("Ada").await?;
     let session = signed_in(&app, "ada@example.com").await;
