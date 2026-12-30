@@ -253,8 +253,9 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
     /// Offers, beside signing out everywhere else on the security page, to end the access of the account's agents
     /// too, checked unless its owner unchecks it: for an application whose people let agents and scripts in with
     /// tokens. Then [`SessionsEnded`](events::SessionsEnded) comes for the account, in the same transaction as the
-    /// browsers end, for the application's listeners to end its tokens and grants, as after `sessions:end` at the
-    /// console. Unless it is called, signing out everywhere else ends only browsers and offers nothing more.
+    /// browsers end, for the application's listeners to end its tokens and grants, as after
+    /// `authentication:end-sessions` at the console. Unless it is called, signing out everywhere else ends only
+    /// browsers and offers nothing more.
     #[must_use]
     pub fn offer_ending_agent_access(mut self) -> Self {
         self.agent_access = devices::AgentAccess { offered: true };

@@ -763,10 +763,11 @@ click in its own `authentication.identities.description` and `authentication.pas
 - **Events for an audit log** of what changes other accounts or the whole installation, each dispatched in the
   transaction of the change and only when something changed: `SettingsChanged` with the sign-in settings before and
   after, from the page and from `Methods::save_without_sudo`; `TwoFactorReset` with what went (the app, the passkeys'
-  names, how many sessions ended); `SessionsEnded` from `authentication:end-sessions`, and from signing out everywhere else with the agents' access; `FirstPasswordLinkSent` and
-  `FirstPasswordLinkShown`. They name the account, never a secret, code or link; who acted, the application knows
-  from its own context. A listener with `#[listener(at_dispatch)]` writes its entry in the same transaction, so a
-  failing one undoes the change.
+  names, how many sessions ended); `SessionsEnded` from `authentication:end-sessions`, and from signing out everywhere
+  else with the agents' access (with `--all` the change holds no account: lock the rows before you read the clock);
+  `FirstPasswordLinkSent` and `FirstPasswordLinkShown`. They name the account, never a secret, code or link; who acted,
+  the application knows from its own context. A listener with `#[listener(at_dispatch)]` writes its entry in the same
+  transaction, so a failing one undoes the change.
 - **A mail on a sign-in from a new device**, in the account's language, with time, browser, IP and what to do if it
   wasn't them; at most one in ten minutes, switched off with the setting `new_device_mail`. Security mails name the
   contact the application gives with `security_contact`.
