@@ -15,6 +15,7 @@ use laravel::{event, mail};
 use laravel_rust_authentication::events::{IdentityLinked, IdentityUnlinked};
 use laravel_rust_authentication::identities::{self, LAST_WAY_IN, LINKED_ELSEWHERE, TOO_MANY};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::settings::CHANGED_MEANWHILE;
 use laravel_rust_authentication::social::confirm::{HAS_PASSWORD, NOT_FRESH, NOT_YOURS};
 use laravel_rust_authentication::social::sign_up::{TAKEN, WRONG_CODE};
 use laravel_rust_authentication::social::{CANCELED, EXPIRED, NOT_LINKED, PROVIDER_FAILED};
@@ -1564,6 +1565,56 @@ async fn the_providers_are_asked_for_the_account_or_a_new_sign_in(app: Applicati
     assert!(google.contains("prompt=select_account"), "{google}");
     let microsoft = way_to(&app, "/profile/confirm-password/social/microsoft", &session, json!({})).await;
     assert!(microsoft.contains("prompt=login"), "{microsoft}");
+
+    Ok(())
+}
+
+// Ada trusts Google less than her page shows it, which Bob switched off meanwhile: her choice would let it in again.
+// Microsoft, which she doesn't name, stays as it is.
+#[laravel::test(app = create)]
+async fn a_providers_choice_made_on_an_older_state_is_refused(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let sudo = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    offer(&app, "microsoft", SocialLogin::Trusted).await?;
+    let choose = async |seen: &str| {
+        app.put("/super-admin/authentication")
+            .with_cookies_from(&sudo)
+            .json(json!({ "social": { "google": "with_second_factor" }, "social_seen": { "google": seen } }))
+            .await
+    };
+
+    choose("trusted")
+        .await
+        .assert_invalid_messages(&[("social", CHANGED_MEANWHILE)]);
+    let stored = app.scope(Methods::current).await?;
+    assert_eq!(stored.social_login("google"), SocialLogin::Off);
+
+    choose("off").await.assert_no_content();
+    let stored = app.scope(Methods::current).await?;
+    assert_eq!(stored.social_login("google"), SocialLogin::WithSecondFactor);
+    assert_eq!(stored.social_login("microsoft"), SocialLogin::Trusted);
+
+    Ok(())
+}
+
+// The first code starts the ten minutes; asking for another one doesn't start them again.
+#[laravel::test(app = create)]
+async fn a_new_code_works_no_longer_than_the_first(app: Application) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", with_a_foreign_address("1", "ada@example.com"));
+    let mails = mail::fake();
+    registration_open(&app).await?;
+    let page = sign_in(&app).await;
+    create_account(&app, &page, "Ada").await.assert_status(202);
+
+    app.travel(9.minutes());
+    create_account(&app, &page, "Ada").await.assert_status(202);
+    let code = sign_up_code(&mails);
+    app.travel(2.minutes());
+
+    create_with_code(&app, &page, &code)
+        .await
+        .assert_invalid_messages(&[("name", EXPIRED)]);
+    assert_eq!(User::query().count().await?, 0);
 
     Ok(())
 }
