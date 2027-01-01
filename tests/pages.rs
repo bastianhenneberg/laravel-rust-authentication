@@ -574,6 +574,42 @@ async fn signing_out_everywhere_else_with_agent_access_says_so(app: Application)
 }
 
 #[laravel::test(app = common::create)]
+async fn a_change_before_the_setup_says_why_it_was_not_made(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada { is_admin: true }).await?;
+    let session = signed_in(&app, "ada@example.com").await;
+    let held_back = app
+        .delete("/profile/devices")
+        .with_cookies_from(&session)
+        .header("accept", BROWSER)
+        .await;
+    held_back.assert_status(303);
+    app.get("/profile/security")
+        .with_cookies_from(&held_back)
+        .await
+        .assert_inertia()
+        .flash(
+            "toast",
+            json!({ "type": "error", "message": "authentication.toasts.set_up_first" }),
+        );
+
+    // Whoever only looked around lost nothing.
+    let looked = app
+        .get("/home")
+        .with_cookies_from(&session)
+        .header("accept", BROWSER)
+        .await;
+    looked.assert_status(302);
+    app.get("/profile/security")
+        .with_cookies_from(&looked)
+        .await
+        .assert_inertia()
+        .missing("flash");
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
 async fn changes_in_the_browser_go_back_with_a_toast(app: Application) -> laravel::Result<()> {
     User::named("Ada").await?;
     let sudo = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;

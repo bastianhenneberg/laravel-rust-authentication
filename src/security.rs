@@ -12,7 +12,7 @@ use crate::passkey_entry::PasskeyEntry;
 use crate::passkeys;
 use crate::social::{self, SocialProviders};
 use crate::two_factor::{self, Status, challenge};
-use crate::{AuthenticationUser, Methods, TwoFactor, own_password, passwords, security_log, sudo};
+use crate::{AuthenticationUser, Methods, TwoFactor, own_password, passwords, security_log, sudo, toast};
 
 /// Where a page asks the browser for a passkey: `options` gives what the browser needs, `verify` takes its answer.
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -254,7 +254,12 @@ pub async fn show<U: AuthenticationUser>(
         security_log: laravel::url::route(security_log::mine::<U>, ())?,
     };
 
-    Ok(crate::ui::of_the_account(page.render()))
+    let page = crate::ui::of_the_account(page.render());
+    if session.get::<bool>(two_factor::HELD_BACK).unwrap_or_default() {
+        return Ok(toast::error_on(page, "authentication.toasts.set_up_first"));
+    }
+
+    Ok(page)
 }
 
 /// The section on the accounts linked to `user`, while the installation offers a provider or the account has any.

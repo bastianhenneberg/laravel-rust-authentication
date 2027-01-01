@@ -11,6 +11,12 @@ pub(crate) fn success(message: &'static str) -> laravel::Result<()> {
     laravel::inertia::flash("toast", serde_json::json!({ "type": "success", "message": message }))
 }
 
+/// `page` with the toast `message`, a key of the package's wording, for a change that wasn't made.
+#[cfg(feature = "ui")]
+pub(crate) fn error_on(page: laravel::inertia::Page, message: &'static str) -> laravel::inertia::Page {
+    page.flash("toast", serde_json::json!({ "type": "error", "message": message }))
+}
+
 /// Without the `ui` feature there are no pages to show a toast on.
 #[cfg(not(feature = "ui"))]
 #[expect(

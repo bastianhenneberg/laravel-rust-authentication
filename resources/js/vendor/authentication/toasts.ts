@@ -19,6 +19,7 @@ const en = {
     'authentication.toasts.reset_link_sent': 'If an account has this address, a link is on its way.',
     'authentication.toasts.magic_link_sent':
         'If an account may sign in this way, a link is on its way. It works only in this browser.',
+    'authentication.toasts.set_up_first': 'Set up two-factor sign-in first.',
     'authentication.toasts.settings_saved': 'Sign-in settings saved.',
     'authentication.toasts.sign_up_code_mailed': 'Check your mail: a code is on its way.',
     'authentication.toasts.sign_up_mailed': 'Check your mail: a link confirms the sign-up.',
@@ -49,6 +50,7 @@ const de: Record<ToastKey, string> = {
     'authentication.toasts.reset_link_sent': 'Wenn ein Konto diese Adresse hat, ist ein Link unterwegs.',
     'authentication.toasts.magic_link_sent':
         'Wenn sich ein Konto so anmelden darf, ist ein Link unterwegs. Er gilt nur in diesem Browser.',
+    'authentication.toasts.set_up_first': 'Richte zuerst die Zwei-Faktor-Anmeldung ein.',
     'authentication.toasts.settings_saved': 'Anmelde-Einstellungen gespeichert.',
     'authentication.toasts.sign_up_code_mailed': 'Sieh in dein Postfach: Ein Code ist unterwegs.',
     'authentication.toasts.sign_up_mailed': 'Sieh in dein Postfach: Ein Link bestätigt die Registrierung.',

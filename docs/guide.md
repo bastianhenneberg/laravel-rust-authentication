@@ -288,6 +288,8 @@ The package relies on your application for these:
   manager resets anyone's second factor. Before a reset, make sure who asks: call them back on a number you know, or
   see them in person. Whoever resets for a stranger hands the account to anyone who knows its password.
 - Name the page that sets up a second factor with `two_factor_setup`, or a browser that has to set one up gets `403`.
+  With the `ui` feature, where the package's security page (`security::show`) is that page, it says in a toast of the
+  type `error` that a change sent before wasn't made.
 - Without `ui`: serve `GET /two-factor-challenge`, a page that asks for the code and posts it to
   `POST /two-factor-challenge`, and show the recovery code from `two_factor::challenge::new_recovery_code`, or the
   first set from `two_factor::new_recovery_codes`, on the page after signing in. The `ui` feature brings both pages.

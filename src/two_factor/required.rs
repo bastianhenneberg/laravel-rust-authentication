@@ -17,13 +17,17 @@ use crate::{AuthenticationUser, TwoFactorSetup, sessions, sudo};
 /// The message for a request of an account that has to set up a second factor first.
 pub const SET_UP_FIRST: &str = "Set up two-factor sign-in first.";
 
+/// Marks, for the next page, that a change wasn't made because the account has to set up a second factor first.
+pub(crate) const HELD_BACK: &str = "authentication.held_back";
+
 /// Holds back every request of a signed-in account that has to have a second factor and has none, until it set one
 /// up (AAL2 for those who manage others, NIST SP 800-63B-4 §2.2.1).
 ///
 /// The service provider adds it to the `web` group. The package's own routes for setting one up, confirming the
 /// password and signing out stay open, and so does the setup page the application named with
 /// [`two_factor_setup`](crate::AuthenticationServiceProvider::two_factor_setup). A browser that asks for a page goes to
-/// that page; any other request gets `403` with [`SET_UP_FIRST`] in the account's language, as its mails, a JSON
+/// that page, where the package's security page says in a toast that a change wasn't made; any other request gets `403`
+/// with [`SET_UP_FIRST`] in the account's language, as its mails, a JSON
 /// client as JSON, so a script or an image never gets the page's HTML in its place. Leave another route of the
 /// application open with `without_middleware::<RequireSecondFactor<User>>()`, such as a page that explains why.
 /// In a debug build, the developer tools under `/_devtools/` stay open as well.
@@ -59,6 +63,7 @@ impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
         }
         let (mut parts, body) = request.into_http().into_parts();
         let auth = Auth::<U>::from_request_parts(&mut parts, &()).await?;
+        let session = Session::from_request_parts(&mut parts, &()).await?;
         let request = Request::from_http(laravel::axum::http::Request::from_parts(parts, body));
 
         let Some(user) = auth.user().await? else {
@@ -79,21 +84,23 @@ impl<U: AuthenticationUser> Middleware for RequireSecondFactor<U> {
                 .into_response());
         }
         match setup {
-            Some(page) if asks_for_a_page(&request) => Ok(to_the_setup(&request, page)),
+            Some(page) if asks_for_a_page(&request) => Ok(to_the_setup(&request, &session, page)),
             _ => Err(laravel::abort_with(403, message)),
         }
     }
 }
 
 /// The way to the setup page: `303` after anything but a look, as a browser's `fetch`, and so Inertia, follows a `302`
-/// with the method it sent, and a `DELETE` would then go to the page's address and end in `405`.
-fn to_the_setup(request: &Request, page: String) -> Response {
+/// with the method it sent, and a `DELETE` would then go to the page's address and end in `405`. The package's security
+/// page then says why the change wasn't made; a toast can't be flashed here, before Inertia's middleware.
+fn to_the_setup(request: &Request, session: &Session, page: String) -> Response {
     let redirect = Redirect::to(page);
     if matches!(*request.method(), Method::GET | Method::HEAD) {
-        redirect.into_response()
-    } else {
-        redirect.status(303).into_response()
+        return redirect.into_response();
     }
+    session.flash(HELD_BACK, true);
+
+    redirect.status(303).into_response()
 }
 
 /// Whether the request asks for a page, as a browser does when it follows a link or Inertia when it visits one, and not

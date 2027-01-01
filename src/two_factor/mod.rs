@@ -37,6 +37,8 @@ pub(crate) use recovery_sets::CodesForPasskey;
 pub use recovery_sets::new_recovery_codes;
 pub(crate) use recovery_sets::{BudgetedChange, NewSetBudget, flash_recovery_codes, missing_codes};
 use recovery_sets::{hand_out, new_set, new_set_budget};
+#[cfg(feature = "ui")]
+pub(crate) use required::HELD_BACK;
 pub use required::{RequireSecondFactor, SET_UP_FIRST};
 
 use crate::events::{TwoFactorDisabled, TwoFactorEnabled};
