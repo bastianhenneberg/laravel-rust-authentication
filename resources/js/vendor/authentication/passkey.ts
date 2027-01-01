@@ -20,7 +20,7 @@ export class PasskeyError extends Error {
     }
 }
 
-/** What to tell the person about `error`: the server's message, or the package's for a cancel or a refusal without one. */
+/** What to tell the person about `error`: the server's message, or the package's for a cancel or a bare refusal. */
 export function whyNot(
     error: unknown,
     t: (key: 'authentication.passkeys.canceled' | 'authentication.passkeys.failed') => string,

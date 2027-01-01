@@ -92,8 +92,8 @@ impl<'a, U: AuthenticationUser> ManageProof<'a, U> {
     }
 }
 
-/// The key of the token `request` came with, if it is `actor`'s own and may write in `area`. An agent that calls through
-/// one of the application's entrances has none.
+/// The key of the token `request` came with, if it is `actor`'s own and may write in `area`. An agent that calls
+/// through one of the application's entrances has none.
 #[cfg(feature = "mcp")]
 pub(crate) fn writing_token<U: laravel_rust_mcp_access::McpHolder>(
     request: &laravel_rust_mcp_access::McpRequest,

@@ -127,8 +127,8 @@ impl Tool<User> for SwitchOff {
     }
 }
 
-/// Unlinks one of the caller's own accounts at a provider. It stands among the notes, so that the package alone asks for
-/// the area of the accounts.
+/// Unlinks one of the caller's own accounts at a provider. It stands among the notes, so that the package alone asks
+/// for the area of the accounts.
 struct Unlink;
 
 #[laravel::input]

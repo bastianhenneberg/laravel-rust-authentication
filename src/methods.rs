@@ -276,8 +276,8 @@ impl Methods {
 
     /// The settings as they act now: as [`current`](Self::current), with resetting a password, registering and links to
     /// sign in off while the application says mail doesn't go out
-    /// ([`mail_works`](crate::AuthenticationServiceProvider::mail_works)), and a provider off that can't work here, such
-    /// as one without its client ID and secret.
+    /// ([`mail_works`](crate::AuthenticationServiceProvider::mail_works)), and a provider off that can't work here,
+    /// such as one without its client ID and secret.
     ///
     /// # Errors
     ///

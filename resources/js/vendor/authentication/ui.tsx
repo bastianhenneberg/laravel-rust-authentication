@@ -9,7 +9,7 @@ export interface AuthenticationTableColumn<T> {
     className?: string;
 }
 
-/** A list as the application draws all of its lists; the server pages it, and `pages` links the one before and after. */
+/** A list as the application draws all of its lists; the server pages it, and `pages` links the ones beside it. */
 export interface AuthenticationTableProps<T> {
     id: string;
     label: string;

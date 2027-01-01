@@ -194,8 +194,8 @@ pub struct PasskeyCloneSuspected {
     pub passkey_id: i64,
 }
 
-/// An account at a provider such as Google was linked to an account here, by its owner after confirming who they are, or
-/// with a new account by whoever signed up. It signs in from now on.
+/// An account at a provider such as Google was linked to an account here, by its owner after confirming who they are,
+/// or with a new account by whoever signed up. It signs in from now on.
 #[derive(Debug, Clone, Event)]
 #[non_exhaustive]
 pub struct IdentityLinked {

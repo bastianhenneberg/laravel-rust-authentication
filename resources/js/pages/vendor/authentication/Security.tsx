@@ -16,8 +16,8 @@ import { TwoFactor } from '../../../vendor/authentication/components/TwoFactor';
 import { FormSection, PageHeader } from '../../../vendor/authentication/frame';
 import { useTranslation } from '../../../vendor/authentication/i18n';
 
-// The account's security: its password, its second factor, its passkeys, its linked accounts and its browsers, each changed
-// only after confirming who one is, and the link to its log.
+// The account's security: its password, its second factor, its passkeys, its linked accounts and its browsers, each
+// changed only after confirming who one is, and the link to its log.
 export default function Security({
     password,
     confirmation,
