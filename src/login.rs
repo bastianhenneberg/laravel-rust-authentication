@@ -5,7 +5,9 @@ use laravel::auth::Auth;
 use laravel::cookie::Cookie;
 use laravel::db::{self, col, values};
 use laravel::hash::{self, Password};
+use laravel::lang;
 use laravel::prelude::*;
+use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
 use laravel::mail;
@@ -22,6 +24,7 @@ use crate::password_rules;
 use crate::remember;
 use crate::reported::reported;
 use crate::security_log::{self, Kind, Origin};
+use crate::sessions::FAILED;
 use crate::throttle::Attempt;
 use crate::two_factor;
 pub use crate::two_factor::challenge::SecondFactor;
@@ -174,7 +177,32 @@ pub async fn attempt<U: AuthenticationUser>(
     let Some(user) = user else {
         return Ok(Attempted::Failed);
     };
+    let user_id = user.auth_id();
 
+    match judged(request, password, user, matches, device, attempt).await {
+        Err(error) if is_gone::<U>(user_id).await => {
+            tracing::info!(user = user_id, %error, "An account was deleted while it signed in.");
+            Ok(Attempted::Failed)
+        }
+        attempted => attempted,
+    }
+}
+
+/// Whether the account was deleted meanwhile, asked once a step of its sign-in failed: what the step stores names the
+/// account, which the database refuses then. Asked only then, it costs the other sign-ins nothing.
+pub(crate) async fn is_gone<U: AuthenticationUser>(user_id: i64) -> bool {
+    matches!(U::find_by_id(user_id).await, Ok(None))
+}
+
+/// What follows for `user` from a password that `matches` its own or not.
+async fn judged<U: AuthenticationUser>(
+    request: &Request,
+    password: &Password,
+    user: U,
+    matches: bool,
+    device: Option<KnownDevice>,
+    attempt: Attempt,
+) -> laravel::Result<Attempted<U>> {
     // A known device passes the lock on new devices; the owner's own browser is never locked out.
     let new_device = device.is_none();
     let origin = Origin::of(request);
@@ -372,8 +400,36 @@ impl<U: AuthenticationUser> Verified<U> {
     /// # Errors
     ///
     /// Fails when the session can't be regenerated, and for an account with the framework's own second factor, which
-    /// nothing asked for.
+    /// nothing asked for. An account deleted meanwhile fails as a wrong password does, with
+    /// [`FAILED`] on `email`, and leaves the browser a guest's.
     pub async fn login(self, auth: &Auth<U>, session: &Session) -> laravel::Result<LoggedIn<U>> {
+        let Some(logged_in) = self.login_unless_gone(auth, session).await? else {
+            invalid!(email => lang::get!(FAILED));
+        };
+
+        Ok(logged_in)
+    }
+
+    /// Signs the account in as [`login`](Self::login) does; `None` when it was deleted meanwhile, which leaves the
+    /// browser a guest's.
+    pub(crate) async fn login_unless_gone(
+        self,
+        auth: &Auth<U>,
+        session: &Session,
+    ) -> laravel::Result<Option<LoggedIn<U>>> {
+        let user_id = self.user.auth_id();
+
+        match self.start_session(auth, session).await {
+            Err(error) if is_gone::<U>(user_id).await => {
+                tracing::info!(user = user_id, %error, "An account was deleted while it signed in.");
+                auth.logout_current_device().await?;
+                Ok(None)
+            }
+            started => started.map(Some),
+        }
+    }
+
+    async fn start_session(self, auth: &Auth<U>, session: &Session) -> laravel::Result<LoggedIn<U>> {
         let user_id = self.user.auth_id();
         if startup::enrolled_with_the_framework(&self.user) {
             return Err(laravel::abort(StatusCode::INTERNAL_SERVER_ERROR));

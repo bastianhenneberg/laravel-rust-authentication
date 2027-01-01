@@ -5,7 +5,7 @@ use laravel::cookie::Cookie;
 use laravel::hash::Password;
 use laravel::lang;
 use laravel::prelude::*;
-use laravel::validation::{ValidRequest, invalid};
+use laravel::validation::{InvalidInput, ValidRequest, invalid};
 
 use crate::events::SignedOut;
 use crate::login::{self, Attempted, Stay};
@@ -177,7 +177,8 @@ pub async fn store<U: AuthenticationUser>(
 
 /// Signs `verified` in: a JSON client gets `204`, a browser goes on to the page it was sent to the login from, if it
 /// is one of the application's, or else home. Both get the cookie of a known device. A recovery code that replaced
-/// the one used comes to a JSON client in the answer and to a browser in the session, for the next page.
+/// the one used comes to a JSON client in the answer and to a browser in the session, for the next page. An account
+/// deleted meanwhile gets the answer to a wrong password, on the login page.
 pub(crate) async fn signed_in<U: AuthenticationUser>(
     verified: login::Verified<U>,
     auth: &Auth<U>,
@@ -191,7 +192,9 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
 
     // A fresh sign-in replaces what this browser remembered, also for another account.
     remember::forget_this(request).await?;
-    let logged_in = verified.login(auth, session).await?;
+    let Some(logged_in) = verified.login_unless_gone(auth, session).await? else {
+        return failed::<U>(wants_json);
+    };
     if wants_json {
         let answer = match shown {
             Some(ShowOnce::Replacement(code)) => Json(serde_json::json!({ "recovery_code": code })).into_response(),
@@ -204,6 +207,19 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
 
     let answer = Redirect::to(to).with_cookie(logged_in.device).into_response();
     Ok(remembered(answer, logged_in.remember))
+}
+
+/// The answer to a sign-in that failed after its last step. A browser goes to the login page, which shows the message:
+/// the page it comes from, such as the one for the code, has nothing left to ask.
+fn failed<U: AuthenticationUser>(wants_json: bool) -> laravel::Result<Response> {
+    let failed = InvalidInput::new().with("email", lang::get!(FAILED));
+    if wants_json {
+        return Err(failed.into());
+    }
+
+    Ok(Redirect::to(laravel::url::route(store::<U>, ())?)
+        .with_errors(&failed)
+        .into_response())
 }
 
 /// Signs `verified` in for a page's script, which asked the browser for a passkey and goes on by itself: `200` with
@@ -219,7 +235,9 @@ pub(crate) async fn signed_in_for_script<U: AuthenticationUser>(
 ) -> laravel::Result<Response> {
     let origin = request.origin();
     remember::forget_this(request).await?;
-    let logged_in = verified.login(auth, session).await?;
+    let Some(logged_in) = verified.login_unless_gone(auth, session).await? else {
+        invalid!(passkey => lang::get!(crate::passkeys::FAILED));
+    };
     let to = next_page(session, home, &origin, shown.as_ref())?;
 
     let answer = Json(serde_json::json!({ "redirect": to }))

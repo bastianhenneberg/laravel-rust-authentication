@@ -13,7 +13,7 @@ use crate::mail::SecurityContact;
 use crate::remember::{self, Restored};
 use crate::route_group::RouteGroup;
 use crate::security_log::{self, Kind, Origin};
-use crate::{AuthenticationUser, Methods, known_password, passwords, sessions, two_factor};
+use crate::{AuthenticationUser, Methods, known_password, login, passwords, sessions, two_factor};
 
 /// Where the framework's session guard keeps the ID of the user it signed in. The framework names it
 /// `laravel::auth::USER_ID_KEY` but doesn't export it in 0.7; a test signs a user in around the package, so a change to
@@ -128,11 +128,14 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
                 cookie,
             } = remember::restore::<U>(&request).await?
         {
-            auth.login(&user).await?;
-            session.put(Assurance::KEY, Assurance::remembered(user.auth_id(), remembered));
-            security_log::record(user.auth_id(), Kind::Remembered, &Origin::of(&request)).await?;
-            remember::follow_restored(&request, user.auth_id(), &session.id()).await?;
-            renewed = cookie;
+            match sign_back_in(&request, &auth, &session, &user, remembered).await {
+                Ok(()) => renewed = cookie,
+                Err(error) if login::is_gone::<U>(user.auth_id()).await => {
+                    tracing::info!(user = user.auth_id(), %error, "An account was deleted while its browser came back.");
+                    auth.logout_current_device().await?;
+                }
+                Err(error) => return Err(error),
+            }
         } else if let Some(user) = auth.user().await? {
             remember::follow(&request, user.auth_id(), &session).await?;
         }
@@ -143,6 +146,21 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
             None => response,
         })
     }
+}
+
+/// Signs in `user`, whose browser stayed signed in under the key `remembered`.
+async fn sign_back_in<U: AuthenticationUser>(
+    request: &Request,
+    auth: &Auth<U>,
+    session: &Session,
+    user: &U,
+    remembered: i64,
+) -> laravel::Result<()> {
+    auth.login(user).await?;
+    session.put(Assurance::KEY, Assurance::remembered(user.auth_id(), remembered));
+    security_log::record(user.auth_id(), Kind::Remembered, &Origin::of(request)).await?;
+
+    remember::follow_restored(request, user.auth_id(), &session.id()).await
 }
 
 impl<U: AuthenticationUser> RequireAssurance<U> {
