@@ -25,7 +25,7 @@ export function GuestFrame({
             <div className="flex w-full max-w-sm flex-col gap-8">
                 <div className="flex flex-col items-center gap-4 text-center">
                     {Logo && <Logo className="h-16 w-auto" />}
-                    <h1 className="text-xl font-medium">{title}</h1>
+                    <h1 className="text-xl font-medium wrap-anywhere">{title}</h1>
                     {description && <p className="text-sm text-muted-foreground">{description}</p>}
                 </div>
                 {children}
@@ -38,7 +38,7 @@ export function PageHeader({ title, description }: { title: string; description?
     return (
         <header className="grid gap-1">
             <Head title={title} />
-            <h1 className="text-xl font-semibold">{title}</h1>
+            <h1 className="text-xl font-semibold wrap-anywhere">{title}</h1>
             {description && <p className="text-sm text-muted-foreground">{description}</p>}
         </header>
     );
