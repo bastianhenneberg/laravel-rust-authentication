@@ -69,6 +69,13 @@ impl<T> fmt::Debug for ConsoleWork<T> {
     }
 }
 
+/// [`AuthenticationUser::hold_everyone`] of the application's user type, for the console command that changes every
+/// account, which can't know the type.
+#[derive(Clone, Copy)]
+pub(crate) struct HoldEveryone(fn() -> Holding);
+
+type Holding = Pin<Box<dyn Future<Output = laravel::Result<()>> + Send>>;
+
 /// How many sessions the console ended for an account.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Ended(u64);
@@ -78,6 +85,7 @@ pub(crate) fn register<U: AuthenticationUser>(app: &mut Registrar) {
     app.instance(ConsoleWork::of(end_sessions_of::<U>));
     app.instance(ConsoleWork::of(reset::reset_at_console::<U>));
     app.instance(ConsoleWork::of(first_password::make_at_console::<U>));
+    app.instance(HoldEveryone(|| Box::pin(U::hold_everyone())));
 }
 
 /// Ends every session of `user` and every browser of it that stays signed in, logged and announced, in one
@@ -152,6 +160,7 @@ pub async fn end_sessions(
     #[arg(long, conflicts_with = "email")]
     all: bool,
     work: Inject<ConsoleWork<Ended>>,
+    everyone: Inject<HoldEveryone>,
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let config = laravel::config();
@@ -165,7 +174,9 @@ pub async fn end_sessions(
     let sessions = db::table(config.session.table.as_str());
 
     if all {
+        let HoldEveryone(hold_everyone) = *everyone;
         let ended = account_lock::started_over(async |_| {
+            hold_everyone().await?;
             let ended = sessions.filter(col("user_id").is_not_null()).delete().await?;
             crate::remember::forget_everyone().await?;
             SessionsEnded {

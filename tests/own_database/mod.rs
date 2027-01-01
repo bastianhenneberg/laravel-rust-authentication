@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use laravel::db::{self, AssertSqlSafe, Driver};
+use laravel::foundation::ApplicationBuilder;
 use laravel::testing::prelude::*;
 
 /// The test application without a copy of the database, whose connection makes and drops [`on_own_database`]'s.
@@ -14,6 +15,15 @@ pub fn database_server() -> Application {
 /// A test's rows roll back on its one connection, where requests at the same moment take turns: these need rows that
 /// are committed, so each request runs on a connection of its own.
 pub async fn on_own_database(name: &str, envs: &[(&str, &str)]) -> laravel::Result<(Application, OwnDatabase)> {
+    with_own_database(crate::common::application(), name, envs).await
+}
+
+/// `application` on a database of its own, as [`on_own_database`] makes one.
+pub async fn with_own_database(
+    application: ApplicationBuilder,
+    name: &str,
+    envs: &[(&str, &str)],
+) -> laravel::Result<(Application, OwnDatabase)> {
     let base = std::env::var("DATABASE_URL").unwrap_or_default();
     let (database, url) = if driver()? == Driver::Sqlite {
         let (path, options) = base.split_once('?').unwrap_or((base.as_str(), ""));
@@ -33,7 +43,7 @@ pub async fn on_own_database(name: &str, envs: &[(&str, &str)]) -> laravel::Resu
         let server = base.rsplit_once('/').map_or(base.as_str(), |(server, _)| server);
         (database, format!("{server}/{name}"))
     };
-    let app = crate::common::application()
+    let app = application
         .with_envs([("FEATURE_STORE", "database"), ("DATABASE_URL", url.as_str())])
         .with_envs(envs.iter().copied())
         .create();

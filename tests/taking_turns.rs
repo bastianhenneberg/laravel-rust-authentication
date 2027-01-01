@@ -5,15 +5,17 @@ mod common;
 mod own_database;
 mod skipping;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use common::{PASSWORD, User};
 use laravel::db::{self, col, values};
+use laravel::event::Event;
 use laravel::mail;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel_rust_authentication::StolenRememberCookie;
+use laravel_rust_authentication::events::SessionsEnded;
 use laravel_rust_authentication::passwords::INVALID_FIRST_PASSWORD_LINK;
 use serde_json::json;
 
@@ -213,6 +215,77 @@ async fn ending_everyones_sessions_starts_over_when_the_database_cancels_it(
         ))
     });
     assert_eq!(left.await?, (0, 0));
+
+    database.drop_now().await
+}
+
+/// How often the console announced that every session ended: once for each time it tried.
+static ANNOUNCED: AtomicUsize = AtomicUsize::new(0);
+
+// The application's listener writes to every account once their sessions ended, such as to end their tokens, while a
+// change of one account holds it and goes on to its sessions. The console holds every account before the sessions, so
+// it waits for the change and neither is canceled. Before, it held the sessions while it waited for the account.
+#[laravel::test(app = own_database::database_server)]
+async fn ending_everyones_sessions_waits_for_a_change_of_one_account(_server: Application) -> laravel::Result<()> {
+    if !skipping::with_row_locks()? {
+        return Ok(());
+    }
+    let marking = common::application().with_events(|events, _| {
+        events.listen_at_dispatch(async |_: Event<SessionsEnded>| -> laravel::Result<()> {
+            ANNOUNCED.fetch_add(1, Ordering::SeqCst);
+            db::table("users").update(values! { locale: "xx" }).await?;
+
+            Ok(())
+        });
+    });
+    let (app, database) =
+        own_database::with_own_database(marking, "everyone_held", &[("SESSION_DRIVER", "database")]).await?;
+    let ada = app.scope(async || User::named("Ada").await).await?;
+    app.scope(async || User::named("Bob").await).await?;
+    for email in ["ada@example.com", "bob@example.com"] {
+        app.post("/login")
+            .json(json!({ "email": email, "password": PASSWORD }))
+            .await
+            .assert_no_content();
+    }
+    let holding = AtomicBool::new(false);
+
+    let changing = async {
+        let changed = app.scope(async || {
+            db::transaction(async |_| {
+                db::table("users")
+                    .filter(col("id").eq(ada.id))
+                    .select(["id"])
+                    .lock_for_update()
+                    .get::<(i64,)>()
+                    .await?;
+                holding.store(true, Ordering::SeqCst);
+                own_database::wait_for_lock_waits(1).await?;
+                db::table("sessions").filter(col("user_id").eq(ada.id)).delete().await
+            })
+            .await
+        });
+        let changed = changed.await;
+        holding.store(true, Ordering::SeqCst);
+        changed
+    };
+    let ending = async {
+        until(&holding).await;
+        app.command("authentication:end-sessions --all").await
+    };
+    let (changed, ended) = laravel::task::join!(changing, ending);
+
+    assert_eq!(changed?, 1, "the change isn't canceled for the console");
+    ended
+        .assert_exit_code(0)
+        .assert_error_output_contains("Sessions ended: 1.");
+    assert_eq!(ANNOUNCED.load(Ordering::SeqCst), 1, "the console isn't canceled either");
+    let left = app.scope(async || {
+        let sessions = db::table("sessions").filter(col("user_id").is_not_null()).count().await?;
+        let marked = db::table("users").filter(col("locale").eq("xx")).count().await?;
+        Ok::<_, laravel::Error>((sessions, marked))
+    });
+    assert_eq!(left.await?, (0, 2));
 
     database.drop_now().await
 }

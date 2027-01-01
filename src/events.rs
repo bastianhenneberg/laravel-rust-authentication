@@ -255,8 +255,9 @@ pub struct TwoFactorReset {
 /// else and asked to end its agents' access too, where the application
 /// [offers it](crate::AuthenticationServiceProvider::offer_ending_agent_access). A listener ends the account's tokens,
 /// such as by marking its credentials as changed. For one account the change holds its row; for every account it holds
-/// none, so a listener that writes a moment locks the rows before it reads the clock: a moment read while a token is
-/// being issued comes before that token, which then works on.
+/// theirs only where the application gives [`hold_everyone`](crate::AuthenticationUser::hold_everyone). Without it, a
+/// listener that writes a moment locks the rows before it reads the clock: a moment read while a token is being issued
+/// comes before that token, which then works on.
 #[derive(Debug, Clone, Event)]
 #[non_exhaustive]
 pub struct SessionsEnded {

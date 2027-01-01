@@ -374,6 +374,10 @@ The package relies on your application for these:
   `security_log::address_confirmed`. Where an administrator sets an address without a link, the sudo and the mail to
   the old address are all that stand between a stolen session and the account.
 - Call `revoke_everything` in the transaction that deactivates or deletes an account.
+- Give `hold_everyone` where a listener of `SessionsEnded` writes to every account, such as to end everyone's tokens:
+  it locks the rows of all accounts, and `authentication:end-sessions --all` calls it before it ends the sessions. A
+  change of one account holds the account first and its sessions after it. In the other order the console and such a
+  change wait for each other on a busy installation, and the console gives up after three tries.
 - A list of accounts reads who has a second factor with `two_factor::enabled_since`, in one query. A tool no browser
   uses, such as one for MCP, reads `two_factor::status_of` and `devices::list`: the status without the secret of a
   waiting setup, the devices without one of them being this browser. Changing them stays in the browser, after sudo.
@@ -764,7 +768,8 @@ click in its own `authentication.identities.description` and `authentication.pas
   transaction of the change and only when something changed: `SettingsChanged` with the sign-in settings before and
   after, from the page and from `Methods::save_without_sudo`; `TwoFactorReset` with what went (the app, the passkeys'
   names, how many sessions ended); `SessionsEnded` from `authentication:end-sessions`, and from signing out everywhere
-  else with the agents' access (with `--all` the change holds no account: lock the rows before you read the clock);
+  else with the agents' access (with `--all` the change holds the accounts only where the application gives
+  `hold_everyone`: without it, lock the rows before you read the clock);
   `FirstPasswordLinkSent` and `FirstPasswordLinkShown`. They name the account, never a secret, code or link; who acted,
   the application knows from its own context. A listener with `#[listener(at_dispatch)]` writes its entry in the same
   transaction, so a failing one undoes the change.

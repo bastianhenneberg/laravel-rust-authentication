@@ -434,6 +434,41 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
     /// Fails when the account can't be looked up.
     fn find_by_id(id: i64) -> impl Future<Output = laravel::Result<Option<Self>>> + Send;
 
+    /// Holds the rows of every account until the transaction ends, in the order the application's own changes hold
+    /// several at once; it holds none unless given.
+    ///
+    /// `authentication:end-sessions --all` calls it before it ends the sessions, in the same transaction. Every change
+    /// of one account holds that account before its sessions. Where a listener of
+    /// [`SessionsEnded`](crate::events::SessionsEnded) writes to every account, such as to end the tokens, the console
+    /// without this holds the sessions first and the accounts after them: on a busy installation the two wait for each
+    /// other, and the database cancels one. The console starts over twice and then gives up.
+    ///
+    /// Lock for no change of a key, so that a request may still add a row that names an account, such as the record of
+    /// a sign-in:
+    ///
+    /// ```no_run
+    /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));
+    /// # impl User {
+    /// async fn hold_everyone() -> laravel::Result<()> {
+    ///     User::query()
+    ///         .order_by(User::id)
+    ///         .lock_for_no_key_update()
+    ///         .pluck(User::id)
+    ///         .await?;
+    ///
+    ///     Ok(())
+    /// }
+    /// # }
+    /// # fn main() {}
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Fails when the accounts can't be held.
+    fn hold_everyone() -> impl Future<Output = laravel::Result<()>> + Send {
+        async { Ok(()) }
+    }
+
     /// Whether the application uses the passkey with the credential ID `credential_id`, its raw bytes, for something
     /// other than signing in, such as approving payments; it doesn't unless given.
     ///

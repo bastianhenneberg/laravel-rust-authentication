@@ -34,7 +34,7 @@ where
 
 /// Runs `change` in a transaction, from the start again as [`holding_the_account`] does, but holds no account: for a
 /// change of every account at once, whose statements lock the rows of a table in another order than a request that
-/// writes one of them, so that no order between the tables keeps the two apart.
+/// writes one of them, so that no order between the tables keeps the two apart for certain.
 pub(crate) async fn started_over<T, F>(change: F) -> laravel::Result<T>
 where
     F: AsyncFnOnce(&mut Transaction<'_>) -> laravel::Result<T> + Clone,
@@ -74,7 +74,9 @@ pub(crate) fn kept_busy(error: &laravel::Error) -> bool {
 /// the same order without it: signing in writes each row in a statement of its own, changing a password writes the
 /// account's row first, a wrong password or code first writes its log entry, which keeps the account's row from being
 /// held or deleted, and deleting the account deletes that row first and the package's rows with it. Ending every
-/// account's sessions at the console holds no account: it starts over instead, see [`started_over`].
+/// account's sessions at the console holds all of them first where the application says how, with
+/// [`AuthenticationUser::hold_everyone`](crate::AuthenticationUser::hold_everyone), and starts over either way, see
+/// [`started_over`].
 ///
 /// Answers `404` when the account is gone, such as deleted while the change waited for it: nothing is left to change.
 pub(crate) async fn hold(user_id: i64) -> laravel::Result<()> {
