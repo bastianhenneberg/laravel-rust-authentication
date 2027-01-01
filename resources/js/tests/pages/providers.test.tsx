@@ -80,6 +80,7 @@ function security(
         devices: { sessions: [], remembered: [] },
         end_other_devices: '/profile/devices',
         offers_ending_agent_access: false,
+        ends_agent_access: false,
         security_log: '/profile/security-log',
     };
 }
@@ -236,6 +237,19 @@ describe.each(['de', 'en'])('signing in with a provider (%s)', (locale) => {
             unmount();
         }
         vi.unstubAllGlobals();
+    });
+
+    it("says before unlinking that it ends the agents' access, where it does", () => {
+        const sentence = text(locale, 'authentication.security.ends_agent_access');
+        const description = text(locale, 'authentication.identities.description');
+        const { rerender } = render(<Security {...security(withoutPassword)} ends_agent_access />, {
+            wrapper: Ui,
+        });
+        expect(screen.getByText(`${description} ${sentence}`)).toBeTruthy();
+
+        rerender(<Security {...security(withoutPassword)} />);
+        expect(screen.getByText(description)).toBeTruthy();
+        expect(screen.queryByText(sentence, { exact: false })).toBeNull();
     });
 
     it('links and unlinks accounts once confirmed', async () => {

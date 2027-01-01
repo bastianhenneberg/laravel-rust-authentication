@@ -58,6 +58,7 @@ function props(confirmed: boolean, changes: Partial<Props> = {}): Props {
         },
         end_other_devices: '/profile/devices',
         offers_ending_agent_access: false,
+        ends_agent_access: false,
         security_log: '/profile/security-log',
         ...changes,
     };
@@ -179,6 +180,18 @@ describe.each(['de', 'en'])('the security page (%s)', (locale) => {
         await userEvent.click(screen.getByRole('button', { name: text(locale, 'authentication.devices.end_others') }));
 
         expect(destroy.mock.calls.map((call) => call[0])).toEqual(['/profile/devices']);
+    });
+
+    it("says before a new password that it ends the agents' access, where it does", () => {
+        const sentence = text(locale, 'authentication.security.ends_agent_access');
+        const { rerender } = render(<Security {...props(true, { ends_agent_access: true })} />, { wrapper: Ui });
+        expect(
+            screen.getByText(`${text(locale, 'authentication.password.description')} ${sentence}`, { exact: true }),
+        ).toBeTruthy();
+
+        rerender(<Security {...props(true)} />);
+        expect(screen.getByText(text(locale, 'authentication.password.description'), { exact: true })).toBeTruthy();
+        expect(screen.queryByText(sentence, { exact: false })).toBeNull();
     });
 
     it('offers nothing about agents where the application ends none', async () => {

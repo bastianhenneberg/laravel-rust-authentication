@@ -192,6 +192,8 @@ struct SecurityPage {
     end_other_devices: String,
     /// Whether ending them offers to end the agents' access too.
     offers_ending_agent_access: bool,
+    /// Whether a new password and unlinking an account end the agents' access too.
+    ends_agent_access: bool,
     /// The account's log.
     security_log: String,
 }
@@ -241,6 +243,7 @@ pub async fn show<U: AuthenticationUser>(
     let passkeys = passkey_section(&*user, list, &app, &session).await?;
     #[cfg(not(feature = "passkeys"))]
     let passkeys = None;
+    let agents = *laravel::resolve::<devices::AgentAccess>().await?;
     let page = SecurityPage {
         password: laravel::url::route(passwords::change::<U>, ())?,
         confirmation: Confirmation::of(&*user, &session).await?,
@@ -250,7 +253,8 @@ pub async fn show<U: AuthenticationUser>(
         new_recovery_code: challenge::new_recovery_code(&session),
         devices: devices::of(&*user, &session, &request).await?,
         end_other_devices: laravel::url::route(devices::destroy_others::<U>, ())?,
-        offers_ending_agent_access: laravel::resolve::<devices::AgentAccess>().await?.offered,
+        offers_ending_agent_access: agents.offered,
+        ends_agent_access: agents.ends_with_changes,
         security_log: laravel::url::route(security_log::mine::<U>, ())?,
     };
 

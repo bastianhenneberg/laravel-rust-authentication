@@ -28,6 +28,7 @@ export default function Security({
     devices,
     end_other_devices,
     offers_ending_agent_access,
+    ends_agent_access,
     security_log,
 }: PageProps<'vendor/authentication/Security'>) {
     const { t } = useTranslation();
@@ -41,6 +42,11 @@ export default function Security({
     useEffect(() => {
         setLayoutProps({ breadcrumbs: [{ title, href: url }] });
     }, [title, url]);
+
+    /** `description` of a change that signs out every other browser, and ends the agents' access where it does. */
+    function withAgents(description: string) {
+        return ends_agent_access ? `${description} ${t('authentication.security.ends_agent_access')}` : description;
+    }
 
     function changePassword(event: FormEvent) {
         event.preventDefault();
@@ -64,8 +70,8 @@ export default function Security({
 
             <FormSection
                 title={t('authentication.password.title')}
-                description={t(
-                    hasPassword ? 'authentication.password.description' : 'authentication.password.description_none',
+                description={withAgents(
+                    t(hasPassword ? 'authentication.password.description' : 'authentication.password.description_none'),
                 )}
             >
                 <form onSubmit={changePassword} className="grid gap-4">
@@ -112,6 +118,7 @@ export default function Security({
             {identities && (
                 <Identities
                     section={identities}
+                    description={withAgents(t('authentication.identities.description'))}
                     confirmed={confirmation.confirmed}
                     errors={[props.errors.identity, linking ? props.errors.social : undefined]}
                 />

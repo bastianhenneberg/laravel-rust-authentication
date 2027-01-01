@@ -92,6 +92,7 @@ const en = {
     'authentication.codes.copied': 'Copied',
     'authentication.security.title': 'Security',
     'authentication.security.description': 'How you sign in, and the browsers you are signed in on.',
+    'authentication.security.ends_agent_access': 'It also ends any tokens and connected agents you have.',
     'authentication.security.new_recovery_code': 'Your recovery code was used up. This new one takes its place:',
     'authentication.confirm.title': 'Confirm it’s you',
     'authentication.confirm.description': 'Changes on this page ask for your password first. It counts for 15 minutes.',
@@ -421,6 +422,7 @@ const de: Record<MessageKey, string> = {
     'authentication.codes.copied': 'Kopiert',
     'authentication.security.title': 'Sicherheit',
     'authentication.security.description': 'Wie du dich anmeldest und in welchen Browsern du angemeldet bist.',
+    'authentication.security.ends_agent_access': 'Hast du Tokens oder verbundene Agenten, enden auch sie.',
     'authentication.security.new_recovery_code': 'Dein Ersatzcode ist verbraucht. Dieser neue tritt an seine Stelle:',
     'authentication.confirm.title': 'Bestätige, dass du es bist',
     'authentication.confirm.description':

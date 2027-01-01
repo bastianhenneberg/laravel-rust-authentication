@@ -14,10 +14,12 @@ import { useRemoval } from '../removal';
 // after confirming who one is.
 export function Identities({
     section,
+    description,
     confirmed,
     errors,
 }: {
     section: AuthenticationIdentitySection;
+    description: string;
     confirmed: boolean;
     /** Why the last account was not linked, or not unlinked. */
     errors: (string | undefined)[];
@@ -34,10 +36,7 @@ export function Identities({
     }
 
     return (
-        <FormSection
-            title={t('authentication.identities.title')}
-            description={t('authentication.identities.description')}
-        >
+        <FormSection title={t('authentication.identities.title')} description={description}>
             {section.identities.length === 0 ? (
                 <FieldDescription>{t('authentication.identities.none')}</FieldDescription>
             ) : (

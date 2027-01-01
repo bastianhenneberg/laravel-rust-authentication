@@ -6,6 +6,8 @@ const en = {
     'authentication.toasts.device_forgotten': 'That browser no longer stays signed in.',
     'authentication.toasts.identity_linked': 'Account linked. You can sign in with it now.',
     'authentication.toasts.identity_unlinked': 'Account unlinked. Every other browser is signed out.',
+    'authentication.toasts.identity_unlinked_and_agents_ended':
+        'Account unlinked. Every other browser is signed out, and the access of your agents ended.',
     'authentication.toasts.other_devices_ended': 'Every other browser is signed out.',
     'authentication.toasts.other_devices_and_agents_ended':
         'Every other browser is signed out, and the access of your agents ended.',
@@ -13,6 +15,8 @@ const en = {
     'authentication.toasts.passkey_removed': 'Passkey removed. Every other browser is signed out.',
     'authentication.toasts.passkey_renamed': 'Passkey renamed.',
     'authentication.toasts.password_changed': 'Password changed. Every other browser is signed out.',
+    'authentication.toasts.password_changed_and_agents_ended':
+        'Password changed. Every other browser is signed out, and the access of your agents ended.',
     'authentication.toasts.password_reset': 'Password saved. Sign in with it now.',
     'authentication.toasts.recovery_codes_new': 'New recovery codes. The old ones no longer work.',
     'authentication.toasts.registered': 'Your account is ready. Sign in now.',
@@ -37,6 +41,8 @@ const de: Record<ToastKey, string> = {
     'authentication.toasts.device_forgotten': 'Dieser Browser bleibt nicht mehr angemeldet.',
     'authentication.toasts.identity_linked': 'Konto verknüpft. Du kannst dich jetzt damit anmelden.',
     'authentication.toasts.identity_unlinked': 'Konto getrennt. Alle anderen Browser sind abgemeldet.',
+    'authentication.toasts.identity_unlinked_and_agents_ended':
+        'Konto getrennt. Alle anderen Browser sind abgemeldet, und die Zugänge deiner Agenten sind beendet.',
     'authentication.toasts.other_devices_ended': 'Alle anderen Browser sind abgemeldet.',
     'authentication.toasts.other_devices_and_agents_ended':
         'Alle anderen Browser sind abgemeldet, und die Zugänge deiner Agenten sind beendet.',
@@ -44,6 +50,8 @@ const de: Record<ToastKey, string> = {
     'authentication.toasts.passkey_removed': 'Passkey entfernt. Alle anderen Browser sind abgemeldet.',
     'authentication.toasts.passkey_renamed': 'Passkey umbenannt.',
     'authentication.toasts.password_changed': 'Passwort geändert. Alle anderen Browser sind abgemeldet.',
+    'authentication.toasts.password_changed_and_agents_ended':
+        'Passwort geändert. Alle anderen Browser sind abgemeldet, und die Zugänge deiner Agenten sind beendet.',
     'authentication.toasts.password_reset': 'Passwort gespeichert. Melde dich jetzt damit an.',
     'authentication.toasts.recovery_codes_new': 'Neue Ersatzcodes. Die alten gelten nicht mehr.',
     'authentication.toasts.registered': 'Dein Konto ist bereit. Melde dich jetzt an.',

@@ -4,6 +4,7 @@
 use laravel::mail::{Mailable, Message};
 use laravel::time::Timestamp;
 
+use crate::devices::AgentAccess;
 use crate::magic_link::code::MailCode;
 use crate::security_log::Origin;
 use crate::{LinkLifetime, Locale};
@@ -448,16 +449,24 @@ pub struct PasswordChangedNotice {
     seen: Seen,
     contact: SecurityContact,
     linked: Vec<String>,
+    agents: AgentAccess,
 }
 
 impl PasswordChangedNotice {
     /// `linked` names the providers of the account's linked accounts, which sign in without the new password.
-    pub(crate) fn new(locale: Locale, origin: &Origin, contact: SecurityContact, linked: Vec<String>) -> Self {
+    pub(crate) fn new(
+        locale: Locale,
+        origin: &Origin,
+        contact: SecurityContact,
+        linked: Vec<String>,
+        agents: AgentAccess,
+    ) -> Self {
         Self {
             locale,
             seen: Seen::now(origin),
             contact,
             linked,
+            agents,
         }
     }
 
@@ -487,11 +496,12 @@ impl Mailable for PasswordChangedNotice {
             Locale::German => (
                 "Dein Passwort wurde geändert",
                 format!(
-                    "Das Passwort deines Kontos wurde gerade geändert. Jedes andere Gerät ist damit abgemeldet.\n\n\
+                    "Das Passwort deines Kontos wurde gerade geändert. Jedes andere Gerät ist damit abgemeldet.{}\n\n\
                      {}\n\n\
                      Warst du das, ist nichts zu tun.\n\n\
                      Warst du es nicht, wähle sofort über „Passwort vergessen“ ein neues: Dann ist auch dieses Gerät \
                      abgemeldet. Melde dich außerdem:\n\n{}",
+                    agents_ended(self.locale, self.agents),
                     self.seen.lines(self.locale),
                     self.contact.line(self.locale)
                 ),
@@ -499,11 +509,12 @@ impl Mailable for PasswordChangedNotice {
             Locale::English => (
                 "Your password was changed",
                 format!(
-                    "The password of your account was just changed. That signed out every other device.\n\n\
+                    "The password of your account was just changed. That signed out every other device.{}\n\n\
                      {}\n\n\
                      If it was you, there is nothing to do.\n\n\
                      If it wasn't you, choose a new one with \"Forgot password\" now: that signs out this device, \
                      too. And let someone know:\n\n{}",
+                    agents_ended(self.locale, self.agents),
                     self.seen.lines(self.locale),
                     self.contact.line(self.locale)
                 ),
@@ -513,6 +524,16 @@ impl Mailable for PasswordChangedNotice {
         Ok(Message::new()
             .subject(subject)
             .text(format!("{text}{}", self.linked_accounts())))
+    }
+}
+
+/// That the change ended the access of the account's agents, too, where the application says that it does; nothing
+/// elsewhere.
+const fn agents_ended(locale: Locale, agents: AgentAccess) -> &'static str {
+    match locale {
+        _ if !agents.ends_with_changes => "",
+        Locale::German => " Hattest du Tokens oder verbundene Agenten, sind auch sie beendet.",
+        Locale::English => " Any tokens and connected agents you had ended, too.",
     }
 }
 
@@ -960,15 +981,23 @@ pub struct IdentityNotice {
     news: IdentityNews,
     provider: String,
     contact: SecurityContact,
+    agents: AgentAccess,
 }
 
 impl IdentityNotice {
-    pub(crate) const fn new(locale: Locale, news: IdentityNews, provider: String, contact: SecurityContact) -> Self {
+    pub(crate) const fn new(
+        locale: Locale,
+        news: IdentityNews,
+        provider: String,
+        contact: SecurityContact,
+        agents: AgentAccess,
+    ) -> Self {
         Self {
             locale,
             news,
             provider,
             contact,
+            agents,
         }
     }
 }
@@ -1017,16 +1046,18 @@ impl Mailable for IdentityNotice {
                 format!("{provider}-Konto getrennt"),
                 format!(
                     "Ein {provider}-Konto ist nicht mehr mit deinem Konto verknüpft; damit meldet sich niemand mehr \
-                     an. Jedes andere Gerät ist abgemeldet.\n\n\
-                     Warst du das nicht, wähle sofort über „Passwort vergessen“ ein neues Passwort und melde dich:"
+                     an. Jedes andere Gerät ist abgemeldet.{}\n\n\
+                     Warst du das nicht, wähle sofort über „Passwort vergessen“ ein neues Passwort und melde dich:",
+                    agents_ended(self.locale, self.agents)
                 ),
             ),
             (IdentityNews::Unlinked, Locale::English) => (
                 format!("{provider} account unlinked"),
                 format!(
                     "A {provider} account is no longer linked to your account; nobody signs in with it any more. Every \
-                     other device is signed out.\n\n\
-                     If it wasn't you, choose a new password with \"Forgot password\" now and let someone know:"
+                     other device is signed out.{}\n\n\
+                     If it wasn't you, choose a new password with \"Forgot password\" now and let someone know:",
+                    agents_ended(self.locale, self.agents)
                 ),
             ),
         };

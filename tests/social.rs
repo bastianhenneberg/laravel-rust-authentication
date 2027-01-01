@@ -504,6 +504,93 @@ async fn unlinking_ends_the_other_sessions_and_tells_the_owner(app: Application)
     Ok(())
 }
 
+/// The test application whose listeners end the agents' access, as it says.
+fn ending_agent_access() -> Application {
+    common::application_with(common::provider().ends_agent_access())
+        .refresh_database()
+        .with_envs([("FEATURE_STORE", "database")])
+        .with_envs(CREDENTIALS)
+        .create()
+}
+
+/// What the mails say about the agents after unlinking an account and after a new password, in this order.
+async fn mails_about_agents(app: &Application) -> laravel::Result<[bool; 2]> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    let mails = mail::fake();
+    offer(app, "google", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    let id = linked(app, ada.id, "google", "1").await?;
+    let session = with_sudo(app, &signed_in(app, "ada@example.com").await).await;
+    app.delete(format!("/profile/identities/{id}"))
+        .with_cookies_from(&session)
+        .json(json!({}))
+        .await
+        .assert_no_content();
+    let chosen = "another long enough password";
+    app.put("/profile/password")
+        .with_cookies_from(&session)
+        .json(json!({ "password": chosen, "password_confirmation": chosen }))
+        .await
+        .assert_no_content();
+
+    let named = |text: Option<&str>| {
+        text.is_some_and(|text| text.contains(" Any tokens and connected agents you had ended, too."))
+    };
+    let unlinked = mails.queued::<IdentityNotice>();
+    let changed = mails.queued::<PasswordChangedNotice>();
+    assert_eq!((unlinked.len(), changed.len()), (1, 1));
+
+    Ok([named(unlinked[0].text()), named(changed[0].text())])
+}
+
+#[laravel::test(app = ending_agent_access)]
+async fn the_mails_name_the_agents_where_their_access_ends(app: Application) -> laravel::Result<()> {
+    assert_eq!(mails_about_agents(&app).await?, [true, true]);
+
+    Ok(())
+}
+
+#[laravel::test(app = create)]
+async fn the_mails_keep_quiet_about_agents_elsewhere(app: Application) -> laravel::Result<()> {
+    assert_eq!(mails_about_agents(&app).await?, [false, false]);
+
+    Ok(())
+}
+
+/// Unlinks an account on the security page, which then shows the toast `message`.
+#[cfg(feature = "ui")]
+async fn unlinking_shows(app: &Application, message: &str) -> laravel::Result<()> {
+    let _fake = social::fake().with("google", person("1", "ada@example.com"));
+    offer(app, "google", SocialLogin::WithSecondFactor).await?;
+    let ada = User::named("Ada").await?;
+    let id = linked(app, ada.id, "google", "1").await?;
+    let session = with_sudo(app, &signed_in(app, "ada@example.com").await).await;
+
+    app.delete(format!("/profile/identities/{id}"))
+        .with_cookies_from(&session)
+        .header("referer", "http://localhost/profile/security")
+        .header("accept", "text/html")
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/Security")
+        .flash("toast", json!({ "type": "success", "message": message }));
+
+    Ok(())
+}
+
+#[cfg(feature = "ui")]
+#[laravel::test(app = ending_agent_access)]
+async fn the_toast_names_the_agents_where_their_access_ends(app: Application) -> laravel::Result<()> {
+    unlinking_shows(&app, "authentication.toasts.identity_unlinked_and_agents_ended").await
+}
+
+#[cfg(feature = "ui")]
+#[laravel::test(app = create)]
+async fn the_toast_keeps_quiet_about_agents_elsewhere(app: Application) -> laravel::Result<()> {
+    unlinking_shows(&app, "authentication.toasts.identity_unlinked").await
+}
+
 #[laravel::test(app = create)]
 async fn the_last_way_in_stays(app: Application) -> laravel::Result<()> {
     let _fake = social::fake().with("google", person("1", "ada@example.com"));

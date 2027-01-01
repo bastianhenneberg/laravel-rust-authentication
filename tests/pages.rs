@@ -455,6 +455,7 @@ async fn the_security_page_shows_the_setup_only_after_sudo_and_new_codes_once(ap
         .equals("two_factor.required", false)
         .equals("end_other_devices", "http://localhost/profile/devices")
         .equals("offers_ending_agent_access", false)
+        .equals("ends_agent_access", false)
         .equals("security_log", "http://localhost/profile/security-log");
 
     let sudo = with_sudo(&app, &session).await;
@@ -568,6 +569,44 @@ async fn signing_out_everywhere_else_with_agent_access_says_so(app: Application)
         .flash(
             "toast",
             json!({ "type": "success", "message": "authentication.toasts.other_devices_and_agents_ended" }),
+        );
+
+    Ok(())
+}
+
+/// The test application whose listeners end the agents' access, as it says.
+fn ending_agent_access() -> Application {
+    common::application_with(common::provider().ends_agent_access())
+        .refresh_database()
+        .with_envs([("FEATURE_STORE", "database")])
+        .create()
+}
+
+#[laravel::test(app = ending_agent_access)]
+async fn a_new_password_names_the_agents_where_their_access_ends(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+    let sudo = with_sudo(&app, &signed_in(&app, "ada@example.com").await).await;
+    app.get("/profile/security")
+        .with_cookies_from(&sudo)
+        .await
+        .assert_inertia()
+        .equals("ends_agent_access", true)
+        .equals("offers_ending_agent_access", false);
+    let chosen = "another long enough password";
+
+    app.put("/profile/password")
+        .with_cookies_from(&sudo)
+        .header("referer", "http://localhost/profile/security")
+        .json(json!({ "password": chosen, "password_confirmation": chosen }))
+        .header("accept", BROWSER)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .component("vendor/authentication/Security")
+        .equals("ends_agent_access", true)
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "authentication.toasts.password_changed_and_agents_ended" }),
         );
 
     Ok(())

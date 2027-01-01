@@ -16,6 +16,7 @@ use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::validation::{InvalidInput, ValidRequest, invalid};
 
+use crate::devices::AgentAccess;
 use crate::events::{FirstPasswordLinkSent, PasswordChanged};
 use crate::first_password::OpenLink;
 pub use crate::first_password::{CONSOLE_LINK_MINUTES, ConsoleLink};
@@ -135,22 +136,34 @@ pub async fn change<U: AuthenticationUser>(
     })
     .await?;
 
-    mail::to(changed.email())
-        .queue(PasswordChangedNotice::new(
-            changed.mail_locale(),
-            &origin,
-            (*contact).clone(),
-            identities::linked_providers(&changed).await?,
-        ))
-        .await?;
+    notify(&changed, &origin, &contact).await?;
     let known = device::remember(&changed).await?;
 
     if request.wants_json() {
         return Ok(StatusCode::NO_CONTENT.into_response().with_cookie(known));
     }
 
-    toast::success("authentication.toasts.password_changed")?;
+    toast::success(if laravel::resolve::<AgentAccess>().await?.ends_with_changes {
+        "authentication.toasts.password_changed_and_agents_ended"
+    } else {
+        "authentication.toasts.password_changed"
+    })?;
     Ok(Redirect::back().with_cookie(known).into_response())
+}
+
+/// Mails the owner that `user` has a new password, once it is stored.
+async fn notify<U: AuthenticationUser>(user: &U, origin: &Origin, contact: &SecurityContact) -> laravel::Result<()> {
+    let agents = *laravel::resolve::<AgentAccess>().await?;
+
+    mail::to(user.email())
+        .queue(PasswordChangedNotice::new(
+            user.mail_locale(),
+            origin,
+            contact.clone(),
+            identities::linked_providers(user).await?,
+            agents,
+        ))
+        .await
 }
 
 /// A page for guests that sends a form to `action` and links back to the login.
@@ -346,14 +359,7 @@ pub async fn update<U: AuthenticationUser>(
         }
     })?;
 
-    mail::to(user.email())
-        .queue(PasswordChangedNotice::new(
-            user.mail_locale(),
-            &origin,
-            (*contact).clone(),
-            identities::linked_providers(&user).await?,
-        ))
-        .await?;
+    notify(&user, &origin, &contact).await?;
     let known = device::remember(&user).await?;
 
     if request.wants_json() {

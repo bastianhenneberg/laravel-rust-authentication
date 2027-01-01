@@ -246,11 +246,15 @@ pub async fn forget<U: AuthenticationUser>(
     answered(&request, "authentication.toasts.device_forgotten")
 }
 
-/// Whether signing out everywhere else offers to end the access of the account's agents too, as the application
-/// chose with [`offer_ending_agent_access`](crate::AuthenticationServiceProvider::offer_ending_agent_access).
+/// When the access of an account's agents ends, as the application says on the service provider.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct AgentAccess {
+    /// Signing out everywhere else offers to end it, too
+    /// ([`offer_ending_agent_access`](crate::AuthenticationServiceProvider::offer_ending_agent_access)).
     pub(crate) offered: bool,
+    /// A new password and unlinking an account at a provider end it
+    /// ([`ends_agent_access`](crate::AuthenticationServiceProvider::ends_agent_access)).
+    pub(crate) ends_with_changes: bool,
 }
 
 /// What signing out everywhere else is asked to end besides the browsers.

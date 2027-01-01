@@ -258,7 +258,17 @@ impl<U: AuthenticationUser> AuthenticationServiceProvider<U> {
     /// browsers and offers nothing more.
     #[must_use]
     pub fn offer_ending_agent_access(mut self) -> Self {
-        self.agent_access = devices::AgentAccess { offered: true };
+        self.agent_access.offered = true;
+        self
+    }
+
+    /// Says that the application's listeners end the access of an account's agents, its tokens and grants, on
+    /// [`PasswordChanged`](events::PasswordChanged) and on [`IdentityUnlinked`](events::IdentityUnlinked). Then the
+    /// security page says so before a new password and before an account at a provider is unlinked, and the toast and
+    /// the mail after them do, too. Unless it is called, they name only the browsers, which is all the package ends.
+    #[must_use]
+    pub fn ends_agent_access(mut self) -> Self {
+        self.agent_access.ends_with_changes = true;
         self
     }
 

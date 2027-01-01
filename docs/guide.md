@@ -351,6 +351,8 @@ The package relies on your application for these:
   # fn main() {}
   ```
 
+  Then call `ends_agent_access()` on the service provider, so the security page, the toasts and the mails say so.
+
   `PasswordChanged` comes for a password changed in the profile and for one chosen through a link, not when
   signing in hashes the same password anew.
 
@@ -466,8 +468,10 @@ After a change the package flashes a toast, `flash.toast`, whose `message` is a 
 `authentication.toasts.password_changed`. The wording of the toasts alone is in `@/vendor/authentication/toasts`
 (`toasts`, by language), small enough to load with every page. The package brings its wording in German and English
 (`vendor/authentication/i18n`); any text can be overridden under the same key in the translations your pages share. An
-application that ends more than the package does, such as API tokens when an account is unlinked, says so before the
-click in its own `authentication.identities.description` and `authentication.passkeys.description`.
+application whose listeners end the tokens and grants of the account's agents on `PasswordChanged` and on
+`IdentityUnlinked` calls `ends_agent_access()` on the service provider: the security page then says so before the click,
+and the toast and the mail after it do, too. One that ends them for a removed passkey as well says so in its own
+`authentication.passkeys.description`.
 
 # What it does
 

@@ -18,6 +18,7 @@ use serde::Serialize;
 
 pub(crate) use ways_in::{Leaving, offers, signs_in_without};
 
+use crate::devices::AgentAccess;
 use crate::events::{IdentityLinked, IdentityUnlinked};
 use crate::mail::{IdentityNews, IdentityNotice, SecurityContact};
 use crate::security_log::{self, Kind, Origin};
@@ -276,6 +277,7 @@ pub(crate) async fn store_link(user_id: i64, proven: &Proven, origin: &Origin) -
 pub(crate) async fn notify<U: AuthenticationUser>(user: &U, provider: &str, news: IdentityNews) -> laravel::Result<()> {
     let contact = laravel::resolve::<SecurityContact>().await?;
     let providers = laravel::resolve::<SocialProviders>().await?;
+    let agents = *laravel::resolve::<AgentAccess>().await?;
 
     mail::to(user.email())
         .queue(IdentityNotice::new(
@@ -283,6 +285,7 @@ pub(crate) async fn notify<U: AuthenticationUser>(user: &U, provider: &str, news
             news,
             providers.label(provider).to_owned(),
             (*contact).clone(),
+            agents,
         ))
         .await
 }
@@ -375,6 +378,10 @@ pub async fn destroy<U: AuthenticationUser>(
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
 
-    toast::success("authentication.toasts.identity_unlinked")?;
+    toast::success(if laravel::resolve::<AgentAccess>().await?.ends_with_changes {
+        "authentication.toasts.identity_unlinked_and_agents_ended"
+    } else {
+        "authentication.toasts.identity_unlinked"
+    })?;
     Ok(Redirect::back().into_response())
 }
