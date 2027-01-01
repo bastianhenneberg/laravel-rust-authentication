@@ -23,7 +23,8 @@ feature with the pages, one switch, and the same layout, CI and README as the ot
 - Package: `cargo package --locked --features ui,laravel-rust/database-postgres` (builds the crate on its own, as
   crates.io will)
 - Dependencies: `cargo deny check`; `scripts/deny-like-ci.sh` runs it as CI does (needs Docker).
-- Features: `scripts/check-features.sh` lints the library with every combination of them, as CI's job Features does.
+- Features: `scripts/check-features.sh` lints the library and the tests with every combination of them, as CI's job
+  Features does.
 - CI's Rust: `scripts/rust-like-ci.sh` runs the Rust, Default features, Core alone, Without passkeys, Features and
   Tests on … jobs with the Rust CI pins (`.github/rust-version`), in Docker, with a PostgreSQL, MySQL and MariaDB of
   its own and SQLite; a newer clippy finds more than an older one. Run it on a clean checkout: `cargo package` refuses
