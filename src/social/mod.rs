@@ -36,8 +36,8 @@ use crate::throttle::{self, TooMany};
 use crate::two_factor::{self, challenge::SecondFactor};
 use crate::{AuthenticationUser, Home, Methods, SocialLogin, device, sessions, toast};
 
-/// The message for an account at a provider that signs nobody in here. One for every reason: it isn't linked, or its
-/// account here may not sign in.
+/// The message for an account at a provider that signs nobody in here, as it isn't linked. One whose account here may
+/// not sign in hears [`MAY_NOT_SIGN_IN`](crate::sessions::MAY_NOT_SIGN_IN).
 pub const NOT_LINKED: &str =
     "This :provider account isn't linked to an account here. Sign in another way and link it under Security.";
 
@@ -232,7 +232,8 @@ pub async fn callback<U: AuthenticationUser>(
                     Some(page) => Ok(Redirect::to(page).into_response()),
                     None => refuse(&request, &login_page::<U>()?, lang::get!(NOT_LINKED, provider = label)),
                 },
-                SignedIn::Refused => refuse(&request, &login_page::<U>()?, lang::get!(NOT_LINKED, provider = label)),
+                SignedIn::Gone => refuse(&request, &login_page::<U>()?, lang::get!(NOT_LINKED, provider = label)),
+                SignedIn::MayNotSignIn => refuse(&request, &login_page::<U>()?, lang::get!(sessions::MAY_NOT_SIGN_IN)),
             }
         }
         Purpose::Link { user } => {
@@ -308,8 +309,10 @@ enum SignedIn {
     Answered(Response),
     /// The account at the provider isn't linked to any here.
     Unknown,
+    /// Its link, or the account it was linked to, is gone by now.
+    Gone,
     /// It is linked to one that may not sign in.
-    Refused,
+    MayNotSignIn,
 }
 
 /// Signs in the account that `user` at the provider is linked to, or asks for its second factor.
@@ -326,15 +329,15 @@ async fn sign_in<U: AuthenticationUser>(
         return Ok(SignedIn::Unknown);
     };
     let Some(owner) = U::find_by_id(identity.user_id).await? else {
-        return Ok(SignedIn::Refused);
+        return Ok(SignedIn::Gone);
     };
     let origin = Origin::of(request);
     if !owner.may_sign_in() {
         login::refused(&owner, &origin).await?;
-        return Ok(SignedIn::Refused);
+        return Ok(SignedIn::MayNotSignIn);
     }
     if !records::used(identity.id, &proven).await? {
-        return Ok(SignedIn::Refused);
+        return Ok(SignedIn::Gone);
     }
     security_log::record(identity.user_id, Kind::IdentityUsed, &origin).await?;
 

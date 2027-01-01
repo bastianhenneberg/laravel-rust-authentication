@@ -60,9 +60,13 @@ pub enum Attempted<U> {
     /// The account proved who it is with every factor it has: [`Verified::login`] signs it in.
     Verified(Verified<U>),
     /// No account with this address and password that may sign in from here. One answer for every reason, so it tells
-    /// a guesser nothing about the account: an unknown address, a wrong password, an account that may not sign in,
-    /// and new devices locked out after 100 wrong passwords alike.
+    /// a guesser nothing about the account: an unknown address, a wrong password, and new devices locked out after 100
+    /// wrong passwords alike.
     Failed,
+    /// The password is right, but the account may not sign in, such as a deactivated one. Tell its owner so: whoever
+    /// typed the password learns nothing by it that signing in wouldn't tell. While new devices are locked out, and for
+    /// one of the most common passwords, it is [`Failed`](Self::Failed) instead: a guess is never confirmed there.
+    MayNotSignIn,
     /// The password is right, but it is among the most common ones, which attackers try first. Nobody is signed in;
     /// mail the owner a link to choose a new one, as `POST /login` does. Only while resetting is switched on: without
     /// it, such a password signs in and the security log says so. A password that appeared in a data breach signs in,
@@ -210,9 +214,15 @@ async fn judged<U: AuthenticationUser>(
         wrong_password(&user, device.as_ref(), &origin).await?;
         return Ok(Attempted::Failed);
     }
-    if !user.may_sign_in() || (new_device && lockout::is_locked(user.auth_id()).await?) {
+    let locked_out = new_device && lockout::is_locked(user.auth_id()).await?;
+    if locked_out || !user.may_sign_in() {
         refused(&user, &origin).await?;
-        return Ok(Attempted::Failed);
+        let confirms_a_guess = locked_out || password_rules::is_common_password(password);
+        return Ok(if confirms_a_guess {
+            Attempted::Failed
+        } else {
+            Attempted::MayNotSignIn
+        });
     }
     // Asked before anything counts as a success: a known password costs a try like a wrong one, so nothing tells it
     // apart.
@@ -247,8 +257,8 @@ async fn judged<U: AuthenticationUser>(
     )))
 }
 
-/// Logs that the right password of `user` was refused, because new devices are locked out or it may not sign in: the
-/// answer is the same as to a wrong one, but whoever looks after the account learns that someone knows it.
+/// Logs that `user` proved who it is and was refused, because new devices are locked out or it may not sign in: whoever
+/// looks after the account learns that someone knows its password, also where the answer is the one to a wrong one.
 pub(crate) async fn refused<U: AuthenticationUser>(user: &U, origin: &Origin) -> laravel::Result<()> {
     let user_id = user.auth_id();
     security_log::record(user_id, Kind::SignInRefused, origin).await?;

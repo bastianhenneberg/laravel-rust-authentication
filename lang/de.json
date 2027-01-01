@@ -19,6 +19,7 @@
     "These credentials do not match our records.": "Diese Zugangsdaten passen zu keinem Konto.",
     "This account has to sign in with a second factor, and this passkey is its last one.": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, und dies ist sein letzter Passkey.",
     "This account has to sign in with a second factor, so it can't be switched off.": "Dieses Konto muss sich mit einem zweiten Faktor anmelden, deshalb lässt er sich nicht abschalten.",
+    "This account is deactivated. Ask whoever looks after this application.": "Dieses Konto ist deaktiviert. Wende dich an die Verwaltung dieser Anwendung.",
     "This account was changed by another request at the same moment. Try again.": "Eine andere Anfrage hat dieses Konto im selben Moment geändert. Versuch es noch einmal.",
     "This code doesn't sign you in. Check it, or ask for a new link.": "Mit diesem Code meldest du dich nicht an. Prüfe ihn oder fordere einen neuen Link an.",
     "This link to a first password doesn't work any more. Ask for a new link.": "Dieser Link zum ersten Passwort gilt nicht mehr. Bitte um einen neuen Link.",

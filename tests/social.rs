@@ -15,6 +15,7 @@ use laravel::{event, mail};
 use laravel_rust_authentication::events::{IdentityLinked, IdentityUnlinked};
 use laravel_rust_authentication::identities::{self, LAST_WAY_IN, LINKED_ELSEWHERE, TOO_MANY};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::sessions::MAY_NOT_SIGN_IN;
 use laravel_rust_authentication::settings::CHANGED_MEANWHILE;
 use laravel_rust_authentication::social::confirm::{HAS_PASSWORD, NOT_FRESH, NOT_YOURS};
 use laravel_rust_authentication::social::sign_up::{TAKEN, WRONG_CODE};
@@ -321,7 +322,7 @@ async fn an_error_of_the_provider_is_said_to_whoever_left_for_it(app: Applicatio
 }
 
 #[laravel::test(app = create)]
-async fn an_account_that_may_not_sign_in_gets_the_same_answer(app: Application) -> laravel::Result<()> {
+async fn a_deactivated_account_learns_so_from_its_provider(app: Application) -> laravel::Result<()> {
     let _fake = social::fake().with("google", person("1", "ada@example.com"));
     offer(&app, "google", SocialLogin::WithSecondFactor).await?;
     let mut ada = User::named("Ada").await?;
@@ -330,7 +331,7 @@ async fn an_account_that_may_not_sign_in_gets_the_same_answer(app: Application) 
 
     sign_in(&app)
         .await
-        .assert_invalid_messages(&[("social", &NOT_LINKED.replace(":provider", "Google"))]);
+        .assert_invalid_messages(&[("social", MAY_NOT_SIGN_IN)]);
     assert_eq!(kinds(ada.id).await?, [Kind::SignInRefused]);
 
     Ok(())

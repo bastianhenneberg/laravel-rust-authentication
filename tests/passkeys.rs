@@ -34,6 +34,7 @@ use laravel_rust_authentication::passkeys::{
     EXPIRED, FAILED, INVALID_NAME, LAST_ONE, NEED_SERVER_SESSIONS, NOT_FOR_SIGNING_IN, TOO_MANY,
 };
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
+use laravel_rust_authentication::sessions::MAY_NOT_SIGN_IN;
 use laravel_rust_authentication::two_factor::{self, CODE_REQUIRED};
 use laravel_rust_authentication::{AuthenticationUser, MagicLink, MagicLinkMail, Methods, TwoFactor, TwoFactorNotice};
 use laravel_rust_support::sha256_hex;
@@ -1347,7 +1348,7 @@ async fn a_deactivated_account_cannot_use_its_passkey(app: Application) -> larav
 
     let refused = sign_in_with(&app, key).await;
 
-    assert_refused(&refused, "passkey", FAILED);
+    assert_refused(&refused, "passkey", MAY_NOT_SIGN_IN);
     assert_eq!(logged(Kind::SignInRefused).await?, 1);
     update!(ada { is_active: true }).await?;
     sign_in_with(&app, key).await.assert_ok();

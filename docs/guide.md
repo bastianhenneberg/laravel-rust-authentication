@@ -471,12 +471,13 @@ click in its own `authentication.identities.description` and `authentication.pas
 
 - **Signing in with a password.** `POST /login` and `POST /logout` (`routes::<User>`). A browser goes back to the page
   it was sent to the login from, if it is one of the application's own, or else home; a JSON client gets `204`. Every
-  failure gets one answer, so it tells a guesser nothing: an unknown address, a wrong password, an account that may
-  not sign in, and a locked account alike. It also takes as long: an unknown address, an account without a
-  password hash and one hashed with fewer rounds cost the same hashing as a wrong password (OWASP ASVS 6.3.8). Only a
-  hash with more rounds than configured, left from before the rounds were lowered, takes longer until its account signs
-  in again and is hashed anew. In Rust: `login::attempt` gives
-  a `Verified` only after every factor of the account, and only `Verified::login` signs in.
+  failure gets one answer, so it tells a guesser nothing: an unknown address, a wrong password and a locked account
+  alike. Only whoever types the right password of an account that may not sign in, or proves to be its owner with a
+  passkey or at a provider, learns that it is deactivated (`MAY_NOT_SIGN_IN`). A failure also takes as long: an unknown
+  address, an account without a password hash and one hashed with fewer rounds cost the same hashing as a wrong password
+  (OWASP ASVS 6.3.8). Only a hash with more rounds than configured, left from before the rounds were lowered, takes
+  longer until its account signs in again and is hashed anew. In Rust: `login::attempt` gives a `Verified` only after
+  every factor of the account, and only `Verified::login` signs in.
 - **Four budgets for guessing**, counted before the password is hashed: 5 a minute per address and IP, 30 a minute and
   300 an hour per IP over every address (an IPv6 client by its /64), so one client can't try leaked pairs on account
   after account, 20 an hour per address over every IP, and 20 an hour per known device. A right password gives back only
@@ -487,11 +488,12 @@ click in its own `authentication.identities.description` and `authentication.pas
   an entry.
 - **At most 100 wrong passwords in a row** for an account from new devices (NIST SP 800-63B-4 §3.2.2). Then the password
   signs in only on devices the account knows, until a new password is set from its mail; the owner gets a mail. The
-  count is atomic, so parallel guesses each count. A right password that is refused, because new devices are locked
-  out or the account may not sign in, gets the same answer as a wrong one; but the log records it and the event
-  `SignInRefused` fires, because someone knows the password.
+  count is atomic, so parallel guesses each count. A right password refused because new devices are locked out gets the
+  same answer as a wrong one. The log records it, as it does the right password of an account that may not sign in, and
+  the event `SignInRefused` fires, because someone knows the password.
 - **Sessions that end.** 12 hours after signing in, however busy (`sessions_last`), and on the next request once
-  `may_sign_in` says no, such as for a deactivated account; then the login page tells the browser why, once. A session
+  `may_sign_in` says no, such as for a deactivated account; then the login page tells the browser why, once. Where the
+  application ended the session itself, with `revoke_everything`, the next try to sign in says so instead. A session
   idle longer than `SESSION_LIFETIME` ends before.
 - **Staying signed in, per browser.** With `"remember": true` at `POST /login` (also through the code step), the
   browser stays signed in for 30 days from then, never longer (OWASP ASVS 7.3.2). Its cookie holds a selector and a

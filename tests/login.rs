@@ -15,7 +15,7 @@ use laravel::testing::{TestRequest, TestResponse};
 use laravel::{event, mail};
 use laravel_rust_authentication::events::{DeviceForgotten, SignInRefused, SignedIn};
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
-use laravel_rust_authentication::sessions::{FAILED, THROTTLED};
+use laravel_rust_authentication::sessions::{FAILED, MAY_NOT_SIGN_IN, THROTTLED};
 use laravel_rust_authentication::{ForgottenDevice, NewDevicesLockedOut};
 use serde_json::json;
 
@@ -124,20 +124,60 @@ async fn every_failure_gets_one_answer(app: Application) -> laravel::Result<()> 
     for (address, email, password) in [
         (1, "ada@example.com", "a wrong password"),
         (2, "nobody@example.com", PASSWORD),
-        (3, "bob@example.com", PASSWORD),
+        (3, "bob@example.com", "a wrong password"),
     ] {
         let response = log_in(&app, address, email, password).await;
         assert!(failed(&response), "{email}: {}", response.text());
         response.assert_guest();
     }
     assert_eq!(failures(&ada).await?, Some(1));
-    assert_eq!(failures(&bob).await?, None, "a right password is no failure");
+    assert_eq!(failures(&bob).await?, Some(1));
 
     app.post("/login")
         .form([("email", "ada@example.com"), ("password", "a wrong password")])
         .await
         .assert_redirect()
         .assert_invalid_messages(&[("email", FAILED)]);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn only_the_right_password_learns_that_the_account_is_deactivated(app: Application) -> laravel::Result<()> {
+    let mut bob = User::named("Bob").await?;
+    update!(bob { is_active: false }).await?;
+
+    let wrong = log_in(&app, 1, "bob@example.com", "a wrong password").await;
+    assert!(failed(&wrong), "{}", wrong.text());
+    let right = log_in(&app, 1, "bob@example.com", PASSWORD).await;
+    right
+        .assert_invalid_messages(&[("email", MAY_NOT_SIGN_IN)])
+        .assert_guest();
+    assert_eq!(failures(&bob).await?, Some(1), "a right password is no failure");
+
+    // Locked for new devices, the account confirms no guess, not even to whoever guessed right.
+    laravel::db::table("authentication_accounts")
+        .filter(laravel::db::col("user_id").eq(bob.id))
+        .update(laravel::db::values! { password_failures: 100, password_locked_at: laravel::time::Timestamp::from(laravel::now()) })
+        .await?;
+    let locked = log_in(&app, 2, "bob@example.com", PASSWORD).await;
+    assert!(failed(&locked), "{}", locked.text());
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn a_common_password_does_not_tell_that_the_account_is_deactivated(app: Application) -> laravel::Result<()> {
+    let mut ada = User::named("Ada").await?;
+    update!(ada {
+        password: laravel::hash::make("password password").await?,
+        is_active: false
+    })
+    .await?;
+
+    let refused = log_in(&app, 1, "ada@example.com", "password password").await;
+
+    assert!(failed(&refused), "{}", refused.text());
 
     Ok(())
 }

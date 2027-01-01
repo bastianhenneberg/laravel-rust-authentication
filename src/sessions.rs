@@ -18,6 +18,9 @@ use crate::{AuthenticationUser, EmailAddress, Home, SecurityContact, passwords, 
 /// The message for every failed sign-in, whatever the reason.
 pub const FAILED: &str = "These credentials do not match our records.";
 
+/// The message for an account that proved who it is, such as with its password, but may not sign in.
+pub const MAY_NOT_SIGN_IN: &str = "This account is deactivated. Ask whoever looks after this application.";
+
 /// The message after too many tries to sign in, with the seconds to wait for `:seconds`: a password, a code or a
 /// passkey at the login, or a link that signs in.
 pub const THROTTLED: &str = "Too many login attempts. Please try again in :seconds seconds.";
@@ -123,11 +126,11 @@ pub async fn create(session: Session, links: Inject<crate::ui::Links>) -> larave
 
 /// `POST /login`: signs in with an address and a password.
 ///
-/// A browser goes on to the page it was sent to the login from, if it is one of the application's, or else home; a
-/// JSON client gets `204`. A failed try puts [`FAILED`] on `email`, too many tries [`THROTTLED`] (a JSON client gets
-/// `429` with `Retry-After`). A right password that attackers know signs nobody in and gets the same answer as a wrong
-/// one, so it confirms nothing to whoever tries leaked pairs; only the owner learns why, by a mail with a link to
-/// choose a new one, sent after the answer.
+/// A browser goes on to the page it was sent to the login from, if it is one of the application's, or else home; a JSON
+/// client gets `204`. A failed try puts [`FAILED`] on `email`, the right password of an account that may not sign in
+/// [`MAY_NOT_SIGN_IN`], too many tries [`THROTTLED`] (a JSON client gets `429` with `Retry-After`). A right password
+/// that attackers know signs nobody in and gets the same answer as a wrong one, so it confirms nothing to whoever tries
+/// leaked pairs; only the owner learns why, by a mail with a link to choose a new one, sent after the answer.
 ///
 /// # Errors
 ///
@@ -144,6 +147,7 @@ pub async fn store<U: AuthenticationUser>(
     let verified = match login::attempt::<U>(request, &login.email, &login.password).await? {
         Attempted::Verified(verified) => verified,
         Attempted::Failed => invalid!(email => lang::get!(FAILED)),
+        Attempted::MayNotSignIn => invalid!(email => lang::get!(MAY_NOT_SIGN_IN)),
         Attempted::KnownToAttackers(known) => {
             let email = known.user().email().to_owned();
             let contact = (*contact).clone();

@@ -19,7 +19,7 @@ use laravel_rust_authentication::events::{
     DeviceForgotten, LockedOut, SecondFactorFailed, SecondFactorSpent, SignInFailed, SignInRefused, SignedOut,
 };
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
-use laravel_rust_authentication::sessions::FAILED;
+use laravel_rust_authentication::sessions::{FAILED, MAY_NOT_SIGN_IN};
 use laravel_rust_authentication::two_factor::WRONG_CODE;
 use laravel_rust_authentication::{ForgottenDevice, NewDevicesLockedOut, TwoFactorNotice};
 use serde_json::json;
@@ -423,7 +423,8 @@ async fn a_wrong_code_counts_when_its_warning_cannot_be_queued(app: Application)
     Ok(())
 }
 
-/// The right password of a locked account answers as a wrong one: anything else would tell it.
+/// The right password of a locked account answers as a wrong one: anything else would tell it. That of a deactivated
+/// one hears so, whatever the listeners do.
 async fn a_refused_password_answers_as_a_wrong_one(app: &Application) -> laravel::Result<()> {
     let ada = User::named("Ada").await?;
     after_wrong_passwords(&ada, 100).await?;
@@ -436,11 +437,13 @@ async fn a_refused_password_answers_as_a_wrong_one(app: &Application) -> laravel
 
     let wrong = log_in(app, 1, None, "ada@example.com", "a wrong password").await;
     assert_failed(&wrong);
-    for (address, email) in [(2, "ada@example.com"), (3, "bob@example.com")] {
-        let right = log_in(app, address, None, email, PASSWORD).await;
-        assert_failed(&right);
-        assert_eq!(right.text(), wrong.text());
-    }
+    let right = log_in(app, 2, None, "ada@example.com", PASSWORD).await;
+    assert_failed(&right);
+    assert_eq!(right.text(), wrong.text());
+    log_in(app, 3, None, "bob@example.com", PASSWORD)
+        .await
+        .assert_invalid_messages(&[("email", MAY_NOT_SIGN_IN)])
+        .assert_guest();
     assert_eq!(logged(Kind::SignInRefused).await?, 2);
 
     Ok(())
