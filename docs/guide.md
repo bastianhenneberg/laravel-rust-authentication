@@ -597,8 +597,9 @@ click in its own `authentication.identities.description` and `authentication.pas
     signs in only the account that linked the one there, found by the provider's own key for the person, which is
     stored as a hash. An equal address opens nothing: a provider may check addresses badly, and an address may change
     hands (`OpenID` Connect Core §5.7, OWASP ASVS 6.8.1). Whoever has no linked account gets the same answer whether the
-    address has an account here or not; only while registration is open does someone whose address the provider
-    checked learn whether it is free here.
+    address has an account here or not. Only while registration is open does the way back tell: someone whose address
+    the provider checked comes to the page to sign up when it is free here, and hears `NOT_LINKED` on the login page
+    when it has an account. They learn it about an address of their own.
   - The provider takes the password's place. With `SocialLogin::WithSecondFactor` the account's second factor is asked
     for after it; with `SocialLogin::Trusted` it isn't, unless the provider says in `amr` how the person signed in and
     names no second factor (OWASP ASVS 6.8.4, RFC 8176). Switching a provider on and trusting it need sudo and are
