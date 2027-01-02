@@ -381,7 +381,8 @@ The package relies on your application for these:
 - Give `hold_everyone` where a listener of `SessionsEnded` writes to every account, such as to end everyone's tokens:
   it locks the rows of all accounts, and `authentication:end-sessions --all` calls it before it ends the sessions. A
   change of one account holds the account first and its sessions after it. In the other order the console and such a
-  change wait for each other on a busy installation, and the console gives up after three tries.
+  change wait for each other on a busy installation, and the database cancels one: the console gives up after three
+  tries, or the change fails, on MySQL and MariaDB also a sign-in that stays signed in, with `409`.
 - A list of accounts reads who has a second factor with `two_factor::enabled_since`, in one query. A tool no browser
   uses, such as one for MCP, reads `two_factor::status_of` and `devices::list`: the status without the secret of a
   waiting setup, the devices without one of them being this browser. Changing them stays in the browser, after sudo.
