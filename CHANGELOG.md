@@ -4,7 +4,45 @@ All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/) (0.x: a new minor version may break).
 
-## 0.23.2 – 2026-12-31
+## 0.23.3 – 2027-01-02
+
+The console can end everyone's sessions without getting in the way of a change to an account, and a sign-in, a new
+password and a second factor still to be set up say more clearly what happened. With `ui`, run
+`laravel authentication:ui`, then `laravel wayfinder:generate`.
+
+### Added
+
+- `AuthenticationUser::hold_everyone()`: an application that locks an account's row before it changes what belongs to it
+  says here how to lock all of them. `authentication:end-sessions --all` calls it first in its transaction, so it waits
+  for a change of one account instead of crossing it: before, the database could cancel either of the two with a
+  deadlock. Without it the console ends the sessions as before.
+- `AuthenticationServiceProvider::ends_agent_access()`, for an application whose listeners end the tokens and grants of
+  an account's agents on `PasswordChanged` and `IdentityUnlinked`: the security page says so before the click, and the
+  toast and the mail after it say so, too, in German and English. An application that said so in its own
+  `authentication.identities.description` or `authentication.password.description` can drop that text. Without the call
+  nothing changes.
+
+### Changed
+
+- Whoever proves to own an account that may not sign in, with its right password, a passkey or a linked account at a
+  provider, now reads "This account is deactivated. Ask whoever looks after this application."
+  (`sessions::MAY_NOT_SIGN_IN`) instead of the answer to a wrong password. A wrong password, an account locked for new
+  devices and one of the most common passwords still get the one answer that tells a guesser nothing. In Rust,
+  `login::attempt` answers `Attempted::MayNotSignIn` there, where it was `Attempted::Failed`.
+- Signing in to stay signed in holds the account's row while it stores the browser, as every change of an account does.
+  On MySQL and MariaDB such a sign-in can answer `409` while `authentication:end-sessions --all` runs, in an application
+  whose listener of `SessionsEnded` writes to every account and that gives no `hold_everyone()`.
+
+### Fixed
+
+- An account deleted while it signs in, with its password, a link or code by mail, a passkey, a provider or its second
+  factor, gets the answer to a sign-in that failed instead of "500 Internal Server Error" or "404 Not Found", and a
+  browser that stayed signed in to it goes on as a guest's.
+- A change held back because the account has to set up a second factor first says so in a toast on the package's
+  security page; before, the page opened without a word on why the change wasn't made.
+- A long title without a space wraps on a phone instead of running out of the page.
+
+## 0.23.2 – 2026-12-30
 
 Signing out everywhere else can end the agents' access too. With `ui`, run `laravel authentication:ui`, then
 `laravel wayfinder:generate`.
