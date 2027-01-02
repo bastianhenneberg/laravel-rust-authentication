@@ -215,7 +215,7 @@ pub(crate) async fn signed_in<U: AuthenticationUser>(
 
 /// The answer to a sign-in that failed after its last step. A browser goes to the login page, which shows the message:
 /// the page it comes from, such as the one for the code, has nothing left to ask.
-fn failed<U: AuthenticationUser>(wants_json: bool) -> laravel::Result<Response> {
+pub(crate) fn failed<U: AuthenticationUser>(wants_json: bool) -> laravel::Result<Response> {
     let failed = InvalidInput::new().with("email", lang::get!(FAILED));
     if wants_json {
         return Err(failed.into());

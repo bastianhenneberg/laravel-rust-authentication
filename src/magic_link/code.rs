@@ -37,7 +37,7 @@ use crate::mail::{CodesFromMailStopped, SecurityContact};
 use crate::once::at_most_once;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
-use crate::{AuthenticationUser, Home, throttle};
+use crate::{AuthenticationUser, Home, login, throttle};
 use laravel_rust_support::{same_hash, sha256_hex};
 
 /// How many digits a code has.
@@ -116,7 +116,9 @@ pub async fn update<U: AuthenticationUser>(
     let tried = TriedCode::of(&browser, &code).await?;
     if !tried.is_right() {
         match tried.account() {
-            Some(user_id) if tried.reached_the_limit() => stop_the_codes::<U>(user_id, &origin).await?,
+            Some(user_id) if tried.reached_the_limit() => {
+                login::unless_gone::<U, _>(user_id, stop_the_codes::<U>(user_id, &origin)).await?;
+            }
             Some(user_id) => laravel::task::background(async move { code_failed(user_id, &origin).await })?,
             None => {}
         }

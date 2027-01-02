@@ -333,13 +333,16 @@ async fn sign_in<U: AuthenticationUser>(
     };
     let origin = Origin::of(request);
     if !owner.may_sign_in() {
-        login::refused(&owner, &origin).await?;
-        return Ok(SignedIn::MayNotSignIn);
+        let refused = login::unless_gone::<U, _>(identity.user_id, login::refused(&owner, &origin)).await?;
+        return Ok(refused.map_or(SignedIn::Gone, |()| SignedIn::MayNotSignIn));
     }
     if !records::used(identity.id, &proven).await? {
         return Ok(SignedIn::Gone);
     }
-    security_log::record(identity.user_id, Kind::IdentityUsed, &origin).await?;
+    let logged = security_log::record(identity.user_id, Kind::IdentityUsed, &origin);
+    if login::unless_gone::<U, _>(identity.user_id, logged).await?.is_none() {
+        return Ok(SignedIn::Gone);
+    }
 
     let trusted = Methods::in_effect().await?.social_login(&identity.provider) == SocialLogin::Trusted;
     let skips_second_factor = trusted && !names_no_second_factor(&user.raw);

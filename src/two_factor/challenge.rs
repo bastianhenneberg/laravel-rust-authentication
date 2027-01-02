@@ -19,7 +19,7 @@ use crate::login::{Factor, Stay, Verified};
 use crate::mail::TwoFactorNews;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
-use crate::{AuthenticationUser, EmailAddress, Home, device, sessions, throttle};
+use crate::{AuthenticationUser, EmailAddress, Home, device, login, sessions, throttle};
 
 /// The message when no sign-in waits for a code: none started, or it is older than five minutes.
 pub const EXPIRED: &str = "Sign in again.";
@@ -291,11 +291,21 @@ pub async fn store<U: AuthenticationUser>(
     };
     let origin = Origin::of(request);
 
-    let (factor, shown) = match super::check(&user, &input.code, request).await? {
-        Checked::App => (
-            Factor::AuthenticatorApp,
-            super::missing_codes(&user, &origin).await?.map(ShowOnce::FirstSet),
-        ),
+    let checking = async {
+        let checked = super::check(&user, &input.code, request).await?;
+        let first_set = if checked == Checked::App {
+            super::missing_codes(&user, &origin).await?
+        } else {
+            None
+        };
+        Ok((checked, first_set))
+    };
+    let Some((checked, first_set)) = login::unless_gone::<U, _>(user.auth_id(), checking).await? else {
+        give_up(&session);
+        invalid!(code => lang::get!(EXPIRED));
+    };
+    let (factor, shown) = match checked {
+        Checked::App => (Factor::AuthenticatorApp, first_set.map(ShowOnce::FirstSet)),
         Checked::Recovery { replacement } => (Factor::RecoveryCode, Some(ShowOnce::Replacement(replacement))),
         Checked::Wrong => invalid!(code => lang::get!(WRONG_CODE)),
         Checked::Throttled(throttled) => return throttle::refuse(request, "code", throttled, TooMany::SignIns),

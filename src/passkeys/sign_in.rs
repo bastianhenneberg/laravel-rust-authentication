@@ -152,8 +152,13 @@ pub async fn store<U: AuthenticationUser>(
     checked(&user, &stored, result, &origin).await?;
     // Only after the passkey signed, so an answer nobody signed never fills the account's log.
     if !user.may_sign_in() {
-        login::refused(&user, &origin).await?;
-        invalid!(passkey => lang::get!(sessions::MAY_NOT_SIGN_IN));
+        let refused = login::unless_gone::<U, _>(user.auth_id(), login::refused(&user, &origin)).await?;
+        let message = if refused.is_some() {
+            sessions::MAY_NOT_SIGN_IN
+        } else {
+            FAILED
+        };
+        invalid!(passkey => lang::get!(message));
     }
 
     let device = device::known(request, Some(&user)).await?;

@@ -183,19 +183,24 @@ pub async fn attempt<U: AuthenticationUser>(
     };
     let user_id = user.auth_id();
 
-    match judged(request, password, user, matches, device, attempt).await {
-        Err(error) if is_gone::<U>(user_id).await => {
-            tracing::info!(user = user_id, %error, "An account was deleted while it signed in.");
-            Ok(Attempted::Failed)
-        }
-        attempted => attempted,
-    }
+    let attempted = unless_gone::<U, _>(user_id, judged(request, password, user, matches, device, attempt)).await?;
+    Ok(attempted.unwrap_or(Attempted::Failed))
 }
 
-/// Whether the account was deleted meanwhile, asked once a step of its sign-in failed: what the step stores names the
-/// account, which the database refuses then. Asked only then, it costs the other sign-ins nothing.
-pub(crate) async fn is_gone<U: AuthenticationUser>(user_id: i64) -> bool {
-    matches!(U::find_by_id(user_id).await, Ok(None))
+/// What `step` of signing in the account `user_id` gives, or `None` when it failed because the account was deleted
+/// meanwhile: what the step stores names the account, which the database refuses then. Asked only once the step
+/// failed, it costs the other sign-ins nothing.
+pub(crate) async fn unless_gone<U: AuthenticationUser, T>(
+    user_id: i64,
+    step: impl Future<Output = laravel::Result<T>>,
+) -> laravel::Result<Option<T>> {
+    match step.await {
+        Err(error) if matches!(U::find_by_id(user_id).await, Ok(None)) => {
+            tracing::info!(user = user_id, %error, "An account was deleted while it signed in.");
+            Ok(None)
+        }
+        done => done.map(Some),
+    }
 }
 
 /// What follows for `user` from a password that `matches` its own or not.
@@ -429,14 +434,12 @@ impl<U: AuthenticationUser> Verified<U> {
     ) -> laravel::Result<Option<LoggedIn<U>>> {
         let user_id = self.user.auth_id();
 
-        match self.start_session(auth, session).await {
-            Err(error) if is_gone::<U>(user_id).await => {
-                tracing::info!(user = user_id, %error, "An account was deleted while it signed in.");
-                auth.logout_current_device().await?;
-                Ok(None)
-            }
-            started => started.map(Some),
+        let started = unless_gone::<U, _>(user_id, self.start_session(auth, session)).await?;
+        if started.is_none() {
+            auth.logout_current_device().await?;
         }
+
+        Ok(started)
     }
 
     async fn start_session(self, auth: &Auth<U>, session: &Session) -> laravel::Result<LoggedIn<U>> {

@@ -17,7 +17,6 @@ use laravel::time::Timestamp;
 use laravel_rust_authentication::StolenRememberCookie;
 use laravel_rust_authentication::events::SessionsEnded;
 use laravel_rust_authentication::passwords::INVALID_FIRST_PASSWORD_LINK;
-use laravel_rust_authentication::sessions::FAILED;
 use serde_json::json;
 
 const CHOSEN: &str = "a long enough first password";
@@ -216,101 +215,6 @@ async fn ending_everyones_sessions_starts_over_when_the_database_cancels_it(
         ))
     });
     assert_eq!(left.await?, (0, 0));
-
-    database.drop_now().await
-}
-
-/// The answer to `request`, which signs `user` in, while their account is deleted: the deletion holds the account's
-/// row, and goes through once the request waits for it to store something that names the account.
-async fn deleted_meanwhile(
-    app: &Application,
-    user: &User,
-    request: impl Future<Output = TestResponse>,
-) -> laravel::Result<TestResponse> {
-    let holding = AtomicBool::new(false);
-    let deleting = async {
-        let deleted = app.scope(async || {
-            db::transaction(async |_| {
-                db::table("users")
-                    .filter(col("id").eq(user.id))
-                    .select(["id"])
-                    .lock_for_update()
-                    .get::<(i64,)>()
-                    .await?;
-                holding.store(true, Ordering::SeqCst);
-                own_database::wait_for_lock_waits(1).await?;
-                db::table("users").filter(col("id").eq(user.id)).delete().await
-            })
-            .await
-        });
-        let deleted = deleted.await;
-        // Also when the row was never held, so the request runs and the test ends with the deletion's failure.
-        holding.store(true, Ordering::SeqCst);
-        deleted
-    };
-    let signing_in = async {
-        until(&holding).await;
-        request.await
-    };
-    let (deleted, answer) = laravel::task::join!(deleting, signing_in);
-    assert_eq!(deleted?, 1, "the account is deleted while the request waits");
-
-    Ok(answer)
-}
-
-// An administrator deletes an account while someone signs in to it: what the sign-in stores names the account, which
-// the database refuses then. Before, the answer was a 500; now it is the one to a wrong password, as for an account
-// that never was, and nobody is signed in.
-#[laravel::test(app = own_database::database_server)]
-async fn an_account_deleted_while_it_signs_in_fails_as_a_wrong_password(_server: Application) -> laravel::Result<()> {
-    if !skipping::with_row_locks()? {
-        return Ok(());
-    }
-    let (app, database) = own_database::on_own_database("sign_in_deleted", &[]).await?;
-    let named = async |name: &'static str| app.scope(async || User::named(name).await).await;
-
-    for (name, email, password) in [
-        ("Ada", "ada@example.com", PASSWORD),
-        ("Bob", "bob@example.com", "a wrong password"),
-    ] {
-        let user = named(name).await?;
-        let login = async {
-            app.post("/login")
-                .json(json!({ "email": email, "password": password, "remember": true }))
-                .await
-        };
-        let answer = deleted_meanwhile(&app, &user, login).await?;
-        answer.assert_unprocessable().assert_guest();
-        assert_eq!(answer.json()["errors"]["email"][0], FAILED, "{email}");
-        app.get("/home")
-            .with_cookies_from(&answer)
-            .await
-            .assert_redirect_to("/login");
-    }
-
-    let eve = named("Eve").await?;
-    let form = async {
-        app.post("/login")
-            .form([("email", "eve@example.com"), ("password", PASSWORD)])
-            .await
-    };
-    deleted_meanwhile(&app, &eve, form)
-        .await?
-        .assert_redirect_to("/login")
-        .assert_invalid_messages(&[("email", FAILED)])
-        .assert_guest();
-
-    let zoe = named("Zoe").await?;
-    let signed_in = app
-        .post("/login")
-        .json(json!({ "email": "zoe@example.com", "password": PASSWORD, "remember": true }))
-        .await;
-    let remember = signed_in.cookie("authentication_remember").unwrap_or_default();
-    let coming_back = async { app.get("/home").cookie("authentication_remember", &remember).await };
-    deleted_meanwhile(&app, &zoe, coming_back)
-        .await?
-        .assert_redirect_to("/login")
-        .assert_guest();
 
     database.drop_now().await
 }

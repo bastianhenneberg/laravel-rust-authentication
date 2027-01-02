@@ -128,13 +128,11 @@ impl<U: AuthenticationUser> Middleware for RequireAssurance<U> {
                 cookie,
             } = remember::restore::<U>(&request).await?
         {
-            match sign_back_in(&request, &auth, &session, &user, remembered).await {
-                Ok(()) => renewed = cookie,
-                Err(error) if login::is_gone::<U>(user.auth_id()).await => {
-                    tracing::info!(user = user.auth_id(), %error, "An account was deleted while its browser came back.");
-                    auth.logout_current_device().await?;
-                }
-                Err(error) => return Err(error),
+            let back = sign_back_in(&request, &auth, &session, &user, remembered);
+            if login::unless_gone::<U, _>(user.auth_id(), back).await?.is_some() {
+                renewed = cookie;
+            } else {
+                auth.logout_current_device().await?;
             }
         } else if let Some(user) = auth.user().await? {
             remember::follow(&request, user.auth_id(), &session).await?;

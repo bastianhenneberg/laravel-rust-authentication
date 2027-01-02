@@ -31,7 +31,9 @@ use crate::passwords::on_app_url;
 use crate::security_log::{self, Kind, Origin};
 use crate::throttle::TooMany;
 use crate::two_factor::{self, challenge::SecondFactor};
-use crate::{AuthenticationUser, EmailAddress, Home, Locale, MagicLink, Methods, cookies, sessions, throttle, toast};
+use crate::{
+    AuthenticationUser, EmailAddress, Home, Locale, MagicLink, Methods, cookies, login, sessions, throttle, toast,
+};
 use code::MailCode;
 use laravel_rust_support::{same_hash, sha256_hex};
 
@@ -170,7 +172,10 @@ async fn signed_in<U: AuthenticationUser>(
     request: &Request,
 ) -> laravel::Result<Response> {
     let origin = Origin::of(request);
-    security_log::record(user.auth_id(), kind, &origin).await?;
+    let logged = security_log::record(user.auth_id(), kind, &origin);
+    if login::unless_gone::<U, _>(user.auth_id(), logged).await?.is_none() {
+        return sessions::failed::<U>(request.wants_json());
+    }
 
     let answer = if two_factor::has_second_factor(user.auth_id()).await? {
         SecondFactor::new(user)

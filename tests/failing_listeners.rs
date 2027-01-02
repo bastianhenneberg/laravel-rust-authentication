@@ -16,7 +16,7 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel_rust_authentication::events::{
-    DeviceForgotten, LockedOut, SecondFactorFailed, SecondFactorSpent, SignInFailed, SignInRefused, SignedOut,
+    DeviceForgotten, LockedOut, SecondFactorFailed, SecondFactorSpent, SignInFailed, SignInRefused, SignedIn, SignedOut,
 };
 use laravel_rust_authentication::security_log::{Kind, SecurityEvent};
 use laravel_rust_authentication::sessions::{FAILED, MAY_NOT_SIGN_IN};
@@ -505,6 +505,28 @@ async fn signing_out_signs_out_when_the_log_fails(app: Application) -> laravel::
         .with_cookies_from(&session)
         .await
         .assert_redirect_to("/login");
+
+    Ok(())
+}
+
+/// The test application whose listener of a sign-in fails.
+fn failing_sign_in() -> Application {
+    common::configure()
+        .with_envs([("FEATURE_STORE", "database")])
+        .with_events(|events, _| {
+            failing!(events.listen: SignedIn);
+        })
+        .create()
+}
+
+// Only an account that is gone answers as a wrong password does: any other failure stays one, for the log to tell.
+#[laravel::test(app = failing_sign_in)]
+async fn a_sign_in_that_fails_for_another_reason_is_no_wrong_password(app: Application) -> laravel::Result<()> {
+    User::named("Ada").await?;
+
+    log_in(&app, 1, None, "ada@example.com", PASSWORD)
+        .await
+        .assert_status(500);
 
     Ok(())
 }
