@@ -631,6 +631,11 @@ async fn a_change_before_the_setup_says_why_it_was_not_made(app: Application) ->
             "toast",
             json!({ "type": "error", "message": "authentication.toasts.set_up_first" }),
         );
+    app.get("/profile/security")
+        .with_cookies_from(&held_back)
+        .await
+        .assert_inertia()
+        .missing_flash("toast");
 
     // Whoever only looked around lost nothing.
     let looked = app
@@ -643,7 +648,7 @@ async fn a_change_before_the_setup_says_why_it_was_not_made(app: Application) ->
         .with_cookies_from(&looked)
         .await
         .assert_inertia()
-        .missing("flash");
+        .missing_flash("toast");
 
     Ok(())
 }
