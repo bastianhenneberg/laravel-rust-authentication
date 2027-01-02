@@ -15,7 +15,7 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel_rust_authentication::StolenRememberCookie;
-use laravel_rust_authentication::events::SessionsEnded;
+use laravel_rust_authentication::events::{SessionsEnded, SignedIn};
 use laravel_rust_authentication::passwords::INVALID_FIRST_PASSWORD_LINK;
 use serde_json::json;
 
@@ -150,6 +150,18 @@ async fn an_account_deleted_while_the_console_makes_it_a_link_gets_none(_server:
     database.drop_now().await
 }
 
+/// Writes fifty rows in the transaction of the caller: MySQL and MariaDB cancel whichever of two changed fewer.
+async fn outweigh_the_other() -> laravel::Result<()> {
+    for n in 0..50 {
+        let expiration = Timestamp::from(laravel::now());
+        db::table("cache")
+            .insert(values! { key: format!("weight:{n}"), value: "x", expiration: expiration })
+            .await?;
+    }
+
+    Ok(())
+}
+
 // Another session holds a remembered browser and then wants a session, while the console ends everyone's sessions
 // first and their remembered browsers after them: each waits for the other, and the database cancels the console. It
 // starts over and ends them all. Before, it stopped with the database's error and everyone stayed signed in.
@@ -175,12 +187,7 @@ async fn ending_everyones_sessions_starts_over_when_the_database_cancels_it(
     let other = async {
         let crossed = app.scope(async || {
             db::transaction(async |_| {
-                // MySQL and MariaDB cancel whichever of the two changed fewer rows: not this one.
-                for n in 0..50 {
-                    db::table("cache")
-                        .insert(values! { key: format!("weight:{n}"), value: "x", expiration: Timestamp::from(laravel::now()) })
-                        .await?;
-                }
+                outweigh_the_other().await?;
                 db::table("authentication_remembered_devices")
                     .filter(col("user_id").eq(ada.id))
                     .update(values! { user_agent: "renewed" })
@@ -289,6 +296,78 @@ async fn ending_everyones_sessions_waits_for_a_change_of_one_account(_server: Ap
         Ok::<_, laravel::Error>((sessions, marked))
     });
     assert_eq!(left.await?, (0, 2));
+
+    database.drop_now().await
+}
+
+/// Whether the sign-in of the test below is logged, and only the browser to remember is left to store.
+static LOGGED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the sign-in of the test below may go on: not until the console holds every account.
+static GOES_ON: AtomicBool = AtomicBool::new(true);
+
+// Someone signs in and stays signed in while the console holds every account to end their sessions. The sign-in waits
+// for its account before it stores the browser. On MySQL and MariaDB it would else wait with the new row in hand, which
+// the console wants to delete, and the database would cancel the sign-in.
+#[laravel::test(app = own_database::database_server)]
+async fn staying_signed_in_goes_through_while_everyones_sessions_end(_server: Application) -> laravel::Result<()> {
+    if !skipping::with_row_locks()? {
+        return Ok(());
+    }
+    let pausing = common::application().with_events(|events, _| {
+        events.listen(async |_: Event<SignedIn>| -> laravel::Result<()> {
+            LOGGED.store(true, Ordering::SeqCst);
+            until(&GOES_ON).await;
+
+            Ok(())
+        });
+    });
+    let (app, database) =
+        own_database::with_own_database(pausing, "staying_signed_in", &[("DB_MAX_CONNECTIONS", "10")]).await?;
+    let ada = app.scope(async || User::named("Ada").await).await?;
+    let sign_in = async |remember: bool| {
+        app.post("/login")
+            .json(json!({ "email": "ada@example.com", "password": PASSWORD, "remember": remember }))
+            .await
+    };
+    // The first sign-in also stores the key of the account's devices, which names the account and would wait for it.
+    sign_in(false).await.assert_no_content();
+    LOGGED.store(false, Ordering::SeqCst);
+    GOES_ON.store(false, Ordering::SeqCst);
+
+    let console = async {
+        until(&LOGGED).await;
+        let ended = app.scope(async || {
+            db::transaction(async |_| {
+                outweigh_the_other().await?;
+                db::table("users")
+                    .select(["id"])
+                    .lock_for_update()
+                    .get::<(i64,)>()
+                    .await?;
+                GOES_ON.store(true, Ordering::SeqCst);
+                own_database::wait_for_lock_waits(1).await?;
+                db::table("authentication_remembered_devices").delete().await
+            })
+            .await
+        });
+        let ended = ended.await;
+        // Also when the rows were never held, so the sign-in ends and the test with the console's failure.
+        GOES_ON.store(true, Ordering::SeqCst);
+        ended
+    };
+    let signing_in = async {
+        let answer = sign_in(true).await;
+        // Also when the sign-in failed before its event, so the console doesn't wait for it forever.
+        LOGGED.store(true, Ordering::SeqCst);
+        answer
+    };
+    let (ended, signed_in) = laravel::task::join!(console, signing_in);
+
+    assert_eq!(ended?, 0, "the console isn't canceled, and finds no browser to forget");
+    signed_in.assert_no_content();
+    let remembered = app.scope(async || rows_of("authentication_remembered_devices", ada.id).await);
+    assert_eq!(remembered.await?, 1, "the browser stays signed in");
 
     database.drop_now().await
 }

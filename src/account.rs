@@ -443,8 +443,8 @@ pub trait AuthenticationUser: Authenticatable<Id = i64> {
     /// without this holds the sessions first and the accounts after them: on a busy installation the two wait for each
     /// other, and the database cancels one. The console starts over twice and then gives up.
     ///
-    /// Lock for no change of a key, so that a request may still add a row that names an account, such as the record of
-    /// a sign-in:
+    /// Lock for no change of a key: on Postgres a request may then still add a row that names an account, such as the
+    /// record of a sign-in. MySQL and MariaDB know no such lock, and there it waits until the console is done:
     ///
     /// ```no_run
     /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs"));

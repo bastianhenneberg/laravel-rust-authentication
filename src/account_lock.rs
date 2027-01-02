@@ -71,10 +71,11 @@ pub(crate) fn kept_busy(error: &laravel::Error) -> bool {
 /// account: then two changes of one account take turns at their first statement, and never each hold a row the other
 /// waits for. An ordinary read after it sees what the last change of the account committed, also on MySQL and MariaDB,
 /// whose snapshot starts with the first ordinary read; one before it could read an older state. The other writers keep
-/// the same order without it: signing in writes each row in a statement of its own, changing a password writes the
-/// account's row first, a wrong password or code first writes its log entry, which keeps the account's row from being
-/// held or deleted, and deleting the account deletes that row first and the package's rows with it. Ending every
-/// account's sessions at the console holds all of them first where the application says how, with
+/// the same order without it: signing in writes each row in a statement of its own, except the browser that stays
+/// signed in, which holds the account, changing a password writes the account's row first, a wrong password or code
+/// first writes its log entry, which keeps the account's row from being held or deleted, and deleting the account
+/// deletes that row first and the package's rows with it. Ending every account's sessions at the console holds all of
+/// them first where the application says how, with
 /// [`AuthenticationUser::hold_everyone`](crate::AuthenticationUser::hold_everyone), and starts over either way, see
 /// [`started_over`].
 ///

@@ -20,6 +20,7 @@ use laravel::mail;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
+use crate::account_lock::holding_the_account;
 use crate::device::key_of;
 use crate::events::RememberedDeviceStolen;
 use crate::mail::{SecurityContact, StolenRememberCookie};
@@ -50,20 +51,26 @@ pub(crate) async fn remember<U: AuthenticationUser>(
     let verifier = laravel_rust_support::random_token(64)?;
     let now = Timestamp::from(laravel::now());
     let expires_at = Timestamp::from(laravel::now() + LASTS_DAYS.days());
-    db::table(TABLE)
-        .insert(values! {
-            user_id: user.auth_id(),
-            selector: &selector,
-            verifier_hash: sha256_hex(&verifier),
-            password_key: key_of(user).await?,
-            session_id: session_id,
-            user_agent: origin.user_agent(),
-            ip: origin.ip(),
-            expires_at: expires_at,
-            created_at: now,
-            updated_at: now,
-        })
-        .await?;
+    let password_key = key_of(user).await?;
+    // The account first: on MySQL and MariaDB the new row waits for an account the console holds to end everyone's
+    // sessions, and the console then for that row, so the database would cancel the sign-in.
+    holding_the_account(user.auth_id(), async |_| {
+        db::table(TABLE)
+            .insert(values! {
+                user_id: user.auth_id(),
+                selector: &selector,
+                verifier_hash: sha256_hex(&verifier),
+                password_key: &password_key,
+                session_id: session_id,
+                user_agent: origin.user_agent(),
+                ip: origin.ip(),
+                expires_at: expires_at,
+                created_at: now,
+                updated_at: now,
+            })
+            .await
+    })
+    .await?;
 
     Ok(cookie(&selector, &verifier, expires_at))
 }
@@ -235,7 +242,7 @@ async fn delete(id: i64) -> laravel::Result<()> {
 /// own transaction, where someone sees the error and tries again.
 async fn stolen<U: AuthenticationUser>(row: &Row, origin: &Origin) -> laravel::Result<()> {
     let user_id = row.user_id;
-    let ended = crate::account_lock::holding_the_account(user_id, async |_| {
+    let ended = holding_the_account(user_id, async |_| {
         if !still(row.id).await? {
             return Ok(false);
         }
